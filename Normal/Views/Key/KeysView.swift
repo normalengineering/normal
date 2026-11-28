@@ -12,7 +12,7 @@ struct KeysView: View {
     @State private var isShowingGroupKeys = false
 
     private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0 && !keys.isEmpty
+        screenTimeService.activeShieldCount() > 0 && (!keys.isEmpty || !groupKeys.isEmpty)
     }
 
     var body: some View {
@@ -24,6 +24,7 @@ struct KeysView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
+                            guard !isBlocked else { return }
                             isShowingSheet.toggle()
                         } label: {
                             Label("Add Key", systemImage: "plus")
@@ -41,22 +42,33 @@ struct KeysView: View {
     private var content: some View {
         Group {
             if keys.isEmpty {
-                KeysEmptyStateView { isShowingSheet = true }
+                KeysEmptyStateView(isAddDisabled: isBlocked) {
+                    guard !isBlocked else { return }
+                    isShowingSheet = true
+                }
             } else {
                 ReorderableListView(
                     items: keys,
                     rowContent: { key in
                         KeyListCardView(key: key)
-                    }, onMove: move, footer: { groupKeysRow })
+                    },
+                    onMove: isBlocked ? nil : { move(from: $0, to: $1) },
+                    footer: { groupKeysRow }
+                )
             }
         }
         .bottomFooter {
-            if isBlocked {
-                FooterMessage(text: BlockedMessage.keys)
-            } else if keys.isEmpty, !groupKeys.isEmpty {
-                groupKeysLink
-                    .padding(.horizontal, DS.Spacing.lg)
-                    .padding(.bottom, DS.Spacing.sm)
+            if isBlocked || (keys.isEmpty && !groupKeys.isEmpty) {
+                VStack(spacing: DS.Spacing.sm) {
+                    if keys.isEmpty, !groupKeys.isEmpty {
+                        groupKeysLink
+                            .padding(.horizontal, DS.Spacing.lg)
+                            .padding(.bottom, isBlocked ? 0 : DS.Spacing.sm)
+                    }
+                    if isBlocked {
+                        FooterMessage(text: BlockedMessage.keys)
+                    }
+                }
             }
         }
     }
@@ -101,6 +113,7 @@ struct KeysView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
+        guard !isBlocked else { return }
         _ = SortIndexing.reorder(keys, from: source, to: destination, sortIndex: \.sortIndex)
     }
 }

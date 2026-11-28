@@ -78,8 +78,12 @@ struct GroupFormSheet: View {
         existing == nil
     }
 
+    private var isBlocked: Bool {
+        screenTimeService.activeShieldCount() > 0
+    }
+
     private var isReadOnly: Bool {
-        !isNew && screenTimeService.activeShieldCount() > 0
+        !isNew && isBlocked
     }
 
     private var customDomainsEnabled: Bool {
@@ -164,7 +168,7 @@ struct GroupFormSheet: View {
             .navigationTitle(isReadOnly ? "Group" : (isNew ? "New Group" : "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
             .bottomFooter {
-                if isReadOnly {
+                if isBlocked {
                     FooterMessage(text: BlockedMessage.groups)
                 }
             }
@@ -180,7 +184,7 @@ struct GroupFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave)
+                            .disabled(!canSave || isBlocked)
                     }
                 }
             }
@@ -209,8 +213,9 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
-        guard !isReadOnly else { return nil }
+        guard !isBlocked else { return nil }
         return { offsets in
+            guard !isBlocked else { return }
             for index in offsets {
                 modelContext.delete(groupKeys[index])
             }
@@ -291,6 +296,7 @@ struct GroupFormSheet: View {
                 } label: {
                     Label("Add Key", systemImage: "plus")
                 }
+                .disabled(isBlocked)
             }
         } header: {
             Text("Group Keys (Optional)")
@@ -300,8 +306,14 @@ struct GroupFormSheet: View {
     }
 
     private func deleteGroup() {
-        guard let existing else { return }
-        existing.deleteCascading(keys: allKeys, from: modelContext)
+        guard let existing, !isBlocked else { return }
+        BlockActions.deleteGroup(
+            existing,
+            keys: allKeys,
+            from: modelContext,
+            timedUnblockService: timedUnblockService,
+            screenTimeService: screenTimeService
+        )
         dismiss()
     }
 
@@ -326,6 +338,7 @@ struct GroupFormSheet: View {
     }
 
     private func save() {
+        guard !isBlocked else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
@@ -341,7 +354,8 @@ struct GroupFormSheet: View {
             timedUnblockService.updateGroupSelection(
                 groupId: existing.id,
                 selection: selection,
-                customDomains: effectiveCustomDomains
+                customDomains: effectiveCustomDomains,
+                screenTimeService: screenTimeService
             )
         } else {
             let nextIndex = SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex)

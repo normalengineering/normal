@@ -24,6 +24,10 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     var unblockSelection: FamilyActivitySelection?
     var unblockCustomDomains: [String]?
     var reconcileCallCount = 0
+    var reconcileDates: [Date?] = []
+    var reconcileResult = true
+    var reconcileResults: [Bool] = []
+    var preservePermanentScheduleResult = true
     var enablePreventAppDeleteCalled = false
     var disablePreventAppDeleteCalled = false
     var notifyUpdateCallCount = 0
@@ -82,12 +86,14 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         unblockAllCalled = true
         unblockAllPreventsAppDelete = blockAllPreventsAppDelete
         if blockAllPreventsAppDelete {
             disablePreventAppDeleteCalled = true
         }
+        return reconcileResult
     }
 
     func removeAllRestrictions() {
@@ -101,30 +107,78 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         blockCustomDomains = customDomains
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         unblockCalled = true
         unblockSelection = selection
         unblockCustomDomains = customDomains
+        return reconcileResult
     }
 
+    @discardableResult
     func updateMainList(
         from _: FamilyActivitySelection,
         customDomains _: [String],
         to _: FamilyActivitySelection,
         customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) {}
+        addedBlockedAsOf _: Date,
+        unconfirmedRemovalBefore _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
 
-    func reconcile() {
+    @discardableResult
+    func unblockRemovedFromMain(
+        from _: FamilyActivitySelection,
+        customDomains _: [String],
+        to _: FamilyActivitySelection,
+        customDomains _: [String],
+        clearAppDeletion _: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
+
+    @discardableResult
+    func clearCustomDomains(
+        clearAppDeletion _: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
+
+    @discardableResult
+    func preservePermanentSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        preservePermanentScheduleResult
+    }
+
+    @discardableResult
+    func reconcile(preservingPermanentSchedules: [ScheduleDTO], at date: Date?) -> Bool {
         reconcileCallCount += 1
+        reconcileDates.append(date)
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResults.isEmpty ? reconcileResult : reconcileResults.removeFirst()
     }
 
     func activeShieldCount() -> Int {
         stubActiveShieldCount
-    }
-
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {

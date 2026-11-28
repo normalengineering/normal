@@ -12,6 +12,7 @@ struct ScheduleFormSheet: View {
     @Query private var allSchedules: [BlockSchedule]
     @Query private var allSettings: [Settings]
     @Query private var selectedApps: [SelectedApps]
+    @Query private var keys: [Key]
 
     let existing: BlockSchedule?
 
@@ -121,14 +122,16 @@ struct ScheduleFormSheet: View {
                 weekdaySection.disabled(isReadOnly)
                 errorSection
                 if !isNew, !isReadOnly {
-                    deleteSection
+                    deleteSection.disabled(!hasGlobalKey)
                 }
             }
             .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
             .bottomFooter {
-                if isReadOnly {
+                if isBlocked {
                     FooterMessage(text: BlockedMessage.schedules)
+                } else if !hasGlobalKey {
+                    FooterMessage(text: "Add a key in the Keys tab to manage schedules.")
                 }
             }
             .toolbar {
@@ -143,7 +146,7 @@ struct ScheduleFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave)
+                            .disabled(!canSave || isBlocked || !hasGlobalKey)
                     }
                 }
             }
@@ -290,20 +293,48 @@ struct ScheduleFormSheet: View {
         screenTimeService.ifAuthorized { isShowingAppSelect = true }
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: keys)
+    }
+
+    private var mainSelectionConstraint: SelectionConstraint? {
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: customDomainsEnabled)
+    }
+
     private func deleteSchedule() {
-        guard let existing else { return }
+        guard let existing, !isBlocked, hasGlobalKey else { return }
         let remaining = allSchedules.filter { $0.id != existing.id }
-        scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
-        modelContext.delete(existing)
-        dismiss()
+        error = nil
+        do {
+            try scheduleService.remove(
+                existing,
+                remaining: remaining,
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
+            )
+            modelContext.delete(existing)
+            dismiss()
+        } catch {
+            self.error = error
+        }
     }
 
     private func save() {
+        guard !isBlocked, hasGlobalKey else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        error = nil
         let components = Calendar.current.dateComponents([.hour, .minute], from: startTime)
-        let durationMinutes = computedDurationMinutes
+        let durationMinutes: Int =
+            if isTimed {
+                computedDurationMinutes
+            } else if let existing, !existing.isTimed {
+                existing.durationMinutes
+            } else {
+                BlockSchedule.minimumDurationMinutes
+            }
 
+        let previousSnapshot = existing.map(BlockSchedule.Snapshot.init)
         let schedule: BlockSchedule
         if let target = existing ?? inserted {
             target.name = trimmed
@@ -340,9 +371,15 @@ struct ScheduleFormSheet: View {
             try scheduleService.syncAndPersist(
                 schedule,
                 allSchedules: allSchedules.contains { $0.id == schedule.id } ? allSchedules : allSchedules + [schedule],
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
             )
             dismiss()
+        } catch ScheduleRegistrationError.storageUnavailable {
+            if let existing, let previousSnapshot {
+                previousSnapshot.restore(to: existing)
+            }
+            self.error = ScheduleRegistrationError.storageUnavailable
         } catch {
             self.error = error
         }

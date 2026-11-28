@@ -21,10 +21,6 @@ enum DeviceActivityScheduleFactory {
     }
 
     static func heartbeat() -> DeviceActivitySchedule {
-        DeviceActivitySchedule(
-            intervalStart: DateComponents(minute: 0, second: 0),
-            intervalEnd: DateComponents(minute: 30, second: 0),
-            repeats: true
-        )
+        .heartbeat
     }
 }

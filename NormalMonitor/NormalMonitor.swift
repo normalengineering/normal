@@ -65,10 +65,10 @@ final class NormalMonitor: DeviceActivityMonitor {
         let now = Date.now
         let before = store.currentShields()
         guard
-            let plan = ShieldReconciler.reconcile(
+            let plan = ShieldReconciler.reconcileMonitor(
                 sharedStore: sharedStore,
                 shields: store,
-                monitoredActivities: Set(center.activities.map(\.rawValue)),
+                activityCenter: center,
                 at: now
             )
         else { return }

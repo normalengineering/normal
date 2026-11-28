@@ -27,9 +27,16 @@ final class BlockingHarness {
     let usageLimits: UsageLimitService
     let settings = Settings()
     let main: SelectedApps
+    let constrainSchedules: Bool
     private(set) var schedules: [BlockSchedule] = []
 
-    init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8) {
+    init(
+        mainApps: [UInt8] = [1, 2, 3],
+        customDomains: [String] = [],
+        startingAt hour: Int = 8,
+        constrainSchedules: Bool = false
+    ) {
+        self.constrainSchedules = constrainSchedules
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
         day = Calendar.current.startOfDay(for: tomorrow)
         let clock = Clock(Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day)!)
@@ -47,7 +54,7 @@ final class BlockingHarness {
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpiration: {}
+            onExpiration: { true }
         )
         usageLimits = UsageLimitService(
             activityCenter: activity,
@@ -98,10 +105,14 @@ final class BlockingHarness {
         screenTime.reconcile()
     }
 
+    private var activeConstraint: SelectionConstraint? {
+        constrainSchedules ? main.effectiveConstraint(customDomainsEnabled: settings.enableCustomDomains) : nil
+    }
+
     func openApp(at date: Date) {
         clock.now = date
         timedUnblock.reconcile(screenTimeService: screenTime)
-        scheduleService.registerAll(schedules, screenTimeService: screenTime)
+        scheduleService.registerAll(schedules, screenTimeService: screenTime, constrainedTo: activeConstraint)
     }
 
     func blockAll() {
@@ -191,16 +202,72 @@ final class BlockingHarness {
             customDomains: domains
         )
         schedules.append(schedule)
-        try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
+        try save(schedule)
         return schedule
     }
 
-    func toggle(_ schedule: BlockSchedule) throws {
-        try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime)
+    func save(_ schedule: BlockSchedule) throws {
+        try scheduleService.syncAndPersist(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime,
+            constrainedTo: activeConstraint
+        )
     }
 
-    func delete(_ schedule: BlockSchedule) {
-        schedules.removeAll { $0.id == schedule.id }
-        scheduleService.remove(schedule, remaining: schedules, screenTimeService: screenTime)
+    @discardableResult
+    func updateMain(apps: [UInt8]? = nil, domains: [String]? = nil) -> Bool {
+        let oldSelection = main.selection
+        let oldDomains = main.customDomains
+        let newSelection = apps.map { TokenFixtures.selection(apps: $0) } ?? oldSelection
+        let newDomains = domains ?? oldDomains
+        guard
+            BlockActions.updateMainSelection(
+                from: oldSelection,
+                oldCustomDomains: oldDomains,
+                to: newSelection,
+                newCustomDomains: newDomains,
+                schedules: schedules,
+                settings: settings,
+                screenTimeService: screenTime,
+                timedUnblockService: timedUnblock,
+                scheduleService: scheduleService
+            )
+        else { return false }
+        main.selection = newSelection
+        main.customDomains = newDomains
+        return true
+    }
+
+    func setCustomDomainsEnabled(_ enabled: Bool) {
+        BlockActions.setCustomDomainsEnabled(
+            enabled,
+            settings: settings,
+            schedules: schedules,
+            mainSelection: main,
+            screenTimeService: screenTime,
+            timedUnblockService: timedUnblock,
+            scheduleService: scheduleService
+        )
+    }
+
+    func toggle(_ schedule: BlockSchedule) throws {
+        try scheduleService.toggleEnabled(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime,
+            constrainedTo: activeConstraint
+        )
+    }
+
+    func delete(_ schedule: BlockSchedule) throws {
+        let remaining = schedules.filter { $0.id != schedule.id }
+        try scheduleService.remove(
+            schedule,
+            remaining: remaining,
+            screenTimeService: screenTime,
+            constrainedTo: activeConstraint
+        )
+        schedules = remaining
     }
 }

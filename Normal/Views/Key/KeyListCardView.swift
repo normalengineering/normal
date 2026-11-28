@@ -54,7 +54,10 @@ struct KeyListCardView: View {
             title: "Delete Key?",
             itemName: key.name,
             isPresented: $showDeleteConfirmation,
-            onDelete: { modelContext.delete(key) }
+            onDelete: {
+                guard !isBlocked, Key.canDelete(key, in: keys) else { return }
+                modelContext.delete(key)
+            }
         )
         .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
             Button("OK", role: .cancel) {}
