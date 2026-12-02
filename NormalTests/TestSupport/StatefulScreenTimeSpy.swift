@@ -62,12 +62,14 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         checkInvariant()
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         shieldActive = false
         if blockAllPreventsAppDelete {
             appDeleteDisabled = false
         }
         checkInvariant()
+        return true
     }
 
     func removeAllRestrictions() {
@@ -81,28 +83,69 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         checkInvariant()
     }
 
-    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    @discardableResult
+    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         checkInvariant()
+        return true
     }
 
+    @discardableResult
     func updateMainList(
         from _: FamilyActivitySelection,
         customDomains _: [String],
         to _: FamilyActivitySelection,
         customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) {}
+        addedBlockedAsOf _: Date,
+        unconfirmedRemovalBefore _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        true
+    }
 
-    func reconcile() {
+    @discardableResult
+    func unblockRemovedFromMain(
+        from _: FamilyActivitySelection,
+        customDomains _: [String],
+        to _: FamilyActivitySelection,
+        customDomains _: [String],
+        clearAppDeletion: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        if clearAppDeletion {
+            appDeleteDisabled = false
+        }
+        return true
+    }
+
+    @discardableResult
+    func clearCustomDomains(
+        clearAppDeletion: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        if clearAppDeletion {
+            appDeleteDisabled = false
+        }
+        return true
+    }
+
+    @discardableResult
+    func preservePermanentSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        true
+    }
+
+    @discardableResult
+    func reconcile(preservingPermanentSchedules _: [ScheduleDTO], at _: Date?) -> Bool {
         checkInvariant()
+        return true
     }
 
     func activeShieldCount() -> Int {
         shieldActive ? 1 : 0
-    }
-
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {

@@ -64,13 +64,13 @@ struct ScheduleServiceTests {
         #expect(throws: (any Error).self) { try service.sync(makeSchedule()) }
     }
 
-    @Test func removeStopsMonitoringPersistsRemainingAndReconciles() {
+    @Test func removeStopsMonitoringPersistsRemainingAndReconciles() throws {
         let (service, activity, store) = makeService()
         let screenTime = FakeScreenTimeService()
         let removed = makeSchedule()
         let kept = makeSchedule()
 
-        service.remove(removed, remaining: [kept], screenTimeService: screenTime)
+        try service.remove(removed, remaining: [kept], screenTimeService: screenTime)
 
         #expect(activity.stopCalls.last == [DeviceActivityName(SharedConstants.scheduleActivityName(for: removed.id))])
         #expect(store.schedules.map(\.id) == [kept.id])

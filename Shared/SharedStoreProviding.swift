@@ -86,6 +86,20 @@ extension SharedStoreProviding {
         return limits.filter { states[$0.id] == .reached }
     }
 
+    @discardableResult
+    func removeTimedUnblocks(matching expired: [TimedUnblockDTO]) -> Bool {
+        guard !expired.isEmpty else { return false }
+        let expiredByID = Dictionary(expired.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let current = loadTimedUnblocks()
+        let kept = current.filter { stored in
+            guard let candidate = expiredByID[stored.id] else { return true }
+            return stored != candidate
+        }
+        guard kept.count != current.count else { return false }
+        saveTimedUnblocks(kept)
+        return true
+    }
+
     private func mutateUsageDayState(_ transform: (UsageDayStateDTO) -> UsageDayStateDTO) {
         let current = loadUsageDayState()
         let updated = transform(current)

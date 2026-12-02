@@ -120,6 +120,37 @@ struct DTOBackCompatTests {
         #expect(decoded.customDomains == [], "Absent key decodes to an empty list")
     }
 
+    private struct LegacyManualLayer<Token: Codable>: Codable {
+        struct StoredEntry: Codable {
+            let token: Token
+            let entry: ManualEntry
+        }
+
+        let baseline: ManualEntry
+        let entries: [StoredEntry]
+    }
+
+    @Test func manualLayerDecodesLegacyBlobWithoutScheduleEntriesAndRoundTripsPopulatedEntries() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualLayer(
+            baseline: ManualEntry(isBlocked: false, date: .distantPast),
+            entries: [.init(token: "reddit.com", entry: ManualEntry(isBlocked: true, date: date))]
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        let decoded = try PropertyListDecoder().decode(ManualLayer<String>.self, from: blob)
+        #expect(decoded.entries == ["reddit.com": ManualEntry(isBlocked: true, date: date)])
+        #expect(decoded.scheduleEntries.isEmpty)
+
+        var populated = decoded
+        populated.setScheduleIfNewer(["news.com"], blocked: false, at: date.addingTimeInterval(60))
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualLayer<String>.self,
+            from: PropertyListEncoder().encode(populated)
+        )
+        #expect(roundTripped == populated)
+    }
+
     @Test func roundTripPreservesCustomDomains() throws {
         let dto = ScheduleDTO(
             id: UUID(),
@@ -136,5 +167,22 @@ struct DTOBackCompatTests {
         let blob = try PropertyListEncoder().encode(dto)
         let decoded = try PropertyListDecoder().decode(ScheduleDTO.self, from: blob)
         #expect(decoded.customDomains == ["reddit.com", "news.com"])
+    }
+
+    @Test func manualBlockStateDecodesLegacyBlobWithoutAppDeletionOwnershipAndFailsClosed() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        var legacy = ManualBlockState()
+        legacy.setAppDeletionBlocked(true, ownedByBlockAll: false, at: date)
+        let data = try PropertyListEncoder().encode(legacy)
+        var raw = try #require(try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+        raw.removeValue(forKey: "appDeletionOwnedByBlockAll")
+        let stripped = try PropertyListSerialization.data(fromPropertyList: raw, format: .binary, options: 0)
+
+        var decoded = try PropertyListDecoder().decode(ManualBlockState.self, from: stripped)
+        #expect(decoded.appDeletionBlocked == ManualEntry(isBlocked: true, date: date))
+        #expect(decoded.appDeletionOwnedByBlockAll == nil)
+
+        decoded.clearBlockAllOwnedAppDeletion(at: date.addingTimeInterval(60))
+        #expect(decoded.appDeletionBlocked == ManualEntry(isBlocked: true, date: date))
     }
 }

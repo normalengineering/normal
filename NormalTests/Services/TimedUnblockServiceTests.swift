@@ -17,7 +17,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
         return (service, activity, store)
     }
@@ -352,7 +352,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         #expect(service.isMainUnblockActive)
@@ -376,7 +376,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         #expect(!service.isMainUnblockActive)
@@ -429,7 +429,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -455,7 +455,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -488,7 +488,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -514,7 +514,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -728,22 +728,23 @@ struct TimedUnblockServiceTests {
     }
 
     @Test func editingGroupDomainsDuringUnblockUpdatesReblockPayload() throws {
+        // Group timed-unblock starts while the group blocks reddit.com.
         let (service, _, store) = makeService()
         let screenTime = FakeScreenTimeService()
         let groupId = UUID()
 
-        // Group timed-unblock starts while the group blocks reddit.com.
+        let selection = TokenFixtures.selection(apps: [1])
         try service.startGroup(
             duration: .fifteenMinutes,
             groupId: groupId,
-            selection: FamilyActivitySelection(),
+            selection: selection,
             customDomains: ["reddit.com"],
             screenTimeService: screenTime
         )
         let endDate = service.groupUnblockEndDate(groupId: groupId)
 
         // User edits the group mid-unblock and removes the domain.
-        service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection(), customDomains: [])
+        service.updateGroupSelection(groupId: groupId, selection: selection, customDomains: [])
 
         let dto = store.timedUnblocks.first { $0.id == groupId.uuidString }
         #expect(dto?.customDomains == [], "Reblock payload reflects the removed domain")

@@ -10,6 +10,9 @@ struct SelectAppsForGroupSheet: View {
 
     @Binding var selection: FamilyActivitySelection
     var customDomains: Binding<[String]>?
+    var saveBlockedMessage: LocalizedStringKey?
+    var saveErrorMessage: String?
+    var onSave: ((FamilyActivitySelection, [String]) -> Bool)?
 
     @State private var workingSelection = FamilyActivitySelection()
     @State private var workingDomains: [String] = []
@@ -38,6 +41,14 @@ struct SelectAppsForGroupSheet: View {
     var body: some View {
         NavigationStack {
             content
+                .bottomFooter {
+                    if let saveBlockedMessage {
+                        FooterMessage(text: saveBlockedMessage)
+                    } else if let saveErrorMessage {
+                        MessageView(message: saveErrorMessage, color: .red)
+                            .padding()
+                    }
+                }
                 .navigationTitle("Select Apps")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -46,11 +57,20 @@ struct SelectAppsForGroupSheet: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
-                            selection = workingSelection
-                            customDomains?.wrappedValue = workingDomains
+                            let filteredDomains = CustomDomains.subset(workingDomains, of: mainDomains)
+                            if let onSave {
+                                guard saveBlockedMessage == nil, onSave(workingSelection, filteredDomains) else { return }
+                            } else {
+                                selection = workingSelection
+                                customDomains?.wrappedValue = filteredDomains
+                            }
                             dismiss()
                         }
                         .fontWeight(.semibold)
+                        .disabled(
+                            saveBlockedMessage != nil
+                                || (onSave != nil && workingSelection.isEmpty && (!showsDomains || workingDomains.isEmpty))
+                        )
                     }
                 }
         }

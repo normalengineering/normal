@@ -51,6 +51,7 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
+        guard !isBlocked else { return }
         for index in offsets {
             modelContext.delete(keys[index])
         }

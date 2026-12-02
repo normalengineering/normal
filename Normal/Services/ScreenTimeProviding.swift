@@ -19,24 +19,107 @@ protocol ScreenTimeProviding: AnyObject {
         customDomains: [String],
         blockAllPreventsAppDelete: Bool
     )
-    func unblockAll(blockAllPreventsAppDelete: Bool)
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
     func block(selection: FamilyActivitySelection, customDomains: [String])
-    func unblock(selection: FamilyActivitySelection, customDomains: [String])
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
+    @discardableResult
     func updateMainList(
         from old: FamilyActivitySelection,
         customDomains oldDomains: [String],
         to new: FamilyActivitySelection,
         customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
-    )
+        addedBlockedAsOf addedDate: Date,
+        unconfirmedRemovalBefore: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at date: Date?
+    ) -> Bool
+    @discardableResult
+    func unblockRemovedFromMain(
+        from old: FamilyActivitySelection,
+        customDomains oldDomains: [String],
+        to new: FamilyActivitySelection,
+        customDomains newDomains: [String],
+        clearAppDeletion: Bool,
+        appDeletionCutoff: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at date: Date?
+    ) -> Bool
+    @discardableResult
+    func clearCustomDomains(
+        clearAppDeletion: Bool,
+        appDeletionCutoff: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at date: Date?
+    ) -> Bool
+    @discardableResult
+    func preservePermanentSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool
     func removeAllRestrictions()
-    func reconcile()
+    @discardableResult
+    func reconcile(preservingPermanentSchedules: [ScheduleDTO], at date: Date?) -> Bool
     func activeShieldCount() -> Int
     func blockStatus(selection: FamilyActivitySelection?, customDomains: [String]?) -> BlockStatus
-    func hasActiveCustomDomainFilter() -> Bool
 }
 
 extension ScreenTimeProviding {
+    @discardableResult
+    func reconcile(at date: Date? = nil) -> Bool {
+        reconcile(preservingPermanentSchedules: [], at: date)
+    }
+
+    @discardableResult
+    func updateMainList(
+        from old: FamilyActivitySelection,
+        customDomains oldDomains: [String],
+        to new: FamilyActivitySelection,
+        customDomains newDomains: [String],
+        addedBlockedAsOf addedDate: Date,
+        unconfirmedRemovalBefore: Date? = nil
+    ) -> Bool {
+        updateMainList(
+            from: old,
+            customDomains: oldDomains,
+            to: new,
+            customDomains: newDomains,
+            addedBlockedAsOf: addedDate,
+            unconfirmedRemovalBefore: unconfirmedRemovalBefore,
+            preservingPermanentSchedules: [],
+            at: nil
+        )
+    }
+
+    @discardableResult
+    func unblockRemovedFromMain(
+        from old: FamilyActivitySelection,
+        customDomains oldDomains: [String],
+        to new: FamilyActivitySelection,
+        customDomains newDomains: [String],
+        clearAppDeletion: Bool,
+        appDeletionCutoff: Date? = nil
+    ) -> Bool {
+        unblockRemovedFromMain(
+            from: old,
+            customDomains: oldDomains,
+            to: new,
+            customDomains: newDomains,
+            clearAppDeletion: clearAppDeletion,
+            appDeletionCutoff: appDeletionCutoff,
+            preservingPermanentSchedules: [],
+            at: nil
+        )
+    }
+
+    @discardableResult
+    func clearCustomDomains(clearAppDeletion: Bool, appDeletionCutoff: Date?) -> Bool {
+        clearCustomDomains(
+            clearAppDeletion: clearAppDeletion,
+            appDeletionCutoff: appDeletionCutoff,
+            preservingPermanentSchedules: [],
+            at: nil
+        )
+    }
+
     func ifAuthorized(_ action: @MainActor @escaping () -> Void) {
         Task {
             if await ensureAuthorized() {

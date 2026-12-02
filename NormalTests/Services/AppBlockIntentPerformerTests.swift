@@ -16,7 +16,7 @@ struct AppBlockIntentPerformerTests {
 
     init() throws {
         container = try InMemoryModelContainer.make()
-        timedUnblock = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: {})
+        timedUnblock = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: { true })
         performer = AppBlockIntentPerformer(
             container: container,
             screenTimeService: screenTime,

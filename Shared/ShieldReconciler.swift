@@ -16,12 +16,10 @@ nonisolated enum SharedFileLock {
     static func withLock<T>(at url: URL? = nil, _ body: () throws -> T) rethrows -> T? {
         guard let path = (url ?? defaultURL)?.path(percentEncoded: false) else { return try body() }
         let descriptor = open(path, O_CREAT | O_RDWR, 0o644)
-        guard descriptor >= 0 else {
-            return errno == EPERM || errno == EACCES ? nil : try body()
-        }
+        guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
         while flock(descriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else { return try body() }
+            guard errno == EINTR else { return nil }
         }
         defer { flock(descriptor, LOCK_UN) }
         return try body()
@@ -36,6 +34,7 @@ nonisolated enum ShieldReconciler {
         monitoredActivities: Set<String>,
         at date: Date = .now,
         lockURL: URL? = nil,
+        pruneExpiredTimedUnblocks: Bool = false,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
         SharedFileLock.withLock(at: lockURL) {
@@ -71,6 +70,10 @@ nonisolated enum ShieldReconciler {
             )
             if plan.differs(from: current) {
                 shields.apply(plan)
+            }
+            if pruneExpiredTimedUnblocks {
+                let expired = timedUnblocks.filter { $0.endDate <= date }
+                sharedStore.removeTimedUnblocks(matching: expired)
             }
             return plan
         }

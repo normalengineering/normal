@@ -15,8 +15,12 @@ struct ScheduleCardView: View {
 
     let schedule: BlockSchedule
 
+    private var settings: Settings {
+        allSettings.unwrapped
+    }
+
     private var customDomains: [String] {
-        (allSettings.first?.enableCustomDomains ?? false) ? schedule.customDomains : []
+        settings.enableCustomDomains ? schedule.customDomains : []
     }
 
     @State private var isEditing = false
@@ -24,6 +28,8 @@ struct ScheduleCardView: View {
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
     @State private var error: Error?
+    @State private var pendingReselectionError: Error?
+    @State private var reselectionError: String?
 
     private var isBlocked: Bool {
         screenTimeService.activeShieldCount() > 0
@@ -33,21 +39,26 @@ struct ScheduleCardView: View {
         Key.hasGlobalKey(in: keys)
     }
 
+    private var mainSelectionConstraint: SelectionConstraint? {
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: settings.enableCustomDomains)
+    }
+
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !schedule.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if allSettings.first?.enableCustomDomains ?? false,
-            CustomDomains.needsResync(schedule.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        mainSelectionConstraint?.needsSync(selection: schedule.selection, customDomains: schedule.customDomains) ?? false
     }
 
     private var isLocked: Bool {
         isBlocked || !hasGlobalKey || needsSync
+    }
+
+    private var reselectionBlockedMessage: LocalizedStringKey? {
+        if isBlocked {
+            BlockedMessage.schedules
+        } else if !hasGlobalKey {
+            "Add a key in the Keys tab to manage schedules."
+        } else {
+            nil
+        }
     }
 
     var body: some View {
@@ -62,17 +73,17 @@ struct ScheduleCardView: View {
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
         .onTapGesture {
-            if needsSync {
+            if needsSync, !isBlocked, hasGlobalKey {
                 isReselecting = true
             } else if !isLocked || isBlocked {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isLocked && !needsSync,
-            isDuplicateDisabled: needsSync,
+            isDisabled: isBlocked || !hasGlobalKey,
+            isDuplicateDisabled: needsSync || isBlocked || !hasGlobalKey,
             onEdit: {
-                if needsSync {
+                if needsSync, !isBlocked, hasGlobalKey {
                     isReselecting = true
                 } else {
                     isEditing = true
@@ -84,8 +95,45 @@ struct ScheduleCardView: View {
         .sheet(isPresented: $isEditing) {
             ScheduleFormSheet(existing: schedule)
         }
-        .sheet(isPresented: $isReselecting) {
-            SelectAppsForGroupSheet(selection: reselectionBinding, customDomains: reselectionDomainsBinding)
+        .sheet(
+            isPresented: $isReselecting,
+            onDismiss: {
+                reselectionError = nil
+                if let pendingReselectionError {
+                    error = pendingReselectionError
+                    self.pendingReselectionError = nil
+                }
+            }
+        ) {
+            SelectAppsForGroupSheet(
+                selection: .constant(schedule.selection),
+                customDomains: .constant(schedule.customDomains),
+                saveBlockedMessage: reselectionBlockedMessage,
+                saveErrorMessage: reselectionError
+            ) { newSelection, newDomains in
+                guard !isBlocked, hasGlobalKey else { return false }
+                reselectionError = nil
+                let previousSelection = schedule.selection
+                let previousDomains = schedule.customDomains
+                schedule.selection = newSelection
+                schedule.customDomains = newDomains
+                do {
+                    try scheduleService.syncAndPersist(
+                        schedule,
+                        allSchedules: allSchedules,
+                        screenTimeService: screenTimeService,
+                        constrainedTo: mainSelectionConstraint
+                    )
+                } catch ScheduleRegistrationError.storageUnavailable {
+                    schedule.selection = previousSelection
+                    schedule.customDomains = previousDomains
+                    reselectionError = ScheduleRegistrationError.storageUnavailable.errorDescription
+                    return false
+                } catch {
+                    pendingReselectionError = error
+                }
+                return true
+            }
         }
         .alert(
             schedule.isEnabled ? "Disable Schedule?" : "Enable Schedule?",
@@ -103,6 +151,16 @@ struct ScheduleCardView: View {
                     ? "\(schedule.name) will stop running until you re-enable it."
                     : "\(schedule.name) will start running."
             )
+        }
+        .alert(
+            "Schedule Notice",
+            isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })
+        ) {
+            Button("OK", role: .cancel) { error = nil }
+        } message: {
+            if let error {
+                Text(error.localizedDescription)
+            }
         }
         .deleteConfirmation(
             title: "Delete Schedule?",
@@ -230,34 +288,6 @@ struct ScheduleCardView: View {
             .foregroundStyle(.secondary)
     }
 
-    private var reselectionBinding: Binding<FamilyActivitySelection> {
-        Binding(
-            get: { schedule.selection },
-            set: { newValue in
-                schedule.selection = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
-            }
-        )
-    }
-
-    private var reselectionDomainsBinding: Binding<[String]> {
-        Binding(
-            get: { schedule.customDomains },
-            set: { newValue in
-                schedule.customDomains = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
-            }
-        )
-    }
-
     private var enabledBinding: Binding<Bool> {
         Binding(
             get: { schedule.isEnabled },
@@ -266,11 +296,13 @@ struct ScheduleCardView: View {
     }
 
     private func toggleEnabled() {
+        guard !isBlocked, hasGlobalKey else { return }
         do {
             try scheduleService.toggleEnabled(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
             )
         } catch {
             self.error = error
@@ -278,18 +310,29 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
+        guard !isBlocked, hasGlobalKey, !needsSync else { return }
         let ordered = allSchedules.sorted { $0.sortIndex < $1.sortIndex }
         let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: allSchedules.map(\.name)))
         withAnimation {
             modelContext.insert(copy)
             let reordered = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-            scheduleService.syncAllToSharedStore(reordered)
+            scheduleService.syncAllToSharedStore(reordered, constrainedTo: mainSelectionConstraint)
         }
     }
 
     private func deleteSchedule() {
+        guard !isBlocked, hasGlobalKey else { return }
         let remaining = allSchedules.filter { $0.id != schedule.id }
-        scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
-        modelContext.delete(schedule)
+        do {
+            try scheduleService.remove(
+                schedule,
+                remaining: remaining,
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
+            )
+            modelContext.delete(schedule)
+        } catch {
+            self.error = error
+        }
     }
 }
