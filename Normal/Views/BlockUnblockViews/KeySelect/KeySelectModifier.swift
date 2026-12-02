@@ -14,6 +14,7 @@ struct KeySelectModifier: ViewModifier {
     var requestedKeyType: KeyType?
     var keyGroupID: UUID?
     var requestID: UUID?
+    var isKeySheetPresented: Binding<Bool>?
 
     @State private var flow = KeyCheckFlow(nfc: NFCService.shared, qr: QRService.shared)
     @State private var keepsMinimizedDetent = false
@@ -71,8 +72,11 @@ struct KeySelectModifier: ViewModifier {
             } message: { missingKey in
                 Text(message(for: missingKey))
             }
-            .sheet(item: keySheet, onDismiss: flow.keySheetDismissed) { _ in
+            .sheet(item: keySheet, onDismiss: handleKeySheetDismissed) { _ in
                 keySelectSheet
+                    .onAppear {
+                        isKeySheetPresented?.wrappedValue = true
+                    }
             }
     }
 
@@ -185,6 +189,11 @@ struct KeySelectModifier: ViewModifier {
         )
     }
 
+    private func handleKeySheetDismissed() {
+        isKeySheetPresented?.wrappedValue = false
+        flow.keySheetDismissed()
+    }
+
     private func start() {
         guard let action else { return }
         let scopedKeys = Key.scoped(keys, toGroup: keyGroupID)
@@ -208,7 +217,8 @@ extension View {
         defaultKeyType: KeyType? = nil,
         requestedKeyType: KeyType? = nil,
         keyGroupID: UUID? = nil,
-        requestID: UUID? = nil
+        requestID: UUID? = nil,
+        isKeySheetPresented: Binding<Bool>? = nil
     ) -> some View {
         modifier(
             KeySelectModifier(
@@ -216,7 +226,8 @@ extension View {
                 defaultKeyType: defaultKeyType,
                 requestedKeyType: requestedKeyType,
                 keyGroupID: keyGroupID,
-                requestID: requestID
+                requestID: requestID,
+                isKeySheetPresented: isKeySheetPresented
             ))
     }
 }

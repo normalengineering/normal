@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct KeysView: View {
-    @Environment(ScreenTimeService.self) private var screenTimeService
+    @EditAccess(allowWhenNoKeys: true) private var editAccess
 
     @Query(filter: #Predicate<Key> { $0.groupID == nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var keys: [Key]
@@ -11,26 +11,27 @@ struct KeysView: View {
     @State private var isShowingSheet = false
     @State private var isShowingGroupKeys = false
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0 && (!keys.isEmpty || !groupKeys.isEmpty)
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     var body: some View {
         NavigationStack {
             content
+                .editProtectionBar(unblockAllMessage: BlockedMessage.keys, allowWhenNoKeys: true)
                 .sheet(isPresented: $isShowingGroupKeys) { groupKeysSheet }
                 .navigationTitle("Keys")
                 .settingsToolbar()
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
-                            guard !isBlocked else { return }
+                            guard !isEditBlocked else { return }
                             isShowingSheet.toggle()
                         } label: {
                             Label("Add Key", systemImage: "plus")
                         }
                         .accessibilityIdentifier("keys.addButton")
-                        .disabled(isBlocked)
+                        .disabled(isEditBlocked)
                         .sheet(isPresented: $isShowingSheet) {
                             KeyFormSheet()
                         }
@@ -42,9 +43,16 @@ struct KeysView: View {
     private var content: some View {
         Group {
             if keys.isEmpty {
-                KeysEmptyStateView(isAddDisabled: isBlocked) {
-                    guard !isBlocked else { return }
-                    isShowingSheet = true
+                VStack(spacing: 0) {
+                    KeysEmptyStateView(isAddDisabled: isEditBlocked) {
+                        guard !isEditBlocked else { return }
+                        isShowingSheet = true
+                    }
+                    if !groupKeys.isEmpty {
+                        groupKeysLink
+                            .padding(.horizontal, DS.Spacing.lg)
+                            .padding(.bottom, DS.Spacing.sm)
+                    }
                 }
             } else {
                 ReorderableListView(
@@ -52,23 +60,9 @@ struct KeysView: View {
                     rowContent: { key in
                         KeyListCardView(key: key)
                     },
-                    onMove: isBlocked ? nil : { move(from: $0, to: $1) },
+                    onMove: isEditBlocked ? nil : { move(from: $0, to: $1) },
                     footer: { groupKeysRow }
                 )
-            }
-        }
-        .bottomFooter {
-            if isBlocked || (keys.isEmpty && !groupKeys.isEmpty) {
-                VStack(spacing: DS.Spacing.sm) {
-                    if keys.isEmpty, !groupKeys.isEmpty {
-                        groupKeysLink
-                            .padding(.horizontal, DS.Spacing.lg)
-                            .padding(.bottom, isBlocked ? 0 : DS.Spacing.sm)
-                    }
-                    if isBlocked {
-                        FooterMessage(text: BlockedMessage.keys)
-                    }
-                }
             }
         }
     }
@@ -110,10 +104,11 @@ struct KeysView: View {
                     }
                 }
         }
+        .editUnblockHost()
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        guard !isBlocked else { return }
+        guard !isEditBlocked else { return }
         _ = SortIndexing.reorder(keys, from: source, to: destination, sortIndex: \.sortIndex)
     }
 }

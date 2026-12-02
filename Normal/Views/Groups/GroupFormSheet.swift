@@ -7,6 +7,7 @@ struct GroupFormSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(TimedUnblockService.self) private var timedUnblockService
+    @EditAccess private var editAccess
 
     @Query private var allGroups: [AppGroup]
     @Query private var allSettings: [Settings]
@@ -39,51 +40,16 @@ struct GroupFormSheet: View {
         return KeyType.allCases.filter { type in keys.contains { $0.type == type } }
     }
 
-    private var appDefaultDurationLabel: String {
-        allSettings.first?.defaultDuration?.label ?? String(localized: "None")
-    }
-
-    private var appDefaultKeyLabel: String {
-        guard let keyType = allSettings.first?.defaultKeyType, groupKeyTypes.contains(keyType) else {
-            return String(localized: "None")
-        }
-        return keyType.label
-    }
-
-    private var durationSelection: Binding<DefaultOverride<TimedUnblockDuration>> {
-        Binding(
-            get: {
-                if case .value(let duration) = durationOverride, !durations.contains(duration) {
-                    return .none
-                }
-                return durationOverride
-            },
-            set: { durationOverride = $0 }
-        )
-    }
-
-    private var keySelection: Binding<DefaultOverride<KeyType>> {
-        Binding(
-            get: {
-                if case .value(let keyType) = keyOverride, !groupKeyTypes.contains(keyType) {
-                    return .none
-                }
-                return keyOverride
-            },
-            set: { keyOverride = $0 }
-        )
-    }
-
     private var isNew: Bool {
         existing == nil
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     private var isReadOnly: Bool {
-        !isNew && isBlocked
+        !isNew && isEditBlocked
     }
 
     private var customDomainsEnabled: Bool {
@@ -167,11 +133,7 @@ struct GroupFormSheet: View {
             }
             .navigationTitle(isReadOnly ? "Group" : (isNew ? "New Group" : "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
-            .bottomFooter {
-                if isBlocked {
-                    FooterMessage(text: BlockedMessage.groups)
-                }
-            }
+            .editProtectionBar(unblockAllMessage: BlockedMessage.groups)
             .toolbar {
                 if isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -184,7 +146,7 @@ struct GroupFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave || isBlocked)
+                            .disabled(!canSave || isEditBlocked)
                     }
                 }
             }
@@ -202,6 +164,7 @@ struct GroupFormSheet: View {
                 onDelete: deleteGroup
             )
         }
+        .editUnblockHost()
     }
 
     private var appsReadOnlyRow: some View {
@@ -213,9 +176,9 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
-        guard !isBlocked else { return nil }
+        guard !isEditBlocked else { return nil }
         return { offsets in
-            guard !isBlocked else { return }
+            guard !isEditBlocked else { return }
             for index in offsets {
                 modelContext.delete(groupKeys[index])
             }
@@ -223,65 +186,16 @@ struct GroupFormSheet: View {
     }
 
     private var unblockingSection: some View {
-        Section("Unblocking") {
-            Group {
-                if #available(iOS 18.0, *) {
-                    Picker("Default Duration", selection: durationSelection) {
-                        durationOptions(appDefault: String(localized: "App Default (\(appDefaultDurationLabel))"))
-                    } currentValueLabel: {
-                        Text(rowLabel(for: durationSelection.wrappedValue) { $0.label })
-                    }
-                } else {
-                    Picker("Default Duration", selection: durationSelection) {
-                        durationOptions(appDefault: String(localized: "App Default"))
-                    }
-                }
-            }
-            .adaptivePickerStyle()
-            .accessibilityIdentifier("groupForm.defaultDuration")
-
-            Group {
-                if #available(iOS 18.0, *) {
-                    Picker("Default Key", selection: keySelection) {
-                        keyOptions(appDefault: String(localized: "App Default (\(appDefaultKeyLabel))"))
-                    } currentValueLabel: {
-                        Text(rowLabel(for: keySelection.wrappedValue) { $0.label })
-                    }
-                } else {
-                    Picker("Default Key", selection: keySelection) {
-                        keyOptions(appDefault: String(localized: "App Default"))
-                    }
-                }
-            }
-            .adaptivePickerStyle()
-            .accessibilityIdentifier("groupForm.defaultKey")
-        }
-    }
-
-    @ViewBuilder
-    private func durationOptions(appDefault: String) -> some View {
-        Text(appDefault).tag(DefaultOverride<TimedUnblockDuration>.appDefault)
-        Text("None").tag(DefaultOverride<TimedUnblockDuration>.none)
-        ForEach(durations) { duration in
-            Text(duration.label).tag(DefaultOverride.value(duration))
-        }
-    }
-
-    @ViewBuilder
-    private func keyOptions(appDefault: String) -> some View {
-        Text(appDefault).tag(DefaultOverride<KeyType>.appDefault)
-        Text("None").tag(DefaultOverride<KeyType>.none)
-        ForEach(groupKeyTypes) { type in
-            Label(type.label, systemImage: type.icon).tag(DefaultOverride.value(type))
-        }
-    }
-
-    private func rowLabel<Value>(for choice: DefaultOverride<Value>, value: (Value) -> String) -> String {
-        switch choice {
-        case .appDefault: String(localized: "App Default")
-        case .none: String(localized: "None")
-        case .value(let chosen): value(chosen)
-        }
+        UnblockingDefaultsSection(
+            durationOverride: $durationOverride,
+            keyOverride: $keyOverride,
+            durations: durations,
+            availableKeyTypes: groupKeyTypes,
+            appDefaultDuration: allSettings.first?.defaultDuration,
+            appDefaultKeyType: allSettings.first?.defaultKeyType,
+            durationAccessibilityID: "groupForm.defaultDuration",
+            keyAccessibilityID: "groupForm.defaultKey"
+        )
     }
 
     private var groupKeysSection: some View {
@@ -296,7 +210,7 @@ struct GroupFormSheet: View {
                 } label: {
                     Label("Add Key", systemImage: "plus")
                 }
-                .disabled(isBlocked)
+                .disabled(isEditBlocked)
             }
         } header: {
             Text("Group Keys (Optional)")
@@ -306,7 +220,7 @@ struct GroupFormSheet: View {
     }
 
     private func deleteGroup() {
-        guard let existing, !isBlocked else { return }
+        guard let existing, !isEditBlocked else { return }
         BlockActions.deleteGroup(
             existing,
             keys: allKeys,
@@ -338,7 +252,7 @@ struct GroupFormSheet: View {
     }
 
     private func save() {
-        guard !isBlocked else { return }
+        guard !isEditBlocked else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 

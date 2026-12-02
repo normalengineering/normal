@@ -35,6 +35,9 @@ struct NormalApp: App {
             settings.skipBlockWithoutKeyConfirmation = UITestSupport.skipBypassConfirm
             settings.customUnblockDurationSeconds = UITestSupport.unblockDurationSeconds
             settings.defaultUnblockSeconds = UITestSupport.defaultDurationSeconds
+            if let editMode = UITestSupport.editProtectionMode {
+                settings.editProtectionMode = editMode
+            }
             context.insert(settings)
         }
 

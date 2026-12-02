@@ -1,14 +1,18 @@
 import SwiftUI
 
 struct CustomDomainsEditor: View {
+    @EditAccess private var editAccess
     @Binding var domains: [String]
 
     var otherItemCount: Int = 0
-    var canRemove: Bool = true
 
     @State private var input = ""
     @State private var message: FieldMessage?
     @State private var messageVersion = 0
+
+    private var canRemove: Bool {
+        !editAccess.isBlocked
+    }
 
     private struct FieldMessage: Equatable {
         var text: String
@@ -31,11 +35,10 @@ struct CustomDomainsEditor: View {
         }
         .navigationTitle("Custom Domains")
         .navigationBarTitleDisplayMode(.inline)
-        .bottomFooter {
-            if !canRemove {
-                FooterMessage(text: BlockedMessage.customDomains)
-            }
-        }
+        .editProtectionBar(
+            unblockAllMessage: BlockedMessage.customDomains,
+            blockedLabel: "Removing domains is blocked."
+        )
         .sensoryFeedback(trigger: messageVersion) { _, _ in
             message == nil ? .impact(weight: .medium) : .warning
         }
@@ -120,6 +123,7 @@ struct CustomDomainsEditor: View {
     }
 
     private func remove(_ domain: String) {
+        guard canRemove else { return }
         domains.removeAll { $0 == domain }
         show(nil)
     }

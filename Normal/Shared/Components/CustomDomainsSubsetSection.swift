@@ -63,7 +63,7 @@ struct CustomDomainsSubsetLink: View {
 
     var body: some View {
         NavigationLink {
-            CustomDomainsSubsetEditor(available: available, selected: $selected, isEditable: isEditable)
+            CustomDomainsSubsetEditor(available: available, selected: $selected)
         } label: {
             CountRow(title: "Custom Domains", count: effectiveCount)
                 .opacity(isEditable ? 1 : DS.Opacity.dim)
@@ -73,9 +73,14 @@ struct CustomDomainsSubsetLink: View {
 }
 
 struct CustomDomainsSubsetEditor: View {
+    @EditAccess private var editAccess
+
     let available: [String]
     @Binding var selected: [String]
-    var isEditable: Bool = true
+
+    private var isEditable: Bool {
+        !editAccess.isBlocked
+    }
 
     var body: some View {
         Form {
@@ -88,13 +93,10 @@ struct CustomDomainsSubsetEditor: View {
                         CustomDomainSubsetRow(domain: domain, selected: $selected, isEditable: isEditable)
                     }
                 }
-            } footer: {
-                if !isEditable {
-                    Text(BlockedMessage.customDomains)
-                }
             }
         }
         .navigationTitle("Custom Domains")
         .navigationBarTitleDisplayMode(.inline)
+        .editProtectionBar(unblockAllMessage: BlockedMessage.customDomains)
     }
 }

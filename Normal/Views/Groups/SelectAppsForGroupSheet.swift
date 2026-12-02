@@ -5,6 +5,7 @@ import SwiftUI
 
 struct SelectAppsForGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EditAccess private var editAccess
     @Query private var selectedApps: [SelectedApps]
     @Query private var allSettings: [Settings]
 
@@ -12,6 +13,7 @@ struct SelectAppsForGroupSheet: View {
     var customDomains: Binding<[String]>?
     var saveBlockedMessage: LocalizedStringKey?
     var saveErrorMessage: String?
+    var editProtectionMessage: LocalizedStringKey?
     var onSave: ((FamilyActivitySelection, [String]) -> Bool)?
 
     @State private var workingSelection = FamilyActivitySelection()
@@ -38,41 +40,69 @@ struct SelectAppsForGroupSheet: View {
         !sortedCategories.isEmpty || !sortedApps.isEmpty || !sortedDomains.isEmpty || showsDomains
     }
 
+    private var isSaveBlocked: Bool {
+        saveBlockedMessage != nil || (editProtectionMessage != nil && editAccess.isBlocked)
+    }
+
     var body: some View {
-        NavigationStack {
+        if let editProtectionMessage {
+            sheetContent(editProtectionMessage: editProtectionMessage)
+                .editUnblockHost()
+        } else {
+            sheetContent(editProtectionMessage: nil)
+        }
+    }
+
+    private func sheetContent(editProtectionMessage: LocalizedStringKey?) -> some View {
+        let bodyContent = VStack(spacing: 0) {
             content
-                .bottomFooter {
-                    if let saveBlockedMessage {
-                        FooterMessage(text: saveBlockedMessage)
-                    } else if let saveErrorMessage {
-                        MessageView(message: saveErrorMessage, color: .red)
-                            .padding()
-                    }
-                }
-                .navigationTitle("Select Apps")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
-                    }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
-                            let filteredDomains = CustomDomains.subset(workingDomains, of: mainDomains)
-                            if let onSave {
-                                guard saveBlockedMessage == nil, onSave(workingSelection, filteredDomains) else { return }
-                            } else {
-                                selection = workingSelection
-                                customDomains?.wrappedValue = filteredDomains
+            if let saveErrorMessage {
+                MessageView(message: saveErrorMessage, color: .red)
+                    .padding()
+            }
+        }
+        return NavigationStack {
+            Group {
+                if let editProtectionMessage {
+                    bodyContent
+                        .editProtectionBar(unblockAllMessage: editProtectionMessage) {
+                            if let saveBlockedMessage {
+                                FooterMessage(text: saveBlockedMessage)
                             }
-                            dismiss()
                         }
-                        .fontWeight(.semibold)
-                        .disabled(
-                            saveBlockedMessage != nil
-                                || (onSave != nil && workingSelection.isEmpty && (!showsDomains || workingDomains.isEmpty))
-                        )
-                    }
+                } else {
+                    bodyContent
+                        .bottomFooter {
+                            if let saveBlockedMessage {
+                                FooterMessage(text: saveBlockedMessage)
+                            }
+                        }
                 }
+            }
+            .navigationTitle("Select Apps")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") {
+                        let filteredDomains = CustomDomains.subset(workingDomains, of: mainDomains)
+                        if let onSave {
+                            guard !isSaveBlocked, onSave(workingSelection, filteredDomains) else { return }
+                        } else {
+                            selection = workingSelection
+                            customDomains?.wrappedValue = filteredDomains
+                        }
+                        dismiss()
+                    }
+                    .fontWeight(.semibold)
+                    .disabled(
+                        isSaveBlocked
+                            || (onSave != nil && workingSelection.isEmpty && (!showsDomains || workingDomains.isEmpty))
+                    )
+                }
+            }
         }
         .onAppear(perform: prepare)
     }

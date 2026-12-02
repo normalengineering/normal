@@ -3,6 +3,7 @@ import SwiftUI
 
 struct GroupsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @EditAccess private var editAccess
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var appGroups: [AppGroup]
     @Query private var selectedApps: [SelectedApps]
@@ -14,22 +15,22 @@ struct GroupsView: View {
     @State private var durationGrant: UnblockGrant?
     @State private var unblockAlert: UnblockAlert?
 
-    private var hasSelection: Bool {
-        selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
+    private var settings: Settings {
+        allSettings.unwrapped
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var hasSelection: Bool {
+        selectedApps.first?.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) == true
+    }
+
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     var body: some View {
         NavigationStack {
             content
-                .bottomFooter {
-                    if isBlocked, hasSelection || !appGroups.isEmpty {
-                        FooterMessage(text: BlockedMessage.groups)
-                    }
-                }
+                .editProtectionBar(unblockAllMessage: BlockedMessage.groups)
                 .navigationTitle("App Groups")
                 .settingsToolbar()
                 .toolbar {
@@ -37,7 +38,7 @@ struct GroupsView: View {
                         Button(action: openSheet) {
                             Label("Add Group", systemImage: "plus")
                         }
-                        .disabled(!hasSelection || isBlocked)
+                        .disabled(!hasSelection || isEditBlocked)
                         .sheet(isPresented: $isShowingSheet) {
                             GroupFormSheet()
                         }
@@ -62,13 +63,13 @@ struct GroupsView: View {
                         unblockAlert: $unblockAlert
                     )
                 },
-                onMove: isBlocked ? nil : { move(from: $0, to: $1) }
+                onMove: isEditBlocked ? nil : { move(from: $0, to: $1) }
             )
             // Host the key prompt on the stable list, scoped to whichever card
             // triggered it, instead of on the card row.
             .protectedAction(
                 $authAction,
-                defaultKeyType: allSettings.unwrapped.defaultKeyType(
+                defaultKeyType: settings.defaultKeyType(
                     for: appGroups.first { $0.id == pendingGroupID }
                 ),
                 keyGroupID: pendingGroupID
@@ -81,7 +82,7 @@ struct GroupsView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        guard !isBlocked else { return }
+        guard !isEditBlocked else { return }
         _ = SortIndexing.reorder(appGroups, from: source, to: destination, sortIndex: \.sortIndex)
     }
 
@@ -95,7 +96,7 @@ struct GroupsView: View {
             } actions: {
                 Button("Create Group", action: openSheet)
                     .buttonStyle(.borderedProminent)
-                    .disabled(isBlocked)
+                    .disabled(isEditBlocked)
             }
         } else {
             ContentUnavailableView {
@@ -107,9 +108,9 @@ struct GroupsView: View {
     }
 
     private func openSheet() {
-        guard !isBlocked else { return }
+        guard !isEditBlocked else { return }
         screenTimeService.ifAuthorized {
-            guard !isBlocked else { return }
+            guard !isEditBlocked else { return }
             isShowingSheet = true
         }
     }

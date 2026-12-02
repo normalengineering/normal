@@ -8,6 +8,7 @@ struct ScheduleFormSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @EditAccess private var editAccess
 
     @Query private var allSchedules: [BlockSchedule]
     @Query private var allSettings: [Settings]
@@ -34,12 +35,12 @@ struct ScheduleFormSheet: View {
         existing == nil
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     private var isReadOnly: Bool {
-        !isNew && isBlocked
+        !isNew && isEditBlocked
     }
 
     private var isDurationTooShort: Bool {
@@ -127,10 +128,8 @@ struct ScheduleFormSheet: View {
             }
             .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
-            .bottomFooter {
-                if isBlocked {
-                    FooterMessage(text: BlockedMessage.schedules)
-                } else if !hasGlobalKey {
+            .editProtectionBar(unblockAllMessage: BlockedMessage.schedules) {
+                if !hasGlobalKey {
                     FooterMessage(text: "Add a key in the Keys tab to manage schedules.")
                 }
             }
@@ -146,7 +145,7 @@ struct ScheduleFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave || isBlocked || !hasGlobalKey)
+                            .disabled(!canSave || isEditBlocked || !hasGlobalKey)
                     }
                 }
             }
@@ -160,6 +159,7 @@ struct ScheduleFormSheet: View {
                 onDelete: deleteSchedule
             )
         }
+        .editUnblockHost()
     }
 
     private var deleteSection: some View {
@@ -302,7 +302,7 @@ struct ScheduleFormSheet: View {
     }
 
     private func deleteSchedule() {
-        guard let existing, !isBlocked, hasGlobalKey else { return }
+        guard let existing, !isEditBlocked, hasGlobalKey else { return }
         let remaining = allSchedules.filter { $0.id != existing.id }
         error = nil
         do {
@@ -320,7 +320,7 @@ struct ScheduleFormSheet: View {
     }
 
     private func save() {
-        guard !isBlocked, hasGlobalKey else { return }
+        guard !isEditBlocked, hasGlobalKey else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
         error = nil

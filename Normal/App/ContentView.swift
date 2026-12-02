@@ -8,6 +8,7 @@ struct ContentView: View {
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(EmergencyUnblockService.self) private var emergencyUnblockService
     @Environment(UsageLimitService.self) private var usageLimitService
+    @Environment(EditSessionService.self) private var editSessionService
     @Environment(\.scenePhase) private var scenePhase
     @Query private var allSettings: [Settings]
     @Query private var schedules: [BlockSchedule]
@@ -23,6 +24,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             MainTabView(selectedTab: $navigationCoordinator.selectedTab)
+                .editUnblockHost()
             if onboardingService.isOnboardingActive {
                 OnboardingOverlayView()
             }
@@ -45,6 +47,7 @@ struct ContentView: View {
             if newPhase == .active {
                 Task { await screenTimeService.checkAuthorizationStatus() }
                 screenTimeService.notifyUpdate()
+                editSessionService.refresh()
                 timedUnblockService.refresh(screenTimeService: screenTimeService)
                 // The monitor extension may have spent a limit while we were away.
                 usageLimitService.notifyUpdate()
@@ -60,6 +63,7 @@ struct ContentView: View {
             scheduleService.mirrorCustomDomainsEnabled(settings.enableCustomDomains)
         }
 
+        editSessionService.refresh()
         timedUnblockService.reconcile(screenTimeService: screenTimeService)
         if settings?.hasCompletedOnboarding == true {
             onboardingService.isOnboardingActive = false

@@ -7,6 +7,7 @@ struct ScheduleCardView: View {
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EditAccess private var editAccess
 
     @Query private var allSchedules: [BlockSchedule]
     @Query private var keys: [Key]
@@ -31,8 +32,8 @@ struct ScheduleCardView: View {
     @State private var pendingReselectionError: Error?
     @State private var reselectionError: String?
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     private var hasGlobalKey: Bool {
@@ -48,17 +49,7 @@ struct ScheduleCardView: View {
     }
 
     private var isLocked: Bool {
-        isBlocked || !hasGlobalKey || needsSync
-    }
-
-    private var reselectionBlockedMessage: LocalizedStringKey? {
-        if isBlocked {
-            BlockedMessage.schedules
-        } else if !hasGlobalKey {
-            "Add a key in the Keys tab to manage schedules."
-        } else {
-            nil
-        }
+        isEditBlocked || !hasGlobalKey || needsSync
     }
 
     var body: some View {
@@ -73,17 +64,17 @@ struct ScheduleCardView: View {
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
         .onTapGesture {
-            if needsSync, !isBlocked, hasGlobalKey {
+            if needsSync, !isEditBlocked, hasGlobalKey {
                 isReselecting = true
-            } else if !isLocked || isBlocked {
+            } else if !isLocked || isEditBlocked {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked || !hasGlobalKey,
-            isDuplicateDisabled: needsSync || isBlocked || !hasGlobalKey,
+            isDisabled: isEditBlocked || !hasGlobalKey,
+            isDuplicateDisabled: needsSync || isEditBlocked || !hasGlobalKey,
             onEdit: {
-                if needsSync, !isBlocked, hasGlobalKey {
+                if needsSync, !isEditBlocked, hasGlobalKey {
                     isReselecting = true
                 } else {
                     isEditing = true
@@ -108,10 +99,11 @@ struct ScheduleCardView: View {
             SelectAppsForGroupSheet(
                 selection: .constant(schedule.selection),
                 customDomains: .constant(schedule.customDomains),
-                saveBlockedMessage: reselectionBlockedMessage,
-                saveErrorMessage: reselectionError
+                saveBlockedMessage: hasGlobalKey ? nil : "Add a key in the Keys tab to manage schedules.",
+                saveErrorMessage: reselectionError,
+                editProtectionMessage: BlockedMessage.schedules
             ) { newSelection, newDomains in
-                guard !isBlocked, hasGlobalKey else { return false }
+                guard !isEditBlocked, hasGlobalKey else { return false }
                 reselectionError = nil
                 let previousSelection = schedule.selection
                 let previousDomains = schedule.customDomains
@@ -296,7 +288,7 @@ struct ScheduleCardView: View {
     }
 
     private func toggleEnabled() {
-        guard !isBlocked, hasGlobalKey else { return }
+        guard !isEditBlocked, hasGlobalKey else { return }
         do {
             try scheduleService.toggleEnabled(
                 schedule,
@@ -310,7 +302,7 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
-        guard !isBlocked, hasGlobalKey, !needsSync else { return }
+        guard !isEditBlocked, hasGlobalKey, !needsSync else { return }
         let ordered = allSchedules.sorted { $0.sortIndex < $1.sortIndex }
         let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: allSchedules.map(\.name)))
         withAnimation {
@@ -321,7 +313,7 @@ struct ScheduleCardView: View {
     }
 
     private func deleteSchedule() {
-        guard !isBlocked, hasGlobalKey else { return }
+        guard !isEditBlocked, hasGlobalKey else { return }
         let remaining = allSchedules.filter { $0.id != schedule.id }
         do {
             try scheduleService.remove(
