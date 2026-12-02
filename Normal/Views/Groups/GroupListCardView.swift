@@ -6,6 +6,7 @@ struct GroupListCardView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(\.modelContext) private var modelContext
+    @EditAccess private var editAccess
 
     @Query private var selectedApps: [SelectedApps]
     @Query private var allSettings: [Settings]
@@ -31,8 +32,8 @@ struct GroupListCardView: View {
         settings.enableCustomDomains ? appGroup.customDomains : []
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     private var blockStatus: BlockStatus {
@@ -72,16 +73,16 @@ struct GroupListCardView: View {
         }
         .opacity(needsSync ? DS.Opacity.dim : 1)
         .onTapGesture {
-            if needsSync, !isBlocked {
+            if needsSync, !isEditBlocked {
                 isReselecting = true
             } else {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
+            isDisabled: isEditBlocked,
             onEdit: {
-                if needsSync, !isBlocked {
+                if needsSync, !isEditBlocked {
                     isReselecting = true
                 } else {
                     isEditing = true
@@ -96,9 +97,9 @@ struct GroupListCardView: View {
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
                 customDomains: .constant(appGroup.customDomains),
-                saveBlockedMessage: isBlocked ? BlockedMessage.groups : nil
+                editProtectionMessage: BlockedMessage.groups
             ) { newSelection, newDomains in
-                guard !isBlocked else { return false }
+                guard !isEditBlocked else { return false }
                 appGroup.selection = newSelection
                 appGroup.customDomains = newDomains
                 appGroup.lastUpdated = .now
@@ -116,7 +117,7 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard !isBlocked else { return }
+                guard !isEditBlocked else { return }
                 BlockActions.deleteGroup(
                     appGroup,
                     keys: allKeys,

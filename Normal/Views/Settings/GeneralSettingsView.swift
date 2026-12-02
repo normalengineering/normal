@@ -5,10 +5,13 @@ struct GeneralSettingsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
+    @EditAccess private var editState
     @Query private var schedules: [BlockSchedule]
     @Query private var selectedApps: [SelectedApps]
     let settings: Settings
     let availableKeyTypes: [KeyType]
+
+    @State private var customDomainsAuthAction: ProtectedAction?
 
     private static let defaultPageOptions: [AppTab] = [.home, .groups, .schedules]
     private static let writeReviewURL = URL(string: "https://apps.apple.com/app/id6768861415?action=write-review")!
@@ -26,31 +29,48 @@ struct GeneralSettingsView: View {
                 }
             #endif
         }
+        .keySelect(
+            action: $customDomainsAuthAction,
+            defaultKeyType: settings.resolvedEditDefaultKeyType
+        )
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
-    private var cannotDisableCustomDomains: Bool {
-        settings.enableCustomDomains && isBlocked
+    private var isCustomDomainsToggleDisabled: Bool {
+        editState == .requiresUnblockAll && settings.enableCustomDomains
     }
 
     private var customDomainsBinding: Binding<Bool> {
         Binding(
             get: { settings.enableCustomDomains },
             set: { enabled in
-                if !enabled, isBlocked { return }
-                BlockActions.setCustomDomainsEnabled(
-                    enabled,
-                    settings: settings,
-                    schedules: schedules,
-                    mainSelection: selectedApps.first,
-                    screenTimeService: screenTimeService,
-                    timedUnblockService: timedUnblockService,
-                    scheduleService: scheduleService
-                )
+                if enabled {
+                    setCustomDomainsEnabled(true)
+                    return
+                }
+                switch editState {
+                case .requiresUnblockAll:
+                    return
+                case .requiresKey:
+                    customDomainsAuthAction = .weaken { proof in
+                        guard proof.coversAllApps else { return }
+                        setCustomDomainsEnabled(false)
+                    }
+                case .open, .sessionActive:
+                    setCustomDomainsEnabled(false)
+                }
             }
+        )
+    }
+
+    private func setCustomDomainsEnabled(_ enabled: Bool) {
+        BlockActions.setCustomDomainsEnabled(
+            enabled,
+            settings: settings,
+            schedules: schedules,
+            mainSelection: selectedApps.first,
+            screenTimeService: screenTimeService,
+            timedUnblockService: timedUnblockService,
+            scheduleService: scheduleService
         )
     }
 
@@ -60,11 +80,11 @@ struct GeneralSettingsView: View {
                 "Enable Custom Websites",
                 isOn: customDomainsBinding
             )
-            .disabled(cannotDisableCustomDomains)
+            .disabled(isCustomDomainsToggleDisabled)
         } header: {
             Text("Websites")
         } footer: {
-            if cannotDisableCustomDomains {
+            if isCustomDomainsToggleDisabled {
                 Text("Unblock all apps to turn this off.")
             }
         }
@@ -128,6 +148,13 @@ struct GeneralSettingsView: View {
     private var blockingSection: some View {
         Section {
             UsageSummaryView()
+
+            NavigationLink {
+                EditProtectionView(settings: settings)
+            } label: {
+                LabeledContent("Edit Protection", value: settings.editProtectionMode.shortLabel)
+            }
+            .accessibilityIdentifier("settings.editProtectionLink")
 
             AdultContentToggleView(defaultKeyType: settings.defaultKeyType)
 

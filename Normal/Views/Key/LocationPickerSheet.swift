@@ -7,8 +7,8 @@ struct LocationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
-    @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @EditAccess(allowWhenNoKeys: true) private var editState
     @Query private var keys: [Key]
 
     let kind: LocationRadiusKind
@@ -23,8 +23,13 @@ struct LocationPickerSheet: View {
     @State private var inspectedKey: Key?
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
-        if screenTimeService.activeShieldCount() > 0 && !keys.isEmpty {
+        switch editState {
+        case .requiresKey:
+            return "Unblock editing to delete keys."
+        case .requiresUnblockAll:
             return "Unblock all apps to delete keys."
+        case .open, .sessionActive:
+            break
         }
         if groupID != nil, key.groupID != groupID {
             return "Global keys can be deleted in the Keys tab."

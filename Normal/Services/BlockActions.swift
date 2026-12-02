@@ -80,6 +80,22 @@ enum BlockActions {
     }
 
     @discardableResult
+    static func unblockForAppSelectionEdit(
+        editAccess: EditProtectionState,
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService
+    ) throws -> Bool {
+        guard case .sessionActive = editAccess else { return false }
+        guard screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete) else {
+            throw TimedUnblockStorageError.unavailable
+        }
+        timedUnblockService.clearAll()
+        playHaptic()
+        return true
+    }
+
+    @discardableResult
     static func updateMainSelection(
         from oldSelection: FamilyActivitySelection,
         oldCustomDomains: [String],
@@ -242,12 +258,14 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
         scheduleService: ScheduleService,
-        usageLimitService: UsageLimitService
+        usageLimitService: UsageLimitService,
+        editSessionService: EditSessionService? = nil
     ) {
         timedUnblockService.discardAll()
         scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
         usageLimitService.overrideToday()
         screenTimeService.removeAllRestrictions()
+        editSessionService?.grantEmergencyAccess()
         playHaptic()
     }
 

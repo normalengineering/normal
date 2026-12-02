@@ -3,7 +3,7 @@ import SwiftUI
 
 struct KeyListCardView: View {
     @Environment(\.modelContext) private var modelContext
-    @Environment(ScreenTimeService.self) private var screenTimeService
+    @EditAccess private var editAccess
 
     @Query private var keys: [Key]
 
@@ -13,8 +13,8 @@ struct KeyListCardView: View {
 
     let key: Key
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
+    private var isEditBlocked: Bool {
+        editAccess.isBlocked
     }
 
     private var isLastKey: Bool {
@@ -46,7 +46,7 @@ struct KeyListCardView: View {
             KeyFormSheet(existing: key)
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
+            isDisabled: isEditBlocked,
             onEdit: { isEditing = true },
             onDelete: attemptDelete
         )
@@ -55,7 +55,7 @@ struct KeyListCardView: View {
             itemName: key.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard !isBlocked, Key.canDelete(key, in: keys) else { return }
+                guard !isEditBlocked, Key.canDelete(key, in: keys) else { return }
                 modelContext.delete(key)
             }
         )

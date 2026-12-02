@@ -2084,4 +2084,67 @@ struct EditWhileBlockedEdgeCaseTests {
         )
         return (activity, store, service)
     }
+
+    @Test func emergencyUnblockGrantsEditSessionAccess() {
+        let h = BlockingHarness(mainApps: [1])
+        let editSession = EditSessionService(defaults: UserDefaults(suiteName: "emg-\(UUID().uuidString)")!)
+        #expect(!editSession.isActive)
+
+        BlockActions.emergencyUnblock(
+            schedules: h.schedules,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock,
+            scheduleService: h.scheduleService,
+            usageLimitService: h.usageLimits,
+            editSessionService: editSession
+        )
+
+        #expect(editSession.isActive)
+        #expect(editSession.isPermanent)
+    }
+
+    @Test func unblockForAppSelectionEditRequiresActiveSessionAndChecksShieldWrite() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = h.group([1])
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+
+        for disallowed in [EditProtectionState.open, .requiresKey, .requiresUnblockAll] {
+            let unblocked = try BlockActions.unblockForAppSelectionEdit(
+                editAccess: disallowed,
+                settings: h.settings,
+                screenTimeService: h.screenTime,
+                timedUnblockService: h.timedUnblock
+            )
+            #expect(!unblocked)
+            #expect(h.blocked == h.apps(2))
+            #expect(h.appDeletionBlocked)
+            #expect(h.timedUnblock.isGroupUnblockActive(groupId: group.id))
+        }
+
+        let failingScreenTime = FakeScreenTimeService()
+        failingScreenTime.reconcileResult = false
+        #expect(throws: TimedUnblockStorageError.unavailable) {
+            try BlockActions.unblockForAppSelectionEdit(
+                editAccess: .sessionActive(endDate: nil),
+                settings: h.settings,
+                screenTimeService: failingScreenTime,
+                timedUnblockService: h.timedUnblock
+            )
+        }
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: group.id))
+
+        let unblocked = try BlockActions.unblockForAppSelectionEdit(
+            editAccess: .sessionActive(endDate: h.at(10, 30)),
+            settings: h.settings,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock
+        )
+        #expect(unblocked)
+        #expect(h.blocked.isEmpty)
+        #expect(!h.appDeletionBlocked)
+        #expect(h.timedUnblock.activeUnblocks.isEmpty)
+    }
 }
