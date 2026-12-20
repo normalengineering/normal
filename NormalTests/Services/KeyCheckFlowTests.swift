@@ -91,10 +91,24 @@ struct KeyCheckFlowTests {
         #expect(!flow.showsKeySheet)
     }
 
-    @Test func blockingAGroupWithItsOwnKeyOffersTheKeySheet() {
+    @Test func blockingAGroupWithOnlyItsOwnKeyAsksForAGlobalKey() {
         let groupID = UUID()
         let groupKey = Key(name: "tag", type: .nfc, rawValue: "tag", groupID: groupID)
         start(request([groupKey], available: [.nfc], hasAnyGroupKey: true, keyGroupID: groupID), allowBypass: true)
+
+        #expect(flow.stage == .missingKey(.onlyGroupKeys))
+        #expect(!flow.showsKeySheet)
+        #expect(counter.runs == 0)
+    }
+
+    @Test func blockingAGroupWithGlobalAndGroupKeyOffersTheKeySheet() {
+        let groupID = UUID()
+        let globalKey = key(.qr, "global")
+        let groupKey = Key(name: "tag", type: .nfc, rawValue: "tag", groupID: groupID)
+        start(
+            request([globalKey, groupKey], available: [.nfc, .qr], hasAnyGroupKey: true, keyGroupID: groupID),
+            allowBypass: true
+        )
 
         #expect(flow.stage == .choosing)
         #expect(counter.runs == 0)

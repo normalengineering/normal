@@ -35,6 +35,20 @@ struct GroupListCardView: View {
         screenTimeService.activeShieldCount() > 0
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: allKeys)
+    }
+
+    private var reselectionBlockedMessage: LocalizedStringKey? {
+        if isBlocked {
+            BlockedMessage.groups
+        } else if !hasGlobalKey {
+            "Add a key in the Keys tab to manage groups."
+        } else {
+            nil
+        }
+    }
+
     private var blockStatus: BlockStatus {
         screenTimeService.blockStatus(selection: appGroup.selection, customDomains: customDomains)
     }
@@ -80,16 +94,16 @@ struct GroupListCardView: View {
         }
         .opacity(needsSync ? DS.Opacity.dim : 1)
         .onTapGesture {
-            if needsSync {
+            if needsSync, !isBlocked, hasGlobalKey {
                 isReselecting = true
             } else {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
+            isDisabled: isBlocked || !hasGlobalKey,
             onEdit: {
-                if needsSync {
+                if needsSync, !isBlocked, hasGlobalKey {
                     isReselecting = true
                 } else {
                     isEditing = true
@@ -101,14 +115,37 @@ struct GroupListCardView: View {
             GroupFormSheet(existing: appGroup)
         }
         .sheet(isPresented: $isReselecting) {
-            SelectAppsForGroupSheet(selection: reselectionBinding, customDomains: reselectionDomainsBinding)
+            SelectAppsForGroupSheet(
+                selection: .constant(appGroup.selection),
+                customDomains: .constant(appGroup.customDomains),
+                saveBlockedMessage: reselectionBlockedMessage
+            ) { newSelection, newDomains in
+                guard !isBlocked, hasGlobalKey else { return false }
+                appGroup.selection = newSelection
+                appGroup.customDomains = newDomains
+                appGroup.lastUpdated = .now
+                timedUnblockService.updateGroupSelection(
+                    groupId: appGroup.id,
+                    selection: newSelection,
+                    customDomains: settings.enableCustomDomains ? newDomains : [],
+                    screenTimeService: screenTimeService
+                )
+                return true
+            }
         }
         .deleteConfirmation(
             title: "Delete Group?",
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                appGroup.deleteCascading(keys: allKeys, from: modelContext)
+                guard !isBlocked, hasGlobalKey else { return }
+                BlockActions.deleteGroup(
+                    appGroup,
+                    keys: allKeys,
+                    from: modelContext,
+                    timedUnblockService: timedUnblockService,
+                    screenTimeService: screenTimeService
+                )
             }
         )
     }
@@ -152,36 +189,6 @@ struct GroupListCardView: View {
             tokens: appGroup.selection.allTokens,
             customDomains: customDomains,
             maxCount: 6
-        )
-    }
-
-    private var reselectionBinding: Binding<FamilyActivitySelection> {
-        Binding(
-            get: { appGroup.selection },
-            set: { newValue in
-                appGroup.selection = newValue
-                appGroup.lastUpdated = .now
-                timedUnblockService.updateGroupSelection(
-                    groupId: appGroup.id,
-                    selection: newValue,
-                    customDomains: customDomains
-                )
-            }
-        )
-    }
-
-    private var reselectionDomainsBinding: Binding<[String]> {
-        Binding(
-            get: { appGroup.customDomains },
-            set: { newValue in
-                appGroup.customDomains = newValue
-                appGroup.lastUpdated = .now
-                timedUnblockService.updateGroupSelection(
-                    groupId: appGroup.id,
-                    selection: appGroup.selection,
-                    customDomains: settings.enableCustomDomains ? newValue : []
-                )
-            }
         )
     }
 

@@ -85,12 +85,15 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         unblockAllCalled = true
         unblockAllPreventsAppDelete = blockAllPreventsAppDelete
+        guard reconcileResult else { return false }
         if blockAllPreventsAppDelete {
             disablePreventAppDeleteCalled = true
         }
+        return true
     }
 
     func removeAllRestrictions() {
@@ -104,10 +107,12 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         blockCustomDomains = customDomains
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         unblockCalled = true
         unblockSelection = selection
         unblockCustomDomains = customDomains
+        return reconcileResult
     }
 
     func updateMainList(

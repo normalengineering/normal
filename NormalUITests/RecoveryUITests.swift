@@ -143,7 +143,7 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(blockAll.waitForExistence(timeout: timeout), "Not Now should stay on Home")
     }
 
-    func testGroupWithItsOwnKeyCanBlock() {
+    func testGroupWithOnlyItsOwnKeyRequiresGlobalKeyToBlock() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
 
         app.mainTab("Groups").tap()
@@ -151,14 +151,44 @@ final class RecoveryUITests: XCTestCase {
         require(block, "Seeded group should show a Block button")
         block.tap()
 
-        let bypass = app.buttons["keySelect.blockWithoutKey"]
-        require(bypass, "A group with its own key should offer the key sheet")
-        bypass.tap()
-        let confirm = app.buttons["keySelect.confirmBlockWithoutKey"]
-        require(confirm, "Blocking without scanning should ask to confirm")
-        confirm.tap()
+        let alert = app.alerts["Add a Key First"]
+        require(alert, "Blocking a group without a global key should explain why")
+        XCTAssertTrue(
+            alert.staticTexts["Group keys only unblock their own group. Add a key in the Keys tab to block."].exists,
+            "The alert should require a global key before blocking"
+        )
+        alert.buttons["Go to Keys"].tap()
 
-        require(app.buttons["group.unblockButton"], "The group should be blocked")
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupsWithoutKeysLinkToTheKeysTab() {
+        let app = launch(["-uiTestNoKeys"])
+
+        app.mainTab("Groups").tap()
+        let goToKeys = app.buttons["Go to Keys"]
+        require(goToKeys, "The No Keys screen should link to the Keys tab")
+        goToKeys.tap()
+
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupCannotBeEditedOrDeletedWithoutGlobalKey() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        require(
+            app.staticTexts["Add a key in the Keys tab to manage groups."],
+            "Groups tab should explain that a global key is needed to manage groups"
+        )
+        app.staticTexts["Test Group"].tap()
+
+        let update = app.buttons["Update"]
+        require(update, "Edit Group sheet should open")
+        XCTAssertFalse(update.isEnabled, "Update should be disabled without a global key")
+        let deleteButton = app.buttons["Delete Group"]
+        require(deleteButton, "Delete Group button should be visible")
+        XCTAssertFalse(deleteButton.isEnabled, "Delete Group should be disabled without a global key")
     }
 
     func testSchedulesWithoutKeysLinkToTheKeysTab() {

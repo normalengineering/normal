@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import UIKit
 
 enum BlockActions {
@@ -49,11 +50,46 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            screenTimeService.unblockPermanently(grant, settings: settings)
+            guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                throw TimedUnblockStorageError.unavailable
+            }
+            if grant.target.group == nil {
+                timedUnblockService.clearAll()
+            } else if let group = grant.target.group, timedUnblockService.isGroupUnblockActive(groupId: group.id) {
+                timedUnblockService.cancelGroup(groupId: group.id)
+            }
             timing = .exact
         }
         playHaptic()
         return timing
+    }
+
+    static func unblockOrphanedShields(
+        proof: KeyProof,
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService
+    ) throws {
+        guard proof.coversAllApps else { return }
+        guard screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete) else {
+            throw TimedUnblockStorageError.unavailable
+        }
+        timedUnblockService.clearAll()
+        playHaptic()
+    }
+
+    static func deleteGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        from context: ModelContext,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding
+    ) {
+        let hadTimedUnblock = timedUnblockService.isGroupUnblockActive(groupId: group.id)
+        group.deleteCascading(keys: keys, from: context)
+        if hadTimedUnblock {
+            timedUnblockService.cancelGroup(groupId: group.id, screenTimeService: screenTimeService)
+        }
     }
 
     static func emergencyUnblock(
@@ -74,9 +110,9 @@ enum BlockActions {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
-    static func validate(isAuthorized: Bool, hasCompletedOnboarding: Bool, keys: [Key], groupID: UUID? = nil) throws {
+    static func validate(isAuthorized: Bool, hasCompletedOnboarding: Bool, keys: [Key]) throws {
         try validateSetup(isAuthorized: isAuthorized, hasCompletedOnboarding: hasCompletedOnboarding)
-        guard !Key.scoped(keys, toGroup: groupID).isEmpty else { throw BlockIntentError.noGlobalKey }
+        guard Key.hasGlobalKey(in: keys) else { throw BlockIntentError.noGlobalKey }
     }
 
     static func validateSetup(isAuthorized: Bool, hasCompletedOnboarding: Bool) throws {

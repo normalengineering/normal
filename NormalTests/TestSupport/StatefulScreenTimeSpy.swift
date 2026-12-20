@@ -62,12 +62,14 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         checkInvariant()
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         shieldActive = false
         if blockAllPreventsAppDelete {
             appDeleteDisabled = false
         }
         checkInvariant()
+        return true
     }
 
     func removeAllRestrictions() {
@@ -81,8 +83,10 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         checkInvariant()
     }
 
-    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    @discardableResult
+    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         checkInvariant()
+        return true
     }
 
     func updateMainList(

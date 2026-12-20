@@ -3,10 +3,12 @@ import SwiftUI
 
 struct GroupsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(\.navigationCoordinator) private var navigation
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var appGroups: [AppGroup]
     @Query private var selectedApps: [SelectedApps]
+    @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
     @State private var isShowingSheet = false
 
@@ -16,16 +18,39 @@ struct GroupsView: View {
     @State private var unblockAlert: UnblockAlert?
 
     private var hasSelection: Bool {
-        selectedApps.first?.selection.isEmpty == false
+        selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
     private var isBlocked: Bool {
         screenTimeService.activeShieldCount() > 0
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: keys)
+    }
+
+    private var canAdd: Bool {
+        hasSelection && hasGlobalKey && !isBlocked
+    }
+
+    private var bottomMessage: LocalizedStringKey? {
+        if isBlocked {
+            BlockedMessage.groups
+        } else if !hasGlobalKey {
+            "Add a key in the Keys tab to manage groups."
+        } else {
+            nil
+        }
+    }
+
     var body: some View {
         NavigationStack {
             content
+                .bottomFooter {
+                    if let message = bottomMessage, !appGroups.isEmpty || (isBlocked && hasSelection) {
+                        FooterMessage(text: message)
+                    }
+                }
                 .navigationTitle("App Groups")
                 .settingsToolbar()
                 .toolbar {
@@ -33,7 +58,7 @@ struct GroupsView: View {
                         Button(action: openSheet) {
                             Label("Add Group", systemImage: "plus")
                         }
-                        .disabled(!hasSelection || isBlocked)
+                        .disabled(!canAdd)
                         .sheet(isPresented: $isShowingSheet) {
                             GroupFormSheet()
                         }
@@ -59,11 +84,6 @@ struct GroupsView: View {
                     )
                 }, onMove: move
             )
-            .bottomFooter {
-                if isBlocked {
-                    FooterMessage(text: BlockedMessage.groups)
-                }
-            }
             // Host the key prompt on the stable list, scoped to whichever card
             // triggered it, instead of on the card row.
             .protectedAction(
@@ -86,7 +106,22 @@ struct GroupsView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if hasSelection {
+        if !hasSelection {
+            ContentUnavailableView {
+                Label("No App Selection", systemImage: "app.dashed")
+            } description: {
+                Text("Choose your apps in the App Select tab first. Then you can create groups for more granular control.")
+            }
+        } else if !hasGlobalKey {
+            ContentUnavailableView {
+                Label("No Keys", systemImage: "key.viewfinder")
+            } description: {
+                Text("Add a key in the Keys tab before creating groups.")
+            } actions: {
+                Button("Go to Keys") { navigation.show(.keys) }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else {
             ContentUnavailableView {
                 Label("No Groups", systemImage: AppIcons.groups)
             } description: {
@@ -94,17 +129,16 @@ struct GroupsView: View {
             } actions: {
                 Button("Create Group", action: openSheet)
                     .buttonStyle(.borderedProminent)
-            }
-        } else {
-            ContentUnavailableView {
-                Label("No App Selection", systemImage: "app.dashed")
-            } description: {
-                Text("Choose your apps in the App Select tab first. Then you can create groups for more granular control.")
+                    .disabled(isBlocked)
             }
         }
     }
 
     private func openSheet() {
-        screenTimeService.ifAuthorized { isShowingSheet = true }
+        guard !isBlocked, hasGlobalKey else { return }
+        screenTimeService.ifAuthorized {
+            guard !isBlocked, hasGlobalKey else { return }
+            isShowingSheet = true
+        }
     }
 }

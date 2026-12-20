@@ -19,9 +19,11 @@ protocol ScreenTimeProviding: AnyObject {
         customDomains: [String],
         blockAllPreventsAppDelete: Bool
     )
-    func unblockAll(blockAllPreventsAppDelete: Bool)
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
     func block(selection: FamilyActivitySelection, customDomains: [String])
-    func unblock(selection: FamilyActivitySelection, customDomains: [String])
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func updateMainList(
         from old: FamilyActivitySelection,
         customDomains oldDomains: [String],

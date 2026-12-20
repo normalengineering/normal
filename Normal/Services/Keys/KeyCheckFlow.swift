@@ -88,7 +88,7 @@ final class KeyCheckFlow {
         self.request = request
         self.action = action
         allowsBypass = action.allowsBypass
-        if allowsBypass, request.keys.isEmpty {
+        if allowsBypass, !Key.hasGlobalKey(in: request.keys) {
             stage = .missingKey(request.hasAnyGroupKey ? .onlyGroupKeys : .noKeys)
             return
         }

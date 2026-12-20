@@ -118,7 +118,8 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         reconcile { state in
             let now = clock()
             state.unblockAll(at: now)
@@ -132,7 +133,8 @@ final class ScreenTimeService: ScreenTimeProviding {
         reconcile { $0.block(selection, customDomains: customDomains, at: clock()) }
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 

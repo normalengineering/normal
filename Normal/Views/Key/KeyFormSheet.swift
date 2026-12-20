@@ -35,8 +35,12 @@ struct KeyFormSheet: View {
         existing == nil
     }
 
+    private var isBlocked: Bool {
+        screenTimeService.activeShieldCount() > 0 && (!isNew || !keys.isEmpty)
+    }
+
     private var isReadOnly: Bool {
-        !isNew && screenTimeService.activeShieldCount() > 0
+        !isNew && isBlocked
     }
 
     private var isLastKey: Bool {
@@ -132,18 +136,15 @@ struct KeyFormSheet: View {
                             .accessibilityIdentifier("key.deleteButton")
                         }
                     }
-
-                    if isReadOnly {
-                        Section {
-                        } footer: {
-                            Text(BlockedMessage.keys)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
                 }
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .bottomFooter {
+                if isBlocked {
+                    FooterMessage(text: BlockedMessage.keys)
+                }
+            }
             .toolbar {
                 if isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -157,7 +158,7 @@ struct KeyFormSheet: View {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("key.saveButton")
-                            .disabled(!canSave)
+                            .disabled(!canSave || isBlocked)
                     }
                 }
             }
@@ -213,12 +214,13 @@ struct KeyFormSheet: View {
     }
 
     private func deleteKey() {
-        guard let existing, keys.count > 1 else { return }
+        guard let existing, !isBlocked, Key.canDelete(existing, in: keys) else { return }
         modelContext.delete(existing)
         dismiss()
     }
 
     private func save() {
+        guard !isBlocked else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
