@@ -31,15 +31,30 @@ enum LiveActivityManager {
     static func reconcile(active: [String: Date], titles: [String: String], startDates: [String: Date] = [:]) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
+        func title(for id: String) -> String {
+            titles[id] ?? String(localized: "Apps")
+        }
+
         let all = Activity<TimedUnblockActivityAttributes>.activities
         for activity in all where !isRunning(activity.activityState) {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
         let running = all.filter { isRunning($0.activityState) }
-        let runningByID = Dictionary(
-            running.map { ($0.attributes.unblockID, $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
+        var runningByID: [String: Activity<TimedUnblockActivityAttributes>] = [:]
+        for activity in running {
+            let id = activity.attributes.unblockID
+            if let existing = runningByID[id] {
+                let desiredTitle = title(for: id)
+                if existing.attributes.title != desiredTitle, activity.attributes.title == desiredTitle {
+                    runningByID[id] = activity
+                    Task { await existing.end(nil, dismissalPolicy: .immediate) }
+                } else {
+                    Task { await activity.end(nil, dismissalPolicy: .immediate) }
+                }
+            } else {
+                runningByID[id] = activity
+            }
+        }
         let plan = LiveActivityPlan(activeIDs: Set(active.keys), runningIDs: Set(runningByID.keys))
 
         for id in plan.toEnd {
@@ -49,13 +64,29 @@ enum LiveActivityManager {
 
         for id in plan.toUpdate {
             guard let activity = runningByID[id], let endDate = active[id] else { continue }
-            Task { await activity.update(content(endingAt: endDate)) }
+            let desiredTitle = title(for: id)
+            let newContent = content(endingAt: endDate)
+            if activity.attributes.title != desiredTitle {
+                let attributes = TimedUnblockActivityAttributes(
+                    title: desiredTitle,
+                    unblockID: id,
+                    startDate: startDates[id] ?? activity.attributes.startDate
+                )
+                do {
+                    _ = try Activity.request(attributes: attributes, content: newContent)
+                    Task { await activity.end(nil, dismissalPolicy: .immediate) }
+                } catch {
+                    Task { await activity.update(newContent) }
+                }
+            } else {
+                Task { await activity.update(newContent) }
+            }
         }
 
         for id in plan.toStart {
             guard let endDate = active[id] else { continue }
             let attributes = TimedUnblockActivityAttributes(
-                title: titles[id] ?? String(localized: "Apps"),
+                title: title(for: id),
                 unblockID: id,
                 startDate: startDates[id] ?? .now
             )

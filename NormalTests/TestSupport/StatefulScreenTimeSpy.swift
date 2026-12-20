@@ -93,8 +93,10 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         addedBlockedAsOf _: Date
     ) {}
 
-    func reconcile() {
+    @discardableResult
+    func reconcile(at _: Date?) -> Bool {
         checkInvariant()
+        return true
     }
 
     func activeShieldCount() -> Int {

@@ -35,6 +35,14 @@ extension DeviceActivityCenter: DeviceActivityProviding {
 }
 
 extension DeviceActivitySchedule {
+    static var heartbeat: DeviceActivitySchedule {
+        DeviceActivitySchedule(
+            intervalStart: DateComponents(minute: 0, second: 0),
+            intervalEnd: DateComponents(minute: 30, second: 0),
+            repeats: true
+        )
+    }
+
     func hasSameWindow(as other: DeviceActivitySchedule) -> Bool {
         repeats == other.repeats
             && Self.time(intervalStart) == Self.time(other.intervalStart)
@@ -43,6 +51,56 @@ extension DeviceActivitySchedule {
 
     private static func time(_ components: DateComponents) -> [Int?] {
         [components.year, components.month, components.day, components.hour, components.minute, components.second ?? 0]
+    }
+}
+
+extension DeviceActivityProviding {
+    func syncHeartbeat(sharedStore: any SharedStoreProviding, at date: Date) {
+        let name = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
+        let monitored = monitoredActivityNames
+        let dailyLimitsNeeded =
+            monitored.contains(SharedConstants.usageLimitsActivityName)
+            || DailyLimitMonitoring.eventSpecs(
+                for: sharedStore.loadUsageLimits(),
+                period: sharedStore.usagePeriod,
+                on: date
+            ).contains(where: \.isArmable)
+        let needed =
+            sharedStore.loadSchedules().contains { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
+            || dailyLimitsNeeded
+            || !sharedStore.loadTimedUnblocks().isEmpty
+        let heartbeat = DeviceActivitySchedule.heartbeat
+        let current = registeredSchedule(for: name)
+        if needed {
+            guard current?.hasSameWindow(as: heartbeat) != true else { return }
+            try? startMonitoring(name, during: heartbeat, events: [:])
+        } else if current != nil || monitored.contains(name.rawValue) {
+            stopMonitoring([name])
+        }
+    }
+}
+
+extension ShieldReconciler {
+    @discardableResult
+    static func reconcileMonitor(
+        sharedStore: some SharedStoreProviding,
+        shields: some ShieldApplying,
+        activityCenter: any DeviceActivityProviding,
+        at date: Date = .now,
+        lockURL: URL? = nil
+    ) -> ShieldPlan? {
+        guard
+            let plan = reconcile(
+                sharedStore: sharedStore,
+                shields: shields,
+                monitoredActivities: activityCenter.monitoredActivityNames,
+                at: date,
+                lockURL: lockURL,
+                pruneExpiredTimedUnblocks: true
+            )
+        else { return nil }
+        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: date)
+        return plan
     }
 }
 

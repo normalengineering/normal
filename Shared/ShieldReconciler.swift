@@ -1,3 +1,4 @@
+import FamilyControls
 import Foundation
 import ManagedSettings
 
@@ -16,12 +17,10 @@ nonisolated enum SharedFileLock {
     static func withLock<T>(at url: URL? = nil, _ body: () throws -> T) rethrows -> T? {
         guard let path = (url ?? defaultURL)?.path(percentEncoded: false) else { return try body() }
         let descriptor = open(path, O_CREAT | O_RDWR, 0o644)
-        guard descriptor >= 0 else {
-            return errno == EPERM || errno == EACCES ? nil : try body()
-        }
+        guard descriptor >= 0 else { return nil }
         defer { close(descriptor) }
         while flock(descriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else { return try body() }
+            guard errno == EINTR else { return nil }
         }
         defer { flock(descriptor, LOCK_UN) }
         return try body()
@@ -36,6 +35,7 @@ nonisolated enum ShieldReconciler {
         monitoredActivities: Set<String>,
         at date: Date = .now,
         lockURL: URL? = nil,
+        pruneExpiredTimedUnblocks: Bool = false,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
         SharedFileLock.withLock(at: lockURL) {
@@ -60,11 +60,12 @@ nonisolated enum ShieldReconciler {
                 sharedStore.saveManualBlockState(manual)
             }
 
+            let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
             let plan = ShieldResolver.plan(
                 manual: manual,
                 enabledSchedules: schedules,
                 timedUnblocks: timedUnblocks,
-                customDomainsEnabled: sharedStore.isCustomDomainsEnabled(),
+                customDomainsEnabled: customDomainsEnabled,
                 adultContentEnabled: sharedStore.isAdultContentEnabled(),
                 hideBlockedAppsEnabled: sharedStore.isHideBlockedAppsEnabled(),
                 at: date
@@ -72,7 +73,78 @@ nonisolated enum ShieldReconciler {
             if plan.differs(from: current) {
                 shields.apply(plan)
             }
+            if pruneExpiredTimedUnblocks {
+                let expired = timedUnblocks.filter { $0.endDate <= date }
+                if !expired.isEmpty {
+                    let currentUnblocks = sharedStore.loadTimedUnblocks()
+                    let expiredByID = Dictionary(
+                        expired.map { ($0.id, $0) },
+                        uniquingKeysWith: { _, latest in latest }
+                    )
+                    let matchingExpired = currentUnblocks.filter { stored in
+                        guard let candidate = expiredByID[stored.id] else { return false }
+                        return stored == candidate
+                    }
+                    if !matchingExpired.isEmpty {
+                        let remainingIDs = Set(
+                            currentUnblocks
+                                .filter { stored in expiredByID[stored.id] != stored }
+                                .map(\.id)
+                        )
+                        updateWidgetBlockStatuses(
+                            in: sharedStore,
+                            for: matchingExpired,
+                            remainingIDs: remainingIDs,
+                            plan: plan,
+                            customDomainsEnabled: customDomainsEnabled
+                        )
+                        sharedStore.removeTimedUnblocks(matching: matchingExpired)
+                    }
+                }
+            }
             return plan
+        }
+    }
+
+    private static func updateWidgetBlockStatuses(
+        in sharedStore: some SharedStoreProviding,
+        for expired: [TimedUnblockDTO],
+        remainingIDs: Set<String>,
+        plan: ShieldPlan,
+        customDomainsEnabled: Bool
+    ) {
+        var statuses = sharedStore.loadWidgetBlockStatuses()
+        var changed = false
+        for unblock in expired {
+            let selection = try? FamilyActivitySelection.fromData(unblock.selectionData)
+            let domains = customDomainsEnabled ? unblock.customDomains : []
+            if unblock.isGroupUnblock {
+                let nextStatus: String =
+                    if let selection {
+                        plan.widgetBlockStatusRawValue(for: selection, customDomains: domains)
+                    } else {
+                        plan.hasActiveShields ? "blocked" : "unblocked"
+                    }
+                if statuses[unblock.id] != nextStatus {
+                    statuses[unblock.id] = nextStatus
+                    changed = true
+                }
+            } else if let selection,
+                !selection.applicationTokens.isEmpty
+                    || !selection.webDomainTokens.isEmpty
+                    || !selection.categoryTokens.isEmpty
+                    || !domains.isEmpty,
+                plan.widgetBlockStatusRawValue(for: selection, customDomains: domains) == "blocked"
+            {
+                for (groupID, currentStatus) in statuses
+                where currentStatus == "unblocked" && !remainingIDs.contains(groupID) {
+                    statuses[groupID] = "blocked"
+                    changed = true
+                }
+            }
+        }
+        if changed {
+            sharedStore.saveWidgetBlockStatuses(statuses)
         }
     }
 }

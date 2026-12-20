@@ -47,7 +47,7 @@ final class BlockingHarness {
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpiration: {}
+            onExpiration: { true }
         )
         usageLimits = UsageLimitService(
             activityCenter: activity,

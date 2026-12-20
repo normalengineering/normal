@@ -150,6 +150,14 @@ struct SharedStore: SharedStoreProviding, Sendable {
         return try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
     }
 
+    func loadWidgetBlockStatuses() -> [String: String] {
+        defaults.dictionary(forKey: SharedConstants.DefaultsKey.widgetBlockStatuses) as? [String: String] ?? [:]
+    }
+
+    func saveWidgetBlockStatuses(_ statuses: [String: String]) {
+        defaults.set(statuses, forKey: SharedConstants.DefaultsKey.widgetBlockStatuses)
+    }
+
     func loadUsageLimitConfig() -> UsageLimitConfig {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.usageLimitConfig) else {
             return UsageLimitConfig()

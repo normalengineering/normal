@@ -11,7 +11,7 @@ struct UnblockTargetTests {
     private let service: TimedUnblockService
 
     init() {
-        service = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: {})
+        service = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: { true })
     }
 
     private func grant(_ target: UnblockTarget) throws -> UnblockGrant {

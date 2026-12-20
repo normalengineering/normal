@@ -17,7 +17,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
         return (service, activity, store)
     }
@@ -352,7 +352,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         #expect(service.isMainUnblockActive)
@@ -376,7 +376,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         #expect(!service.isMainUnblockActive)
@@ -429,7 +429,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -455,7 +455,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -488,7 +488,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -514,7 +514,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpiration: {}
+            onExpiration: { true }
         )
 
         service.reconcile(screenTimeService: screenTime)

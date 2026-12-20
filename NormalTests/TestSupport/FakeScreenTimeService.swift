@@ -24,6 +24,9 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     var unblockSelection: FamilyActivitySelection?
     var unblockCustomDomains: [String]?
     var reconcileCallCount = 0
+    var reconcileResult = true
+    var reconcileResults: [Bool] = []
+    var reconcileDates: [Date?] = []
     var enablePreventAppDeleteCalled = false
     var disablePreventAppDeleteCalled = false
     var notifyUpdateCallCount = 0
@@ -115,8 +118,11 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         addedBlockedAsOf _: Date
     ) {}
 
-    func reconcile() {
+    @discardableResult
+    func reconcile(at date: Date?) -> Bool {
         reconcileCallCount += 1
+        reconcileDates.append(date)
+        return reconcileResults.isEmpty ? reconcileResult : reconcileResults.removeFirst()
     }
 
     func activeShieldCount() -> Int {

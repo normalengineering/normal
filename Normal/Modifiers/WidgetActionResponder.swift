@@ -26,8 +26,23 @@ private struct WidgetActionResponder: ViewModifier {
         let keyType: KeyType?
     }
 
+    private struct GroupSnapshot: Equatable {
+        let id: UUID
+        let name: String
+        let sortIndex: Int
+        let lastUpdated: Date
+    }
+
     private var unblockDurations: [TimedUnblockDuration] {
         allSettings.first?.unblockDurations ?? TimedUnblockDuration.presets
+    }
+
+    private var groupsFingerprint: [GroupSnapshot] {
+        groups.map { GroupSnapshot(id: $0.id, name: $0.name, sortIndex: $0.sortIndex, lastUpdated: $0.lastUpdated) }
+    }
+
+    private var customDomainsEnabled: Bool {
+        allSettings.first?.enableCustomDomains ?? false
     }
 
     func body(content: Content) -> some View {
@@ -47,7 +62,8 @@ private struct WidgetActionResponder: ViewModifier {
             .onChange(of: unlockInbox.pending, initial: true) { _, _ in takeInboxRequest() }
             .onChange(of: scenePhase) { _, _ in takeInboxRequest() }
             .onChange(of: screenTimeService.authorizationState) { _, _ in takeInboxRequest() }
-            .onChange(of: groups) { _, _ in syncGroups() }
+            .onChange(of: groupsFingerprint) { _, _ in syncGroups() }
+            .onChange(of: customDomainsEnabled) { _, _ in syncGroups() }
             .onChange(of: keys) { _, _ in syncWidget() }
             .onChange(of: screenTimeService.lastUpdate) { _, _ in syncWidget() }
             .onChange(of: unblockDurations) { _, _ in syncWidget() }

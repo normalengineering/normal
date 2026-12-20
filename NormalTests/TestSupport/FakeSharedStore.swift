@@ -15,6 +15,7 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
     var usageRegistration: String?
     var manualBlockState: ManualBlockState?
     private(set) var manualBlockStateSaveCount = 0
+    var widgetBlockStatuses: [String: String] = [:]
 
     func loadTimedUnblocks() -> [TimedUnblockDTO] {
         timedUnblocks
@@ -137,5 +138,13 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
 
     func loadManualBlockState() -> ManualBlockState? {
         manualBlockState
+    }
+
+    func loadWidgetBlockStatuses() -> [String: String] {
+        widgetBlockStatuses
+    }
+
+    func saveWidgetBlockStatuses(_ statuses: [String: String]) {
+        widgetBlockStatuses = statuses
     }
 }

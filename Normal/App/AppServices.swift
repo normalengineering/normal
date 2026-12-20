@@ -35,7 +35,7 @@ final class AppServices {
             timedUnblock = TimedUnblockService(
                 activityCenter: center,
                 sharedStore: store,
-                onExpiration: { screenTime.reconcile() }
+                onExpirationAt: { screenTime.reconcile(at: $0) }
             )
             schedule = ScheduleService(activityCenter: center, sharedStore: store)
             appReview = AppReviewService(
@@ -50,7 +50,7 @@ final class AppServices {
         } else {
             let screenTime = ScreenTimeService()
             self.screenTime = screenTime
-            timedUnblock = TimedUnblockService(onExpiration: { screenTime.reconcile() })
+            timedUnblock = TimedUnblockService(onExpirationAt: { screenTime.reconcile(at: $0) })
             schedule = ScheduleService()
             appReview = AppReviewService()
             emergencyUnblock = EmergencyUnblockService(ledger: KeychainEmergencyUnblockLedger())
