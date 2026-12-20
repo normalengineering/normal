@@ -89,16 +89,61 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         return true
     }
 
+    @discardableResult
     func updateMainList(
         from _: FamilyActivitySelection,
         customDomains _: [String],
         to _: FamilyActivitySelection,
         customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) {}
+        addedBlockedAsOf _: Date,
+        unconfirmedRemovalBefore _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        true
+    }
 
     @discardableResult
-    func reconcile(at _: Date?) -> Bool {
+    func unblockRemovedFromMain(
+        from _: FamilyActivitySelection,
+        customDomains _: [String],
+        to _: FamilyActivitySelection,
+        customDomains _: [String],
+        clearAppDeletion: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        if clearAppDeletion {
+            appDeleteDisabled = false
+        }
+        return true
+    }
+
+    @discardableResult
+    func clearCustomDomains(
+        clearAppDeletion: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules _: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        if clearAppDeletion {
+            appDeleteDisabled = false
+        }
+        return true
+    }
+
+    @discardableResult
+    func preservePermanentSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        true
+    }
+
+    @discardableResult
+    func reconcile(
+        preservingPermanentSchedules _: [ScheduleDTO],
+        preservingCustomDomains _: Bool?,
+        at _: Date?
+    ) -> Bool {
         checkInvariant()
         return true
     }
@@ -107,8 +152,8 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         shieldActive ? 1 : 0
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
+    func blockedCount(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> Int {
+        shieldActive ? 1 : 0
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {

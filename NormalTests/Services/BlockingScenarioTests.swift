@@ -219,7 +219,7 @@ struct BlockingScenarioTests {
         h.wake(at: h.at(10))
         #expect(h.blocked == h.apps(1, 4))
 
-        h.delete(work)
+        try h.delete(work)
         #expect(h.blocked == h.apps(1))
     }
 

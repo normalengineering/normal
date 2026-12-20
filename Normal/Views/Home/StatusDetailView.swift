@@ -45,16 +45,30 @@ struct StatusDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
+    private var blockedCount: Int {
+        screenTimeService.blockedCount(selection: selection, customDomains: customDomains)
+    }
+
+    private var extraBlockedCount: Int {
+        max(0, screenTimeService.activeShieldCount() - blockedCount)
+    }
+
     private var overallSection: some View {
-        Section("Status") {
+        Section {
             SummaryRow(
                 systemImage: overallStatus.icon,
                 tint: overallStatus.color,
                 title: Text(LocalizedStringKey(overallStatus.title)),
                 subtitle: Text(
-                    "\(screenTimeService.activeShieldCount()) of \(selection.count + customDomains.count) blocked"
+                    "\(blockedCount) of \(selection.count + customDomains.count) blocked"
                 )
             )
+        } header: {
+            Text("Status")
+        } footer: {
+            if extraBlockedCount > 0 {
+                Text("^[\(extraBlockedCount) previously selected item](inflect: true) still blocked until unblocked.")
+            }
         }
     }
 
@@ -106,7 +120,7 @@ struct StatusDetailView: View {
                         Label(domain, systemImage: "globe")
                             .labelStyle(.titleAndIcon)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        let status: BlockStatus = overallStatus == .none ? .none : .all
+                        let status: BlockStatus = screenTimeService.isCustomDomainShielded(domain) ? .all : .none
                         StatusBadge(
                             title: LocalizedStringKey(status.shortLabel),
                             systemImage: status.icon,

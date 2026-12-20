@@ -14,6 +14,10 @@ extension ShieldStoring {
         currentShields().shieldedCount
     }
 
+    func shieldedCount(for selection: FamilyActivitySelection?, customDomains: [String]?) -> Int {
+        currentShields().shieldedCount(for: selection, customDomains: customDomains)
+    }
+
     func status(for selection: FamilyActivitySelection?, customDomains: [String]?) -> BlockStatus {
         currentShields().status(for: selection, customDomains: customDomains)
     }
@@ -22,14 +26,23 @@ extension ShieldStoring {
         currentShields().isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        !currentShields().customDomains.isEmpty
+    func isCustomDomainShielded(_ domain: String) -> Bool {
+        currentShields().isCustomDomainShielded(domain)
     }
 }
 
 extension ShieldPlan {
     var shieldedCount: Int {
         applications.count + webDomains.count + categories.count + customDomains.count
+    }
+
+    func shieldedCount(for selection: FamilyActivitySelection?, customDomains domains: [String]?) -> Int {
+        guard let selection else { return 0 }
+        let targetDomains = Set((domains ?? []).compactMap(DomainNormalizer.normalize))
+        return selection.applicationTokens.intersection(applications).count
+            + selection.webDomainTokens.intersection(webDomains).count
+            + selection.categoryTokens.intersection(categories).count
+            + targetDomains.intersection(customDomains).count
     }
 
     func status(for selection: FamilyActivitySelection?, customDomains domains: [String]?) -> BlockStatus {
@@ -59,6 +72,11 @@ extension ShieldPlan {
         case .webDomain(let t): webDomains.contains(t)
         case .category(let t): categories.contains(t)
         }
+    }
+
+    func isCustomDomainShielded(_ domain: String) -> Bool {
+        guard let normalized = DomainNormalizer.normalize(domain) else { return false }
+        return customDomains.contains(normalized)
     }
 }
 

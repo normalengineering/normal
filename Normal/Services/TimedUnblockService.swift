@@ -201,24 +201,61 @@ final class TimedUnblockService {
         syncHeartbeat()
     }
 
+    @discardableResult
     func updateMainSelection(
         _ selection: FamilyActivitySelection,
         customDomains: [String] = [],
-        screenTimeService: any ScreenTimeProviding
-    ) {
-        guard let endDate = activeUnblocks[Self.mainID] else { return }
+        from previousSelection: FamilyActivitySelection? = nil,
+        previousCustomDomains: [String]? = nil,
+        screenTimeService: any ScreenTimeProviding,
+        preservingPermanentSchedules: [ScheduleDTO] = [],
+        at date: Date? = nil,
+        beforeRetiringOnEmpty: () -> Void = {}
+    ) -> Bool {
+        guard let endDate = activeUnblocks[Self.mainID] else { return true }
         let activityName = SharedConstants.mainTimedUnblockActivityName
         let existing = sharedStore.findTimedUnblock(activityName: activityName)
-        let previous =
+        let dtoSelection =
             existing.flatMap { try? FamilyActivitySelection.fromData($0.selectionData) }
             ?? FamilyActivitySelection()
-        screenTimeService.updateMainList(
-            from: previous,
-            customDomains: existing?.customDomains ?? [],
-            to: selection,
-            customDomains: customDomains,
-            addedBlockedAsOf: (existing?.startDate ?? clock()).addingTimeInterval(-1)
-        )
+        let dtoDomains = existing?.customDomains ?? []
+        let previous = previousSelection ?? dtoSelection
+        let previousDomains = previousCustomDomains ?? dtoDomains
+        let hadItems = !previous.isEmpty || !previousDomains.isEmpty || !dtoSelection.isEmpty || !dtoDomains.isEmpty
+
+        if hadItems, selection.isEmpty, customDomains.isEmpty {
+            guard
+                screenTimeService.unblockRemovedFromMain(
+                    from: previous,
+                    customDomains: previousDomains,
+                    to: selection,
+                    customDomains: customDomains,
+                    clearAppDeletion: true,
+                    appDeletionCutoff: existing.map(ShieldResolver.startDate(of:)),
+                    preservingPermanentSchedules: preservingPermanentSchedules,
+                    at: date
+                )
+            else { return false }
+            beforeRetiringOnEmpty()
+            clearAll()
+            screenTimeService.reconcile()
+            return true
+        }
+
+        let mainStartDate = existing.map { ShieldResolver.startDate(of: $0) } ?? clock()
+        let addedDate = mainStartDate.addingTimeInterval(-1)
+        guard
+            screenTimeService.updateMainList(
+                from: previous,
+                customDomains: previousDomains,
+                to: selection,
+                customDomains: customDomains,
+                addedBlockedAsOf: addedDate,
+                unconfirmedRemovalBefore: mainStartDate,
+                preservingPermanentSchedules: preservingPermanentSchedules,
+                at: date
+            )
+        else { return false }
         try? persist(
             id: Self.mainID,
             selection: selection,
@@ -230,6 +267,7 @@ final class TimedUnblockService {
             scheduleTask: false,
             blockAllPreventsAppDelete: existing?.blockAllPreventsAppDelete
         )
+        return true
     }
 
     func updateGroupSelection(
@@ -244,6 +282,40 @@ final class TimedUnblockService {
                 CustomDomains.subset(customDomains, of: existing.customDomains)
             )
         }
+    }
+
+    private var activeGroupIDs: [UUID] {
+        activeUnblocks.keys.compactMap(UUID.init(uuidString:))
+    }
+
+    @discardableResult
+    func pruneGroupUnblocks(
+        removing removedSelection: FamilyActivitySelection,
+        keeping selection: FamilyActivitySelection,
+        customDomains: [String]
+    ) -> Bool {
+        var changed = false
+        for groupID in activeGroupIDs {
+            if narrowGroupUnblock(groupId: groupID, screenTimeService: nil) { existing, existingSelection in
+                var effectiveSelection = existingSelection.subtracting(removedSelection)
+                if selection.applicationTokens.isEmpty {
+                    effectiveSelection.applicationTokens.removeAll()
+                }
+                if selection.webDomainTokens.isEmpty {
+                    effectiveSelection.webDomainTokens.removeAll()
+                }
+                if selection.categoryTokens.isEmpty {
+                    effectiveSelection.categoryTokens.removeAll()
+                }
+                return (
+                    effectiveSelection,
+                    CustomDomains.subset(existing.customDomains, of: customDomains)
+                )
+            } {
+                changed = true
+            }
+        }
+        return changed
     }
 
     @discardableResult
@@ -281,6 +353,85 @@ final class TimedUnblockService {
             scheduleTask: false
         )
         screenTimeService?.reconcile()
+        return true
+    }
+
+    @discardableResult
+    func handleCustomDomainsDisabled(
+        clearAppDeletionWhenNoMainTimer: Bool = false,
+        screenTimeService: any ScreenTimeProviding,
+        preservingPermanentSchedules: [ScheduleDTO] = [],
+        at date: Date? = nil,
+        beforeRetiringMainTimer: () -> Void = {}
+    ) -> Bool {
+        var clearAppDeletion = activeUnblocks[Self.mainID] == nil && clearAppDeletionWhenNoMainTimer
+        var appDeletionCutoff: Date?
+        var mainTimerToRetire = false
+        var mainTimerToStrip: (TimedUnblockDTO, FamilyActivitySelection, Date)?
+        if let endDate = activeUnblocks[Self.mainID] {
+            let activityName = SharedConstants.mainTimedUnblockActivityName
+            if let existing = sharedStore.findTimedUnblock(activityName: activityName),
+                !existing.customDomains.isEmpty
+            {
+                let selection =
+                    (try? FamilyActivitySelection.fromData(existing.selectionData)) ?? FamilyActivitySelection()
+                if selection.isEmpty {
+                    mainTimerToRetire = true
+                    clearAppDeletion = true
+                    appDeletionCutoff = ShieldResolver.startDate(of: existing)
+                } else {
+                    mainTimerToStrip = (existing, selection, endDate)
+                }
+            }
+        }
+
+        guard
+            screenTimeService.clearCustomDomains(
+                clearAppDeletion: clearAppDeletion,
+                appDeletionCutoff: appDeletionCutoff,
+                preservingPermanentSchedules: preservingPermanentSchedules,
+                at: date
+            )
+        else { return false }
+
+        beforeRetiringMainTimer()
+
+        if mainTimerToRetire {
+            cancelMonitoring(activityName: SharedConstants.mainTimedUnblockActivityName)
+            forget(id: Self.mainID)
+            syncHeartbeat()
+        } else if let (existing, selection, endDate) = mainTimerToStrip {
+            try? persist(
+                id: Self.mainID,
+                selection: selection,
+                customDomains: [],
+                startDate: existing.startDate,
+                endDate: endDate,
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false,
+                scheduleTask: false,
+                blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
+            )
+        }
+
+        var changedGroupTimers = false
+        for groupID in activeGroupIDs {
+            let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupID)
+            guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
+                !existing.customDomains.isEmpty
+            else { continue }
+            let selection =
+                (try? FamilyActivitySelection.fromData(existing.selectionData)) ?? FamilyActivitySelection()
+            if narrowGroupUnblock(groupId: groupID, screenTimeService: nil) { _, existingSelection in
+                (selection.intersection(existingSelection), [])
+            } {
+                changedGroupTimers = true
+            }
+        }
+
+        if mainTimerToRetire || changedGroupTimers {
+            screenTimeService.reconcile()
+        }
         return true
     }
 

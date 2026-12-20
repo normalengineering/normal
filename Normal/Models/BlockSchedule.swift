@@ -115,19 +115,91 @@ final class BlockSchedule: Identifiable {
         )
     }
 
-    func hasSameRules(as dto: ScheduleDTO) -> Bool {
+    func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
+        ScheduleWindow.latestStart(
+            atOrBefore: date,
+            startHour: startHour,
+            startMinute: startMinute,
+            weekdays: weekdays,
+            calendar: calendar
+        )
+    }
+
+    struct Snapshot {
+        let name: String
+        let selection: FamilyActivitySelection
+        let startHour: Int
+        let startMinute: Int
+        let durationMinutes: Int
+        let weekdays: Set<Int>
+        let shouldBlock: Bool
+        let isTimed: Bool
+        let isEnabled: Bool
+        let customDomains: [String]
+
+        init(_ schedule: BlockSchedule) {
+            name = schedule.name
+            selection = schedule.selection
+            startHour = schedule.startHour
+            startMinute = schedule.startMinute
+            durationMinutes = schedule.durationMinutes
+            weekdays = schedule.weekdays
+            shouldBlock = schedule.shouldBlock
+            isTimed = schedule.isTimed
+            isEnabled = schedule.isEnabled
+            customDomains = schedule.customDomains
+        }
+
+        func restore(to schedule: BlockSchedule) {
+            schedule.name = name
+            schedule.selection = selection
+            schedule.startHour = startHour
+            schedule.startMinute = startMinute
+            schedule.durationMinutes = durationMinutes
+            schedule.weekdays = weekdays
+            schedule.shouldBlock = shouldBlock
+            schedule.isTimed = isTimed
+            schedule.isEnabled = isEnabled
+            schedule.customDomains = customDomains
+        }
+    }
+
+    func hasSameTimingAndMode(as dto: ScheduleDTO) -> Bool {
         startHour == dto.startHour
             && startMinute == dto.startMinute
             && effectiveDurationMinutes == dto.durationMinutes
             && weekdays == dto.weekdays
             && shouldBlock == dto.shouldBlock
             && isTimed == dto.isTimed
-            && customDomains == dto.customDomains
-            && (try? FamilyActivitySelection.fromData(dto.selectionData)) == selection
     }
 
-    func toDTO(activatedAt: Date? = nil) -> ScheduleDTO? {
-        guard let data = try? selection.toData() else { return nil }
+    func hasSameRules(
+        as dto: ScheduleDTO,
+        constrainedTo main: SelectionConstraint? = nil
+    ) -> Bool {
+        let previousSelection = try? FamilyActivitySelection.fromData(dto.selectionData)
+        let effectiveSelection = main?.constrain(selection, previous: previousSelection) ?? selection
+        let effectiveDomains = main?.intersect(customDomains) ?? customDomains
+        return hasSameTimingAndMode(as: dto)
+            && Set(effectiveDomains.compactMap(DomainNormalizer.normalize))
+                == Set(dto.customDomains.compactMap(DomainNormalizer.normalize))
+            && previousSelection == effectiveSelection
+    }
+
+    func toDTO(
+        activatedAt: Date? = nil,
+        constrainedTo main: SelectionConstraint? = nil,
+        previousSelection: FamilyActivitySelection? = nil,
+        confirmedRemovals: FamilyActivitySelection? = nil
+    ) -> ScheduleDTO? {
+        let effectiveSelection =
+            main?.constrain(
+                selection,
+                previous: previousSelection,
+                confirmedRemovals: confirmedRemovals
+            ) ?? selection
+        let effectiveDomains = main?.intersect(customDomains) ?? customDomains
+        guard let data = try? effectiveSelection.toData() else { return nil }
         return ScheduleDTO(
             id: id,
             name: name,
@@ -138,7 +210,7 @@ final class BlockSchedule: Identifiable {
             weekdays: weekdays,
             shouldBlock: shouldBlock,
             isTimed: isTimed,
-            customDomains: customDomains,
+            customDomains: effectiveDomains,
             isEnabled: isEnabled,
             activatedAt: activatedAt
         )

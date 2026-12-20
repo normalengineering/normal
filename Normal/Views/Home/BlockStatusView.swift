@@ -19,14 +19,28 @@ struct BlockStatusView: View {
         mainSelection.selection.count + customDomains.count
     }
 
+    private var blockedCount: Int {
+        screenTimeService.blockedCount(selection: mainSelection.selection, customDomains: customDomains)
+    }
+
+    private var extraBlockedCount: Int {
+        max(0, screenTimeService.activeShieldCount() - blockedCount)
+    }
+
     var body: some View {
-        Section("Status") {
+        Section {
             NavigationLink {
                 StatusDetailView(mainSelection: mainSelection)
             } label: {
                 statusRow
             }
             .accessibilityIdentifier("home.statusLink")
+        } header: {
+            Text("Status")
+        } footer: {
+            if extraBlockedCount > 0 {
+                Text("^[\(extraBlockedCount) previously selected item](inflect: true) still blocked until unblocked.")
+            }
         }
     }
 
@@ -35,7 +49,7 @@ struct BlockStatusView: View {
             systemImage: status.icon,
             tint: status.color,
             title: Text(LocalizedStringKey(status.title)),
-            subtitle: Text("\(screenTimeService.activeShieldCount()) of \(totalCount) Blocked")
+            subtitle: Text("\(blockedCount) of \(totalCount) Blocked")
         )
     }
 }

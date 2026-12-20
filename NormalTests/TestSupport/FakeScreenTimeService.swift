@@ -27,6 +27,7 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     var reconcileResult = true
     var reconcileResults: [Bool] = []
     var reconcileDates: [Date?] = []
+    var preservePermanentScheduleResult = true
     var enablePreventAppDeleteCalled = false
     var disablePreventAppDeleteCalled = false
     var notifyUpdateCallCount = 0
@@ -115,18 +116,69 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return reconcileResult
     }
 
+    @discardableResult
     func updateMainList(
         from _: FamilyActivitySelection,
         customDomains _: [String],
         to _: FamilyActivitySelection,
         customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) {}
+        addedBlockedAsOf _: Date,
+        unconfirmedRemovalBefore _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
 
     @discardableResult
-    func reconcile(at date: Date?) -> Bool {
+    func unblockRemovedFromMain(
+        from _: FamilyActivitySelection,
+        customDomains _: [String],
+        to _: FamilyActivitySelection,
+        customDomains _: [String],
+        clearAppDeletion _: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
+
+    @discardableResult
+    func clearCustomDomains(
+        clearAppDeletion _: Bool,
+        appDeletionCutoff _: Date?,
+        preservingPermanentSchedules: [ScheduleDTO],
+        at _: Date?
+    ) -> Bool {
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
+        return reconcileResult
+    }
+
+    @discardableResult
+    func preservePermanentSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        preservePermanentScheduleResult
+    }
+
+    @discardableResult
+    func reconcile(
+        preservingPermanentSchedules: [ScheduleDTO],
+        preservingCustomDomains _: Bool?,
+        at date: Date?
+    ) -> Bool {
         reconcileCallCount += 1
         reconcileDates.append(date)
+        guard preservingPermanentSchedules.isEmpty || preservePermanentScheduleResult else {
+            return false
+        }
         return reconcileResults.isEmpty ? reconcileResult : reconcileResults.removeFirst()
     }
 
@@ -134,8 +186,8 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         stubActiveShieldCount
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
+    func blockedCount(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> Int {
+        stubActiveShieldCount
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {
