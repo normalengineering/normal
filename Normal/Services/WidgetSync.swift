@@ -20,7 +20,7 @@ enum WidgetSync {
             return WidgetGroupSelectionDTO(
                 id: group.id,
                 selectionData: selectionData,
-                customDomains: group.customDomains
+                customDomains: customDomainsEnabled ? group.customDomains : []
             )
         }
         let keyTypes = KeyType.selectable(registered: keys.map(\.type)).map(\.rawValue)

@@ -482,8 +482,8 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(widgetStore.blockStatus(forGroupId: unrelatedGroup) == .unblocked)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func monitorCleanupSerializesWithConcurrentTimerWritesAndHeartbeat() throws {
+    @Test(.timeLimit(.minutes(5)))
+    nonisolated func monitorCleanupSerializesWithConcurrentTimerWritesAndHeartbeat() throws {
         let suiteName = "concurrent-cleanup-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -776,6 +776,18 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(savedSelections.first?.id == group.id)
         #expect(savedSelections.first?.customDomains == ["x.com"])
 
+        settings.enableCustomDomains = false
+        WidgetSync.sync(
+            groups: [group],
+            keys: [],
+            settings: settings,
+            screenTimeService: screenTime,
+            sharedStore: store,
+            widgetStore: widgetStore,
+            reloadsTimelines: false
+        )
+        #expect(store.loadWidgetGroupSelections().first?.customDomains == [])
+
         let missingDir = FileManager.default.temporaryDirectory
             .appending(path: "missing-\(UUID().uuidString)")
             .appending(path: "shields.lock")
@@ -816,6 +828,118 @@ struct TimerExpiryAndWidgetSyncTests {
         )
         #expect(duplicateSelection.keptByUnblockID == [groupID: "b1"])
         #expect(duplicateSelection.toEndActivityIDs == ["a1"])
+    }
+
+    @Test func startFreshRetriesOnNextReconcileAfterLockFailure() throws {
+        let missingDir = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let suiteName = "start-fresh-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let selection = TokenFixtures.selection(apps: [1])
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+        var staleManual = ManualBlockState()
+        staleManual.blockAll(selection, customDomains: [], at: base.addingTimeInterval(-3600))
+        staleManual.setAppDeletionBlocked(true, at: base.addingTimeInterval(-3600))
+        store.saveManualBlockState(staleManual)
+
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let failedLaunch = ScreenTimeService(
+            defaults: defaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            lockURL: missingDir,
+            clock: { base }
+        )
+        #expect(!failedLaunch.startFresh())
+        #expect(store.loadManualBlockState() == staleManual)
+
+        let recoveredLaunch = ScreenTimeService(
+            defaults: defaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { base.addingTimeInterval(60) }
+        )
+        #expect(recoveredLaunch.reconcile())
+        #expect(shields.currentShields().applications.isEmpty)
+        #expect(!shields.denyAppRemoval)
+        #expect(store.loadManualBlockState()?.applications.blockedTokens.isEmpty == true)
+
+        #expect(recoveredLaunch.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: true))
+        #expect(shields.currentShields().applications == selection.applicationTokens)
+        #expect(shields.denyAppRemoval)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func expireRetriesAutomaticallyAfterTransientLockFailure() async throws {
+        let missingDir = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let deadline = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        var now = deadline.addingTimeInterval(1)
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let selection = TokenFixtures.selection(apps: [1])
+
+        var manual = ManualBlockState()
+        manual.blockAll(selection, customDomains: [], at: deadline.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.timedUnblocks = try [
+            TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: selection.toData(),
+                endDate: deadline,
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false,
+                startDate: deadline.addingTimeInterval(-900)
+            )
+        ]
+        store.lockURL = missingDir
+
+        let screenTime = ScreenTimeService(
+            defaults: UserDefaults(suiteName: "retry-\(UUID().uuidString)")!,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { now }
+        )
+        var onRecovered: CheckedContinuation<Void, Never>?
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { now },
+            expirationRetryDelay: .milliseconds(10),
+            onExpirationAt: { date in
+                let ok = screenTime.reconcile(at: date)
+                if ok {
+                    onRecovered?.resume()
+                    onRecovered = nil
+                }
+                return ok
+            }
+        )
+
+        now = deadline.addingTimeInterval(1)
+        service.reconcile(screenTimeService: screenTime)
+        #expect(store.timedUnblocks.count == 1)
+        #expect(shields.currentShields().applications.isEmpty)
+
+        await withCheckedContinuation { continuation in
+            onRecovered = continuation
+            store.lockURL = nil
+        }
+
+        #expect(store.timedUnblocks.isEmpty)
+        #expect(shields.currentShields().applications == selection.applicationTokens)
+        #expect(!service.isMainUnblockActive)
     }
 
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {

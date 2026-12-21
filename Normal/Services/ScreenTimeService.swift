@@ -20,6 +20,7 @@ final class ScreenTimeService: ScreenTimeProviding {
     private let logger = Logger(subsystem: "com.normalengineering.normal", category: "ScreenTime")
 
     private static let authorizedKey = "hasAuthorizedFamilyControls"
+    private static let pendingStartFreshKey = "pendingStartFresh"
 
     init(
         defaults: UserDefaults = .standard,
@@ -173,22 +174,27 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     @discardableResult
     func removeAllRestrictions() -> Bool {
-        SharedFileLock.withLock(at: effectiveLockURL) {
-            let previousAdultContent = sharedStore.isAdultContentEnabled()
-            sharedStore.setAdultContentEnabled(false)
-            let reset = reconcile { state in
-                let now = clock()
-                state.unblockAll(at: now)
-                state.setAppDeletionBlocked(false, at: now)
-            }
-            guard reset else {
-                sharedStore.setAdultContentEnabled(previousAdultContent)
-                return false
-            }
-            shield.clearAllSettings()
+        let cleared =
+            SharedFileLock.withLock(at: effectiveLockURL) {
+                let previousAdultContent = sharedStore.isAdultContentEnabled()
+                sharedStore.setAdultContentEnabled(false)
+                let reset = reconcile { state in
+                    let now = clock()
+                    state.unblockAll(at: now)
+                    state.setAppDeletionBlocked(false, at: now)
+                }
+                guard reset else {
+                    sharedStore.setAdultContentEnabled(previousAdultContent)
+                    return false
+                }
+                shield.clearAllSettings()
+                notifyUpdate()
+                return true
+            } ?? false
+        if !cleared {
             notifyUpdate()
-            return true
-        } ?? false
+        }
+        return cleared
     }
 
     @discardableResult
@@ -204,36 +210,44 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     @discardableResult
     private func setAdultContentEnabled(_ enabled: Bool) -> Bool {
-        SharedFileLock.withLock(at: effectiveLockURL) {
-            let previous = sharedStore.isAdultContentEnabled()
-            sharedStore.setAdultContentEnabled(enabled)
-            guard reconcile() else {
-                sharedStore.setAdultContentEnabled(previous)
-                return false
-            }
-            return true
-        } ?? false
+        let applied =
+            SharedFileLock.withLock(at: effectiveLockURL) {
+                let previous = sharedStore.isAdultContentEnabled()
+                sharedStore.setAdultContentEnabled(enabled)
+                guard reconcile() else {
+                    sharedStore.setAdultContentEnabled(previous)
+                    return false
+                }
+                return true
+            } ?? false
+        if !applied {
+            notifyUpdate()
+        }
+        return applied
     }
 
     @discardableResult
     func setHidingBlockedApps(_ hidden: Bool) -> Bool {
-        SharedFileLock.withLock(at: effectiveLockURL) {
-            let previous = sharedStore.isHideBlockedAppsEnabled()
-            sharedStore.setHideBlockedAppsEnabled(hidden)
-            guard reconcile() else {
-                sharedStore.setHideBlockedAppsEnabled(previous)
-                return false
-            }
-            return true
-        } ?? false
+        let applied =
+            SharedFileLock.withLock(at: effectiveLockURL) {
+                let previous = sharedStore.isHideBlockedAppsEnabled()
+                sharedStore.setHideBlockedAppsEnabled(hidden)
+                guard reconcile() else {
+                    sharedStore.setHideBlockedAppsEnabled(previous)
+                    return false
+                }
+                return true
+            } ?? false
+        if !applied {
+            notifyUpdate()
+        }
+        return applied
     }
 
     @discardableResult
     func startFresh() -> Bool {
-        reconcile { state in
-            state = ManualBlockState()
-            state.setAppDeletionBlocked(false, at: clock())
-        }
+        defaults.set(true, forKey: Self.pendingStartFreshKey)
+        return reconcile()
     }
 
     @discardableResult
@@ -243,14 +257,23 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     @discardableResult
     private func reconcile(at date: Date? = nil, _ update: (inout ManualBlockState) -> Void) -> Bool {
+        let needsFreshStart = defaults.bool(forKey: Self.pendingStartFreshKey)
         let plan = ShieldReconciler.reconcile(
             sharedStore: sharedStore,
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
             at: date ?? clock(),
-            lockURL: effectiveLockURL,
-            update: update
-        )
+            lockURL: effectiveLockURL
+        ) { state in
+            if needsFreshStart {
+                state = ManualBlockState()
+                state.setAppDeletionBlocked(false, at: clock())
+            }
+            update(&state)
+        }
+        if plan != nil, needsFreshStart {
+            defaults.set(false, forKey: Self.pendingStartFreshKey)
+        }
         CallbackLog.record("app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, data protected")")
         notifyUpdate()
         return plan != nil
