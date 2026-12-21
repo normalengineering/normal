@@ -25,6 +25,7 @@ struct GroupFormSheet: View {
     @State private var showAddKey = false
     @State private var showDeleteConfirmation = false
     @State private var didSave = false
+    @State private var unblockAlert: UnblockAlert?
 
     private var groupKeys: [Key] {
         allKeys.filter { $0.groupID == groupID }
@@ -198,6 +199,7 @@ struct GroupFormSheet: View {
                 onDelete: deleteGroup
             )
         }
+        .unblockAlert($unblockAlert)
     }
 
     private var appsReadOnlyRow: some View {
@@ -329,20 +331,23 @@ struct GroupFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        didSave = true
-
         if let existing {
+            guard
+                timedUnblockService.updateGroupSelection(
+                    groupId: existing.id,
+                    selection: selection,
+                    customDomains: effectiveCustomDomains
+                )
+            else {
+                unblockAlert = .updateFailed
+                return
+            }
             existing.name = trimmed
             existing.selection = selection
             existing.customDomains = storedCustomDomains
             existing.durationOverride = durationOverride
             existing.keyOverride = keyOverride
             existing.lastUpdated = .now
-            timedUnblockService.updateGroupSelection(
-                groupId: existing.id,
-                selection: selection,
-                customDomains: effectiveCustomDomains
-            )
         } else {
             let nextIndex = SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex)
             let group = AppGroup(
@@ -356,6 +361,7 @@ struct GroupFormSheet: View {
             group.keyOverride = keyOverride
             modelContext.insert(group)
         }
+        didSave = true
         dismiss()
     }
 }

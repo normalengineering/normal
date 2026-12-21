@@ -101,7 +101,11 @@ struct GroupListCardView: View {
             GroupFormSheet(existing: appGroup)
         }
         .sheet(isPresented: $isReselecting) {
-            SelectAppsForGroupSheet(selection: reselectionBinding, customDomains: reselectionDomainsBinding)
+            SelectAppsForGroupSheet(
+                selection: .constant(appGroup.selection),
+                customDomains: .constant(appGroup.customDomains),
+                onCommit: commitReselection
+            )
         }
         .deleteConfirmation(
             title: "Delete Group?",
@@ -157,34 +161,19 @@ struct GroupListCardView: View {
         )
     }
 
-    private var reselectionBinding: Binding<FamilyActivitySelection> {
-        Binding(
-            get: { appGroup.selection },
-            set: { newValue in
-                appGroup.selection = newValue
-                appGroup.lastUpdated = .now
-                timedUnblockService.updateGroupSelection(
-                    groupId: appGroup.id,
-                    selection: newValue,
-                    customDomains: customDomains
-                )
-            }
-        )
-    }
-
-    private var reselectionDomainsBinding: Binding<[String]> {
-        Binding(
-            get: { appGroup.customDomains },
-            set: { newValue in
-                appGroup.customDomains = newValue
-                appGroup.lastUpdated = .now
-                timedUnblockService.updateGroupSelection(
-                    groupId: appGroup.id,
-                    selection: appGroup.selection,
-                    customDomains: settings.enableCustomDomains ? newValue : []
-                )
-            }
-        )
+    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> Bool {
+        let effectiveDomains = settings.enableCustomDomains ? newDomains : []
+        guard
+            timedUnblockService.updateGroupSelection(
+                groupId: appGroup.id,
+                selection: newSelection,
+                customDomains: effectiveDomains
+            )
+        else { return false }
+        appGroup.selection = newSelection
+        appGroup.customDomains = newDomains
+        appGroup.lastUpdated = .now
+        return true
     }
 
     private var syncWarningText: some View {

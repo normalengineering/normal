@@ -216,59 +216,78 @@ final class TimedUnblockService {
         } ?? false
     }
 
+    @discardableResult
     func updateMainSelection(
         _ selection: FamilyActivitySelection,
         customDomains: [String] = [],
         screenTimeService: any ScreenTimeProviding
-    ) {
-        guard let selectionData = try? selection.toData() else { return }
-        _ = withLock {
-            guard let endDate = activeUnblocks[Self.mainID] else { return }
-            let activityName = SharedConstants.mainTimedUnblockActivityName
-            let existing = sharedStore.findTimedUnblock(activityName: activityName)
+    ) -> Bool {
+        let activityName = SharedConstants.mainTimedUnblockActivityName
+        guard
+            activeUnblocks[Self.mainID] != nil
+                || sharedStore.findTimedUnblock(activityName: activityName) != nil
+        else { return true }
+        guard let selectionData = try? selection.toData() else { return false }
+        return withLock {
+            guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
+                existing.endDate > clock()
+            else { return false }
             let previous =
-                existing.flatMap { try? FamilyActivitySelection.fromData($0.selectionData) }
+                (try? FamilyActivitySelection.fromData(existing.selectionData))
                 ?? FamilyActivitySelection()
             guard
                 screenTimeService.updateMainList(
                     from: previous,
-                    customDomains: existing?.customDomains ?? [],
+                    customDomains: existing.customDomains,
                     to: selection,
                     customDomains: customDomains,
-                    addedBlockedAsOf: (existing?.startDate ?? clock()).addingTimeInterval(-1)
+                    addedBlockedAsOf: (existing.startDate ?? clock()).addingTimeInterval(-1)
                 )
-            else { return }
+            else { return false }
             persist(
                 id: Self.mainID,
                 selectionData: selectionData,
                 customDomains: customDomains,
-                startDate: existing?.startDate,
-                endDate: endDate,
+                startDate: existing.startDate,
+                endDate: existing.endDate,
                 activityName: activityName,
                 isGroupUnblock: false,
                 scheduleTask: false,
-                blockAllPreventsAppDelete: existing?.blockAllPreventsAppDelete
+                blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
             )
-        }
+            return true
+        } ?? false
     }
 
-    func updateGroupSelection(groupId: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) {
-        guard let selectionData = try? selection.toData() else { return }
-        _ = withLock {
-            let id = groupId.uuidString
-            guard let endDate = activeUnblocks[id] else { return }
-            let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
+    @discardableResult
+    func updateGroupSelection(
+        groupId: UUID,
+        selection: FamilyActivitySelection,
+        customDomains: [String] = []
+    ) -> Bool {
+        let id = groupId.uuidString
+        let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
+        guard
+            activeUnblocks[id] != nil
+                || sharedStore.findTimedUnblock(activityName: activityName) != nil
+        else { return true }
+        guard let selectionData = try? selection.toData() else { return false }
+        return withLock {
+            guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
+                existing.endDate > clock()
+            else { return false }
             persist(
                 id: id,
                 selectionData: selectionData,
                 customDomains: customDomains,
-                startDate: sharedStore.findTimedUnblock(activityName: activityName)?.startDate,
-                endDate: endDate,
+                startDate: existing.startDate,
+                endDate: existing.endDate,
                 activityName: activityName,
                 isGroupUnblock: true,
                 scheduleTask: false
             )
-        }
+            return true
+        } ?? false
     }
 
     private func persist(

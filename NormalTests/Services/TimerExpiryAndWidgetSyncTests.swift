@@ -777,8 +777,9 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(savedSelections.first?.customDomains == ["x.com"])
 
         settings.enableCustomDomains = false
+        let domainOnlyGroup = AppGroup(name: "Web", selection: FamilyActivitySelection(), customDomains: ["x.com"])
         WidgetSync.sync(
-            groups: [group],
+            groups: [group, domainOnlyGroup],
             keys: [],
             settings: settings,
             screenTimeService: screenTime,
@@ -786,7 +787,29 @@ struct TimerExpiryAndWidgetSyncTests {
             widgetStore: widgetStore,
             reloadsTimelines: false
         )
-        #expect(store.loadWidgetGroupSelections().first?.customDomains == [])
+        #expect(store.loadWidgetGroupSelections().first { $0.id == domainOnlyGroup.id }?.customDomains == ["x.com"])
+
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var manual = ManualBlockState()
+        manual.blockAll(TokenFixtures.selection(apps: [1]), customDomains: ["x.com"], at: base.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.setCustomDomainsEnabled(false)
+        ShieldReconciler.reconcileMonitor(
+            sharedStore: store,
+            shields: InMemoryShieldStore(startBlocked: false),
+            activityCenter: FakeDeviceActivityCenter(),
+            at: base
+        )
+        #expect(widgetStore.blockStatus(forGroupId: domainOnlyGroup.id) == .unblocked)
+
+        store.setCustomDomainsEnabled(true)
+        ShieldReconciler.reconcileMonitor(
+            sharedStore: store,
+            shields: InMemoryShieldStore(startBlocked: false),
+            activityCenter: FakeDeviceActivityCenter(),
+            at: base
+        )
+        #expect(widgetStore.blockStatus(forGroupId: domainOnlyGroup.id) == .blocked)
 
         let missingDir = FileManager.default.temporaryDirectory
             .appending(path: "missing-\(UUID().uuidString)")
@@ -940,6 +963,101 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(store.timedUnblocks.isEmpty)
         #expect(shields.currentShields().applications == selection.applicationTokens)
         #expect(!service.isMainUnblockActive)
+    }
+
+    @Test func selectionUpdatesReturnFalseWithoutMutatingStateWhenLockOrReconcileFails() throws {
+        let missingDir = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var now = base
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let originalSelection = TokenFixtures.selection(apps: [1])
+        let updatedSelection = TokenFixtures.selection(apps: [1, 2])
+        let screenTime = ScreenTimeService(
+            defaults: UserDefaults(suiteName: "sel-update-\(UUID().uuidString)")!,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { now }
+        )
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { now },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+
+        #expect(service.updateMainSelection(updatedSelection, screenTimeService: screenTime))
+        let groupID = UUID()
+        #expect(service.updateGroupSelection(groupId: groupID, selection: updatedSelection))
+
+        #expect(screenTime.blockAll(selection: originalSelection, customDomains: [], blockAllPreventsAppDelete: false))
+        now = base.addingTimeInterval(60)
+        try service.startMain(
+            duration: .fifteenMinutes,
+            selection: originalSelection,
+            customDomains: ["a.com"],
+            screenTimeService: screenTime
+        )
+        let originalManual = store.loadManualBlockState()
+        let originalMainDTO = try #require(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
+
+        store.lockURL = missingDir
+        #expect(
+            !service.updateMainSelection(
+                updatedSelection,
+                customDomains: ["b.com"],
+                screenTimeService: screenTime
+            )
+        )
+        #expect(store.loadManualBlockState() == originalManual)
+        #expect(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID } == originalMainDTO)
+
+        store.lockURL = nil
+        let failingScreenTime = FakeScreenTimeService()
+        failingScreenTime.reconcileResult = false
+        #expect(
+            !service.updateMainSelection(
+                updatedSelection,
+                customDomains: ["b.com"],
+                screenTimeService: failingScreenTime
+            )
+        )
+        #expect(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID } == originalMainDTO)
+
+        now = base.addingTimeInterval(120)
+        try service.startGroup(
+            duration: .fifteenMinutes,
+            groupId: groupID,
+            selection: originalSelection,
+            customDomains: ["a.com"],
+            screenTimeService: screenTime
+        )
+        let originalGroupDTO = try #require(store.timedUnblocks.first { $0.id == groupID.uuidString })
+
+        store.lockURL = missingDir
+        #expect(
+            !service.updateGroupSelection(
+                groupId: groupID,
+                selection: updatedSelection,
+                customDomains: ["b.com"]
+            )
+        )
+        #expect(store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
+
+        store.lockURL = nil
+        now = originalGroupDTO.endDate.addingTimeInterval(1)
+        #expect(
+            !service.updateGroupSelection(
+                groupId: groupID,
+                selection: updatedSelection,
+                customDomains: ["b.com"]
+            )
+        )
+        #expect(store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
     }
 
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {

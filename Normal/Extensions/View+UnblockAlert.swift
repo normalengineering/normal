@@ -3,6 +3,7 @@ import SwiftUI
 enum UnblockAlert {
     case failed(any Error)
     case blockFailed
+    case updateFailed
     case mayEndLate
 
     init?(_ timing: UnblockTiming) {
@@ -14,6 +15,7 @@ enum UnblockAlert {
         switch self {
         case .failed: "Couldn't Unblock"
         case .blockFailed: "Couldn't Block"
+        case .updateFailed: "Couldn't Save"
         case .mayEndLate: "Unblocked"
         }
     }
@@ -22,7 +24,7 @@ enum UnblockAlert {
         switch self {
         case .failed(let error):
             Text(error.localizedDescription)
-        case .blockFailed:
+        case .blockFailed, .updateFailed:
             Text("Couldn't update your block. Try again.")
         case .mayEndLate:
             Text("iOS only tracks 20 schedules and timers at once, so this unblock may end up to 30 minutes late.")
