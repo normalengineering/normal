@@ -1,34 +1,66 @@
 import Foundation
 import UIKit
 
+enum BlockActionError: LocalizedError, Equatable {
+    case reconciliationFailed
+
+    var errorDescription: String? {
+        String(localized: "Couldn't update your block. Try again.")
+    }
+}
+
 enum BlockActions {
+    @discardableResult
     static func blockAll(
         mainSelection: SelectedApps,
         settings: Settings,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
-        timedUnblockService.clearAll()
-        screenTimeService.blockAll(
-            selection: mainSelection.selection,
-            customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
-            blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
-        )
-        playHaptic()
+    ) -> Bool {
+        let blocked =
+            timedUnblockService.withLock {
+                guard
+                    screenTimeService.blockAll(
+                        selection: mainSelection.selection,
+                        customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
+                        blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
+                    )
+                else { return false }
+                if timedUnblockService.clearAll() {
+                    screenTimeService.reconcile()
+                }
+                return true
+            } ?? false
+        if blocked {
+            playHaptic()
+        }
+        return blocked
     }
 
+    @discardableResult
     static func blockGroup(
         _ group: AppGroup,
         settings: Settings,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
+    ) -> Bool {
         let customDomains = settings.enableCustomDomains ? group.customDomains : []
-        if timedUnblockService.isGroupUnblockActive(groupId: group.id) {
-            timedUnblockService.cancelGroup(groupId: group.id)
+        let blocked =
+            timedUnblockService.withLock {
+                let hadGroupUnblock = timedUnblockService.isGroupUnblockActive(groupId: group.id)
+                guard screenTimeService.block(selection: group.selection, customDomains: customDomains) else {
+                    return false
+                }
+                if hadGroupUnblock {
+                    timedUnblockService.cancelGroup(groupId: group.id)
+                    screenTimeService.reconcile()
+                }
+                return true
+            } ?? false
+        if blocked {
+            playHaptic()
         }
-        screenTimeService.block(selection: group.selection, customDomains: customDomains)
-        playHaptic()
+        return blocked
     }
 
     @discardableResult
@@ -49,25 +81,35 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            screenTimeService.unblockPermanently(grant, settings: settings)
+            guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                throw BlockActionError.reconciliationFailed
+            }
             timing = .exact
         }
         playHaptic()
         return timing
     }
 
+    @discardableResult
     static func emergencyUnblock(
         schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
         scheduleService: ScheduleService,
         usageLimitService: UsageLimitService
-    ) {
-        timedUnblockService.discardAll()
-        scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
-        usageLimitService.overrideToday()
-        screenTimeService.removeAllRestrictions()
-        playHaptic()
+    ) -> Bool {
+        let cleared =
+            timedUnblockService.withLock {
+                guard screenTimeService.removeAllRestrictions() else { return false }
+                timedUnblockService.discardAll()
+                scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
+                usageLimitService.overrideToday()
+                return true
+            } ?? false
+        if cleared {
+            playHaptic()
+        }
+        return cleared
     }
 
     private static func playHaptic() {

@@ -119,12 +119,14 @@ struct GroupListCardView: View {
     }
 
     private func blockGroup() {
-        BlockActions.blockGroup(
+        if !BlockActions.blockGroup(
             appGroup,
             settings: settings,
             screenTimeService: screenTimeService,
             timedUnblockService: timedUnblockService
-        )
+        ) {
+            unblockAlert = .blockFailed
+        }
     }
 
     private var header: some View {

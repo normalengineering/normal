@@ -6,28 +6,48 @@ enum WidgetSync {
         groups: [AppGroup],
         keys: [Key],
         settings: Settings?,
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        sharedStore: any SharedStoreProviding = SharedStore(),
+        widgetStore: WidgetSharedStore = WidgetSharedStore(),
+        reloadsTimelines: Bool = true
     ) {
         let customDomainsEnabled = settings?.enableCustomDomains ?? false
-        let blockStatuses = Dictionary(
-            uniqueKeysWithValues: groups.map { group in
-                (
-                    group.id.uuidString,
-                    screenTimeService.blockStatus(
-                        selection: group.selection,
-                        customDomains: customDomainsEnabled ? group.customDomains : []
-                    ).widget.rawValue
-                )
-            })
-        let store = WidgetSharedStore()
-        store.saveGroups(
-            groups.map {
-                WidgetGroupDTO(id: $0.id, name: $0.name, sortIndex: $0.sortIndex, detail: $0.selection.selectedTokenCounts)
-            })
-        store.saveKeyTypes(KeyType.selectable(registered: keys.map(\.type)).map(\.rawValue))
-        store.saveBlockStatuses(blockStatuses)
-        store.saveUnblockDurations((settings?.unblockDurations ?? TimedUnblockDuration.presets).map(\.seconds))
-        reloadTimelines()
+        let widgetGroups = groups.map {
+            WidgetGroupDTO(id: $0.id, name: $0.name, sortIndex: $0.sortIndex, detail: $0.selection.selectedTokenCounts)
+        }
+        let groupSelections: [WidgetGroupSelectionDTO] = groups.compactMap { group in
+            guard let selectionData = try? group.selection.toData() else { return nil }
+            return WidgetGroupSelectionDTO(
+                id: group.id,
+                selectionData: selectionData,
+                customDomains: group.customDomains
+            )
+        }
+        let keyTypes = KeyType.selectable(registered: keys.map(\.type)).map(\.rawValue)
+        let durations = (settings?.unblockDurations ?? TimedUnblockDuration.presets).map(\.seconds)
+
+        let synced =
+            SharedFileLock.withLock(at: sharedStore.lockURL) {
+                let blockStatuses = Dictionary(
+                    uniqueKeysWithValues: groups.map { group in
+                        (
+                            group.id.uuidString,
+                            screenTimeService.blockStatus(
+                                selection: group.selection,
+                                customDomains: customDomainsEnabled ? group.customDomains : []
+                            ).widget.rawValue
+                        )
+                    })
+                widgetStore.saveGroups(widgetGroups)
+                sharedStore.saveWidgetGroupSelections(groupSelections)
+                widgetStore.saveKeyTypes(keyTypes)
+                widgetStore.saveBlockStatuses(blockStatuses)
+                widgetStore.saveUnblockDurations(durations)
+                return true
+            } ?? false
+        if synced && reloadsTimelines {
+            reloadTimelines()
+        }
     }
 
     static func reloadTimelines() {

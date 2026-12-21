@@ -55,27 +55,29 @@ extension DeviceActivitySchedule {
 }
 
 extension DeviceActivityProviding {
-    func syncHeartbeat(sharedStore: any SharedStoreProviding, at date: Date) {
-        let name = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
-        let monitored = monitoredActivityNames
-        let dailyLimitsNeeded =
-            monitored.contains(SharedConstants.usageLimitsActivityName)
-            || DailyLimitMonitoring.eventSpecs(
-                for: sharedStore.loadUsageLimits(),
-                period: sharedStore.usagePeriod,
-                on: date
-            ).contains(where: \.isArmable)
-        let needed =
-            sharedStore.loadSchedules().contains { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
-            || dailyLimitsNeeded
-            || !sharedStore.loadTimedUnblocks().isEmpty
-        let heartbeat = DeviceActivitySchedule.heartbeat
-        let current = registeredSchedule(for: name)
-        if needed {
-            guard current?.hasSameWindow(as: heartbeat) != true else { return }
-            try? startMonitoring(name, during: heartbeat, events: [:])
-        } else if current != nil || monitored.contains(name.rawValue) {
-            stopMonitoring([name])
+    func syncHeartbeat(sharedStore: any SharedStoreProviding, at date: Date, lockURL: URL? = nil) {
+        SharedFileLock.withLock(at: lockURL ?? sharedStore.lockURL) {
+            let name = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
+            let monitored = monitoredActivityNames
+            let dailyLimitsNeeded =
+                monitored.contains(SharedConstants.usageLimitsActivityName)
+                || DailyLimitMonitoring.eventSpecs(
+                    for: sharedStore.loadUsageLimits(),
+                    period: sharedStore.usagePeriod,
+                    on: date
+                ).contains(where: \.isArmable)
+            let needed =
+                sharedStore.loadSchedules().contains { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
+                || dailyLimitsNeeded
+                || !sharedStore.loadTimedUnblocks().isEmpty
+            let heartbeat = DeviceActivitySchedule.heartbeat
+            let current = registeredSchedule(for: name)
+            if needed {
+                guard current?.hasSameWindow(as: heartbeat) != true else { return }
+                try? startMonitoring(name, during: heartbeat, events: [:])
+            } else if current != nil || monitored.contains(name.rawValue) {
+                stopMonitoring([name])
+            }
         }
     }
 }
@@ -89,18 +91,21 @@ extension ShieldReconciler {
         at date: Date = .now,
         lockURL: URL? = nil
     ) -> ShieldPlan? {
-        guard
-            let plan = reconcile(
-                sharedStore: sharedStore,
-                shields: shields,
-                monitoredActivities: activityCenter.monitoredActivityNames,
-                at: date,
-                lockURL: lockURL,
-                pruneExpiredTimedUnblocks: true
-            )
-        else { return nil }
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: date)
-        return plan
+        let effectiveLockURL = lockURL ?? sharedStore.lockURL
+        return SharedFileLock.withLock(at: effectiveLockURL) {
+            guard
+                let plan = reconcile(
+                    sharedStore: sharedStore,
+                    shields: shields,
+                    monitoredActivities: activityCenter.monitoredActivityNames,
+                    at: date,
+                    lockURL: effectiveLockURL,
+                    pruneExpiredTimedUnblocks: true
+                )
+            else { return nil }
+            activityCenter.syncHeartbeat(sharedStore: sharedStore, at: date, lockURL: effectiveLockURL)
+            return plan
+        } ?? nil
     }
 }
 

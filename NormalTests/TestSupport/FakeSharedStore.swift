@@ -3,6 +3,7 @@ import Foundation
 @testable import Normal
 
 final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
+    var lockURL: URL?
     var timedUnblocks: [TimedUnblockDTO] = []
     var schedules: [ScheduleDTO] = []
     var scheduleOverrideActive = false
@@ -16,6 +17,7 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
     var manualBlockState: ManualBlockState?
     private(set) var manualBlockStateSaveCount = 0
     var widgetBlockStatuses: [String: String] = [:]
+    var widgetGroupSelections: [WidgetGroupSelectionDTO] = []
 
     func loadTimedUnblocks() -> [TimedUnblockDTO] {
         timedUnblocks
@@ -25,13 +27,21 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
         timedUnblocks = unblocks
     }
 
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        timedUnblocks.removeAll { $0.id == unblock.id }
-        timedUnblocks.append(unblock)
+    @discardableResult
+    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) -> Bool {
+        SharedFileLock.withLock(at: lockURL) {
+            timedUnblocks.removeAll { $0.id == unblock.id }
+            timedUnblocks.append(unblock)
+            return true
+        } ?? false
     }
 
-    func removeTimedUnblock(id: String) {
-        timedUnblocks.removeAll { $0.id == id }
+    @discardableResult
+    func removeTimedUnblock(id: String) -> Bool {
+        SharedFileLock.withLock(at: lockURL) {
+            timedUnblocks.removeAll { $0.id == id }
+            return true
+        } ?? false
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
@@ -146,5 +156,13 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
 
     func saveWidgetBlockStatuses(_ statuses: [String: String]) {
         widgetBlockStatuses = statuses
+    }
+
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO] {
+        widgetGroupSelections
+    }
+
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO]) {
+        widgetGroupSelections = selections
     }
 }

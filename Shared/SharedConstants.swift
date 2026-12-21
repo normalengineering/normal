@@ -12,6 +12,7 @@ nonisolated enum SharedConstants {
         static let adultContentEnabled = "adultContentEnabled_v1"
         static let hideBlockedAppsEnabled = "hideBlockedAppsEnabled_v1"
         static let widgetGroups = "widgetGroups_v1"
+        static let widgetGroupSelections = "widgetGroupSelections_v1"
         static let widgetKeyTypes = "widgetKeyTypes_v1"
         static let widgetBlockStatuses = "widgetBlockStatuses_v1"
         static let widgetUnblockDurations = "widgetUnblockDurations_v1"

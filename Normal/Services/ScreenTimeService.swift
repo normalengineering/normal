@@ -13,6 +13,7 @@ final class ScreenTimeService: ScreenTimeProviding {
     private let shield: ShieldStoring
     private let sharedStore: any SharedStoreProviding
     private let activityCenter: any DeviceActivityProviding
+    private let lockURL: URL?
     private let clock: () -> Date
     private let authCenter = AuthorizationCenter.shared
     private let defaults: UserDefaults
@@ -25,6 +26,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         shield: ShieldStoring? = nil,
         sharedStore: any SharedStoreProviding = SharedStore(),
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
+        lockURL: URL? = nil,
         clock: @escaping () -> Date = { .now }
     ) {
         self.defaults = defaults
@@ -33,7 +35,12 @@ final class ScreenTimeService: ScreenTimeProviding {
             ?? (UITestSupport.isActive ? InMemoryShieldStore() : ManagedSettingsShieldStore())
         self.sharedStore = sharedStore
         self.activityCenter = activityCenter
+        self.lockURL = lockURL
         self.clock = clock
+    }
+
+    private var effectiveLockURL: URL? {
+        lockURL ?? sharedStore.lockURL
     }
 
     var isAuthorizedNow: Bool {
@@ -95,20 +102,23 @@ final class ScreenTimeService: ScreenTimeProviding {
         return authorizationState == .authorized
     }
 
-    func enablePreventAppDelete() {
+    @discardableResult
+    func enablePreventAppDelete() -> Bool {
         reconcile { $0.setAppDeletionBlocked(true, at: clock()) }
     }
 
-    func disablePreventAppDelete(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
+    @discardableResult
+    func disablePreventAppDelete(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
     }
 
+    @discardableResult
     func blockAll(
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
         reconcile { state in
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
@@ -118,7 +128,8 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         reconcile { state in
             let now = clock()
             state.unblockAll(at: now)
@@ -128,21 +139,24 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    @discardableResult
+    func block(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.block(selection, customDomains: customDomains, at: clock()) }
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    @discardableResult
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 
+    @discardableResult
     func updateMainList(
         from old: FamilyActivitySelection,
         customDomains oldDomains: [String],
         to new: FamilyActivitySelection,
         customDomains newDomains: [String],
         addedBlockedAsOf addedDate: Date
-    ) {
+    ) -> Bool {
         reconcile { state in
             state.unblock(
                 old.subtracting(new),
@@ -157,37 +171,65 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func removeAllRestrictions() {
-        reconcile { state in
-            let now = clock()
-            state.unblockAll(at: now)
-            state.setAppDeletionBlocked(false, at: now)
-        }
-        sharedStore.setAdultContentEnabled(false)
-        shield.clearAllSettings()
-        notifyUpdate()
+    @discardableResult
+    func removeAllRestrictions() -> Bool {
+        SharedFileLock.withLock(at: effectiveLockURL) {
+            let previousAdultContent = sharedStore.isAdultContentEnabled()
+            sharedStore.setAdultContentEnabled(false)
+            let reset = reconcile { state in
+                let now = clock()
+                state.unblockAll(at: now)
+                state.setAppDeletionBlocked(false, at: now)
+            }
+            guard reset else {
+                sharedStore.setAdultContentEnabled(previousAdultContent)
+                return false
+            }
+            shield.clearAllSettings()
+            notifyUpdate()
+            return true
+        } ?? false
     }
 
-    func blockAdultContent() {
+    @discardableResult
+    func blockAdultContent() -> Bool {
         setAdultContentEnabled(true)
     }
 
-    func allowAdultContent(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        setAdultContentEnabled(false)
+    @discardableResult
+    func allowAdultContent(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return setAdultContentEnabled(false)
     }
 
-    private func setAdultContentEnabled(_ enabled: Bool) {
-        sharedStore.setAdultContentEnabled(enabled)
-        reconcile()
+    @discardableResult
+    private func setAdultContentEnabled(_ enabled: Bool) -> Bool {
+        SharedFileLock.withLock(at: effectiveLockURL) {
+            let previous = sharedStore.isAdultContentEnabled()
+            sharedStore.setAdultContentEnabled(enabled)
+            guard reconcile() else {
+                sharedStore.setAdultContentEnabled(previous)
+                return false
+            }
+            return true
+        } ?? false
     }
 
-    func setHidingBlockedApps(_ hidden: Bool) {
-        sharedStore.setHideBlockedAppsEnabled(hidden)
-        reconcile()
+    @discardableResult
+    func setHidingBlockedApps(_ hidden: Bool) -> Bool {
+        SharedFileLock.withLock(at: effectiveLockURL) {
+            let previous = sharedStore.isHideBlockedAppsEnabled()
+            sharedStore.setHideBlockedAppsEnabled(hidden)
+            guard reconcile() else {
+                sharedStore.setHideBlockedAppsEnabled(previous)
+                return false
+            }
+            return true
+        } ?? false
     }
 
-    func startFresh() {
+    @discardableResult
+    func startFresh() -> Bool {
         reconcile { state in
             state = ManualBlockState()
             state.setAppDeletionBlocked(false, at: clock())
@@ -206,6 +248,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
             at: date ?? clock(),
+            lockURL: effectiveLockURL,
             update: update
         )
         CallbackLog.record("app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, data protected")")

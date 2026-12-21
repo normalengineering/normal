@@ -40,58 +40,75 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         true
     }
 
-    func enablePreventAppDelete() {
+    @discardableResult
+    func enablePreventAppDelete() -> Bool {
         appDeleteDisabled = true
         checkInvariant()
+        return true
     }
 
-    func disablePreventAppDelete(_: KeyProof) {
+    @discardableResult
+    func disablePreventAppDelete(_: KeyProof) -> Bool {
         appDeleteDisabled = false
         checkInvariant()
+        return true
     }
 
+    @discardableResult
     func blockAll(
         selection _: FamilyActivitySelection,
         customDomains _: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
         shieldActive = true
         if blockAllPreventsAppDelete {
             appDeleteDisabled = true
         }
         checkInvariant()
+        return true
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    @discardableResult
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         shieldActive = false
         if blockAllPreventsAppDelete {
             appDeleteDisabled = false
         }
         checkInvariant()
+        return true
     }
 
-    func removeAllRestrictions() {
+    @discardableResult
+    func removeAllRestrictions() -> Bool {
         shieldActive = false
         appDeleteDisabled = false
         checkInvariant()
+        return true
     }
 
-    func block(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    @discardableResult
+    func block(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         shieldActive = true
         checkInvariant()
+        return true
     }
 
-    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    @discardableResult
+    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         checkInvariant()
+        return true
     }
 
+    @discardableResult
     func updateMainList(
         from _: FamilyActivitySelection,
         customDomains _: [String],
         to _: FamilyActivitySelection,
         customDomains _: [String],
         addedBlockedAsOf _: Date
-    ) {}
+    ) -> Bool {
+        true
+    }
 
     @discardableResult
     func reconcile(at _: Date?) -> Bool {

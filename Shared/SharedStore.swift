@@ -2,12 +2,14 @@ import Foundation
 
 struct SharedStore: SharedStoreProviding, Sendable {
     private nonisolated(unsafe) let defaults: UserDefaults
+    let lockURL: URL?
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, lockURL: URL? = nil) {
         self.defaults =
             defaults
             ?? UserDefaults(suiteName: SharedConstants.appGroupID)
             ?? UserDefaults.standard
+        self.lockURL = lockURL
     }
 
     func loadTimedUnblocks() -> [TimedUnblockDTO] {
@@ -22,17 +24,25 @@ struct SharedStore: SharedStoreProviding, Sendable {
         defaults.set(data, forKey: SharedConstants.DefaultsKey.timedUnblocks)
     }
 
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == unblock.id }
-        current.append(unblock)
-        saveTimedUnblocks(current)
+    @discardableResult
+    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) -> Bool {
+        SharedFileLock.withLock(at: lockURL) {
+            var current = loadTimedUnblocks()
+            current.removeAll { $0.id == unblock.id }
+            current.append(unblock)
+            saveTimedUnblocks(current)
+            return true
+        } ?? false
     }
 
-    func removeTimedUnblock(id: String) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == id }
-        saveTimedUnblocks(current)
+    @discardableResult
+    func removeTimedUnblock(id: String) -> Bool {
+        SharedFileLock.withLock(at: lockURL) {
+            var current = loadTimedUnblocks()
+            current.removeAll { $0.id == id }
+            saveTimedUnblocks(current)
+            return true
+        } ?? false
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
@@ -156,6 +166,18 @@ struct SharedStore: SharedStoreProviding, Sendable {
 
     func saveWidgetBlockStatuses(_ statuses: [String: String]) {
         defaults.set(statuses, forKey: SharedConstants.DefaultsKey.widgetBlockStatuses)
+    }
+
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO] {
+        guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.widgetGroupSelections) else {
+            return []
+        }
+        return (try? PropertyListDecoder().decode([WidgetGroupSelectionDTO].self, from: data)) ?? []
+    }
+
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO]) {
+        let data = try? PropertyListEncoder().encode(selections)
+        defaults.set(data, forKey: SharedConstants.DefaultsKey.widgetGroupSelections)
     }
 
     func loadUsageLimitConfig() -> UsageLimitConfig {
