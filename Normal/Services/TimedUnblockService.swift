@@ -300,9 +300,20 @@ final class TimedUnblockService {
         else { return true }
         guard let selectionData = try? selection.toData() else { return false }
         return withLock {
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
-                existing.endDate > clock()
-            else { return false }
+            let now = clock()
+            guard let existing = sharedStore.findTimedUnblock(activityName: activityName) else {
+                activeUnblocks.removeValue(forKey: Self.mainID)
+                cancelExpiration(id: Self.mainID)
+                return screenTimeService.activeShieldCount() == 0
+            }
+            if existing.endDate <= now {
+                guard screenTimeService.reconcile(at: now) else { return false }
+                sharedStore.removeTimedUnblocks(matching: [existing])
+                activeUnblocks.removeValue(forKey: Self.mainID)
+                cancelExpiration(id: Self.mainID)
+                syncHeartbeat()
+                return screenTimeService.activeShieldCount() == 0
+            }
             let previous =
                 (try? FamilyActivitySelection.fromData(existing.selectionData))
                 ?? FamilyActivitySelection()
@@ -312,7 +323,7 @@ final class TimedUnblockService {
                     customDomains: existing.customDomains,
                     to: selection,
                     customDomains: customDomains,
-                    addedBlockedAsOf: (existing.startDate ?? clock()).addingTimeInterval(-1)
+                    addedBlockedAsOf: (existing.startDate ?? now).addingTimeInterval(-1)
                 )
             else { return false }
             persist(

@@ -13,7 +13,6 @@ final class ScreenTimeService: ScreenTimeProviding {
     private let shield: ShieldStoring
     private let sharedStore: any SharedStoreProviding
     private let activityCenter: any DeviceActivityProviding
-    private let lockURL: URL?
     private let clock: () -> Date
     private let authCenter = AuthorizationCenter.shared
     private let defaults: UserDefaults
@@ -27,7 +26,6 @@ final class ScreenTimeService: ScreenTimeProviding {
         shield: ShieldStoring? = nil,
         sharedStore: any SharedStoreProviding = SharedStore(),
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
-        lockURL: URL? = nil,
         clock: @escaping () -> Date = { .now }
     ) {
         self.defaults = defaults
@@ -36,12 +34,11 @@ final class ScreenTimeService: ScreenTimeProviding {
             ?? (UITestSupport.isActive ? InMemoryShieldStore() : ManagedSettingsShieldStore())
         self.sharedStore = sharedStore
         self.activityCenter = activityCenter
-        self.lockURL = lockURL
         self.clock = clock
     }
 
     private var effectiveLockURL: URL? {
-        lockURL ?? sharedStore.lockURL
+        sharedStore.lockURL
     }
 
     var isAuthorizedNow: Bool {

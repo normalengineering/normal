@@ -646,7 +646,6 @@ struct TimerExpiryAndWidgetSyncTests {
             shield: shields,
             sharedStore: store,
             activityCenter: activity,
-            lockURL: missingDir,
             clock: { base.addingTimeInterval(60) }
         )
         let timedUnblock = TimedUnblockService(
@@ -902,17 +901,18 @@ struct TimerExpiryAndWidgetSyncTests {
         store.saveManualBlockState(staleManual)
 
         let shields = InMemoryShieldStore(startBlocked: false)
+        store.lockURL = missingDir
         let failedLaunch = ScreenTimeService(
             defaults: defaults,
             shield: shields,
             sharedStore: store,
             activityCenter: activity,
-            lockURL: missingDir,
             clock: { base }
         )
         #expect(!failedLaunch.startFresh())
         #expect(store.loadManualBlockState() == staleManual)
 
+        store.lockURL = nil
         let recoveredLaunch = ScreenTimeService(
             defaults: defaults,
             shield: shields,
@@ -1088,6 +1088,20 @@ struct TimerExpiryAndWidgetSyncTests {
             )
         )
         #expect(store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
+
+        #expect(screenTime.unblockAll(blockAllPreventsAppDelete: false))
+        store.timedUnblocks = [
+            TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: try originalSelection.toData(),
+                endDate: now.addingTimeInterval(-60),
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false,
+                startDate: now.addingTimeInterval(-960)
+            )
+        ]
+        #expect(service.updateMainSelection(updatedSelection, screenTimeService: screenTime))
+        #expect(store.timedUnblocks.isEmpty)
     }
 
     @Test func refreshPreservesFutureTimersOnLockFailureAndClearAllRemovesStoredTimers() throws {

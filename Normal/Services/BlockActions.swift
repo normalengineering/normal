@@ -101,6 +101,7 @@ enum BlockActions {
     ) -> Bool {
         let cleared =
             timedUnblockService.withLock {
+                guard screenTimeService.reconcile() else { return false }
                 recordUse()
                 timedUnblockService.discardAll()
                 scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
