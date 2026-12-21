@@ -116,19 +116,21 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
 
     private func start(_ grant: UnblockGrant, for length: UnblockLength, settings: Settings) throws -> UnblockOutcome {
         do {
-            try BlockActions.unblock(
-                grant,
-                for: length,
-                settings: settings,
-                screenTimeService: intents.screenTimeService,
-                timedUnblockService: intents.timedUnblockService
-            )
+            let completed = try intents.performAndSync(settings: settings, syncsExternalSurfaces: syncsExternalSurfaces) {
+                try BlockActions.unblock(
+                    grant,
+                    for: length,
+                    settings: settings,
+                    screenTimeService: intents.screenTimeService,
+                    timedUnblockService: intents.timedUnblockService
+                )
+            }
+            guard completed else {
+                throw BlockActionError.reconciliationFailed
+            }
         } catch {
             logger.error("Unblock intent failed to start: \(error.localizedDescription, privacy: .public)")
             throw UnblockIntentError.unblockFailed
-        }
-        if syncsExternalSurfaces {
-            intents.syncExternalSurfaces(settings: settings)
         }
         return .unblocked(name: grant.target.name, length: length)
     }

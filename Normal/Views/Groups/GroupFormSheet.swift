@@ -354,17 +354,6 @@ struct GroupFormSheet: View {
             existing.keyOverride = keyOverride
             existing.lastUpdated = .now
         } else {
-            guard
-                timedUnblockService.updateGroupSelection(
-                    groupId: groupID,
-                    selection: selection,
-                    customDomains: effectiveCustomDomains,
-                    storedCustomDomains: storedCustomDomains
-                )
-            else {
-                unblockAlert = .updateFailed
-                return
-            }
             let nextIndex = SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex)
             let group = AppGroup(
                 id: groupID,

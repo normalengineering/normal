@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -1290,6 +1291,81 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(store.loadTimedUnblocks().isEmpty)
         #expect(widgetStore.blockStatus(forGroupId: groupID) == .blocked)
         #expect(widgetStore.groupState(forGroupId: groupID, now: expiry) == .blocked)
+    }
+
+    @Test func intentPerformAndSyncPublishesWidgetSnapshotUnderSameLockAndFailsClosed() throws {
+        let suiteName = "intent-sync-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let lockURL = FileManager.default.temporaryDirectory.appending(path: "intent-sync-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+
+        let container = try ModelContainer(
+            for: AppGroup.self,
+            Key.self,
+            Settings.self,
+            SelectedApps.self,
+            configurations: ModelConfiguration(isStoredInMemoryOnly: true)
+        )
+        let settings = Settings()
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]), customDomains: ["x.com"])
+        container.mainContext.insert(settings)
+        container.mainContext.insert(group)
+        try container.mainContext.save()
+
+        let store = SharedStore(defaults: defaults, lockURL: lockURL)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let screenTime = FakeScreenTimeService()
+        screenTime.stubBlockStatus = .all
+        let timedUnblock = TimedUnblockService(
+            activityCenter: FakeDeviceActivityCenter(),
+            sharedStore: store,
+            onExpiration: { true }
+        )
+        let intents = IntentContext(
+            container: container,
+            screenTimeService: screenTime,
+            timedUnblockService: timedUnblock
+        )
+
+        var actionCount = 0
+        let synced = try intents.performAndSync(
+            settings: settings,
+            syncsExternalSurfaces: true,
+            reloadsExternalSurfaces: false,
+            widgetStore: widgetStore
+        ) {
+            actionCount += 1
+        }
+        #expect(synced)
+        #expect(actionCount == 1)
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
+        #expect(store.loadWidgetGroupSelections().first?.id == group.id)
+
+        let missingDir = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let lockedStore = SharedStore(defaults: defaults, lockURL: missingDir)
+        let lockedIntents = IntentContext(
+            container: container,
+            screenTimeService: screenTime,
+            timedUnblockService: TimedUnblockService(
+                activityCenter: FakeDeviceActivityCenter(),
+                sharedStore: lockedStore,
+                onExpiration: { true }
+            )
+        )
+        let lockedResult = try lockedIntents.performAndSync(
+            settings: settings,
+            syncsExternalSurfaces: true,
+            reloadsExternalSurfaces: false,
+            widgetStore: widgetStore
+        ) {
+            actionCount += 1
+        }
+        #expect(!lockedResult)
+        #expect(actionCount == 1)
     }
 
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {

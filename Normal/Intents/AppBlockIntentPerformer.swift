@@ -37,17 +37,21 @@ final class AppBlockIntentPerformer: BlockIntentPerforming {
             intents.screenTimeService.blockStatus(of: .all(mainSelection), settings: settings) == .all
             && intents.timedUnblockService.activeUnblocks.isEmpty
 
-        guard
-            BlockActions.blockAll(
-                mainSelection: mainSelection,
-                settings: settings,
-                screenTimeService: intents.screenTimeService,
-                timedUnblockService: intents.timedUnblockService
-            )
-        else {
+        let completed = try intents.performAndSync(settings: settings, syncsExternalSurfaces: syncsExternalSurfaces) {
+            guard
+                BlockActions.blockAll(
+                    mainSelection: mainSelection,
+                    settings: settings,
+                    screenTimeService: intents.screenTimeService,
+                    timedUnblockService: intents.timedUnblockService
+                )
+            else {
+                throw BlockIntentError.blockFailed
+            }
+        }
+        guard completed else {
             throw BlockIntentError.blockFailed
         }
-        syncExternalSurfaces(settings: settings)
         return BlockOutcome(name: String(localized: "All Apps"), wasAlreadyBlocked: wasAlreadyBlocked)
     }
 
@@ -59,22 +63,21 @@ final class AppBlockIntentPerformer: BlockIntentPerforming {
             intents.screenTimeService.blockStatus(of: .group(group), settings: settings) == .all
             && !intents.timedUnblockService.isGroupUnblockActive(groupId: id)
 
-        guard
-            BlockActions.blockGroup(
-                group,
-                settings: settings,
-                screenTimeService: intents.screenTimeService,
-                timedUnblockService: intents.timedUnblockService
-            )
-        else {
+        let completed = try intents.performAndSync(settings: settings, syncsExternalSurfaces: syncsExternalSurfaces) {
+            guard
+                BlockActions.blockGroup(
+                    group,
+                    settings: settings,
+                    screenTimeService: intents.screenTimeService,
+                    timedUnblockService: intents.timedUnblockService
+                )
+            else {
+                throw BlockIntentError.blockFailed
+            }
+        }
+        guard completed else {
             throw BlockIntentError.blockFailed
         }
-        syncExternalSurfaces(settings: settings)
         return BlockOutcome(name: group.name, wasAlreadyBlocked: wasAlreadyBlocked)
-    }
-
-    private func syncExternalSurfaces(settings: Settings) {
-        guard syncsExternalSurfaces else { return }
-        intents.syncExternalSurfaces(settings: settings)
     }
 }

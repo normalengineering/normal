@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class TimedUnblockService {
     private let activityCenter: any DeviceActivityProviding
-    private let sharedStore: any SharedStoreProviding
+    let sharedStore: any SharedStoreProviding
     private let onExpiration: @MainActor @Sendable (Date) -> Bool
     private let clock: () -> Date
     private let expirationRetryDelay: Duration

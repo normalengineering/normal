@@ -60,14 +60,43 @@ struct IntentContext {
         return group
     }
 
-    func syncExternalSurfaces(settings: Settings) {
-        let groups = (try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
-        let keys = (try? keys()) ?? []
-        WidgetSync.sync(groups: groups, keys: keys, settings: settings, screenTimeService: screenTimeService)
-        LiveActivityManager.reconcile(
-            timedUnblockService: timedUnblockService,
-            groups: groups,
-            isEnabled: settings.showTimedUnblockLiveActivity
-        )
+    @discardableResult
+    func performAndSync(
+        settings: Settings,
+        syncsExternalSurfaces: Bool,
+        reloadsExternalSurfaces: Bool = true,
+        widgetStore: WidgetSharedStore = WidgetSharedStore(),
+        action: () throws -> Void
+    ) throws -> Bool {
+        let groups =
+            syncsExternalSurfaces
+            ? ((try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? [])
+            : []
+        let keys = syncsExternalSurfaces ? ((try? keys()) ?? []) : []
+        let completed =
+            try timedUnblockService.withLock {
+                try action()
+                if syncsExternalSurfaces {
+                    WidgetSync.sync(
+                        groups: groups,
+                        keys: keys,
+                        settings: settings,
+                        screenTimeService: screenTimeService,
+                        sharedStore: timedUnblockService.sharedStore,
+                        widgetStore: widgetStore,
+                        reloadsTimelines: false
+                    )
+                }
+                return true
+            } ?? false
+        if completed && syncsExternalSurfaces && reloadsExternalSurfaces {
+            WidgetSync.reloadTimelines()
+            LiveActivityManager.reconcile(
+                timedUnblockService: timedUnblockService,
+                groups: groups,
+                isEnabled: settings.showTimedUnblockLiveActivity
+            )
+        }
+        return completed
     }
 }
