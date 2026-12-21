@@ -136,13 +136,13 @@ struct SettingsView: View {
                 screenTimeService: screenTimeService,
                 timedUnblockService: timedUnblockService,
                 scheduleService: scheduleService,
-                usageLimitService: usageLimitService
+                usageLimitService: usageLimitService,
+                recordUse: { emergencyUnblockService.record(into: settings) }
             )
         else {
             showFailureAlert = true
             return
         }
-        emergencyUnblockService.record(into: settings)
         showSuccessAlert = true
     }
 }

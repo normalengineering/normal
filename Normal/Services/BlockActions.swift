@@ -96,10 +96,12 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
         scheduleService: ScheduleService,
-        usageLimitService: UsageLimitService
+        usageLimitService: UsageLimitService,
+        recordUse: () -> Void = {}
     ) -> Bool {
         let cleared =
             timedUnblockService.withLock {
+                recordUse()
                 guard screenTimeService.removeAllRestrictions() else { return false }
                 timedUnblockService.discardAll()
                 scheduleService.disableAll(schedules, screenTimeService: screenTimeService)

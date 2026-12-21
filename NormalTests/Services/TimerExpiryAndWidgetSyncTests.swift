@@ -680,18 +680,47 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(store.adultContentEnabled)
         #expect(store.manualBlockState != nil)
 
+        var recordedUse = false
         #expect(
             !BlockActions.emergencyUnblock(
                 schedules: [schedule],
                 screenTimeService: lockedScreenTime,
                 timedUnblockService: timedUnblock,
                 scheduleService: scheduleService,
-                usageLimitService: usageLimitService
+                usageLimitService: usageLimitService,
+                recordUse: { recordedUse = true }
             )
         )
+        #expect(!recordedUse)
         #expect(schedule.isEnabled)
         #expect(store.timedUnblocks == [activeTimer])
         #expect(shields.currentShields().applications == selection.applicationTokens)
+
+        store.lockURL = nil
+        let unlockedScreenTime = ScreenTimeService(
+            defaults: defaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { base.addingTimeInterval(120) }
+        )
+        var shieldsIntactWhenRecorded = false
+        #expect(
+            BlockActions.emergencyUnblock(
+                schedules: [schedule],
+                screenTimeService: unlockedScreenTime,
+                timedUnblockService: timedUnblock,
+                scheduleService: scheduleService,
+                usageLimitService: usageLimitService,
+                recordUse: {
+                    recordedUse = true
+                    shieldsIntactWhenRecorded = !shields.currentShields().applications.isEmpty
+                }
+            )
+        )
+        #expect(recordedUse)
+        #expect(shieldsIntactWhenRecorded)
+        #expect(shields.currentShields().applications.isEmpty)
     }
 
     @Test func permanentAndTimedUnblockThrowWhenReconciliationCannotRun() throws {
@@ -1267,12 +1296,16 @@ struct TimerExpiryAndWidgetSyncTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
         #expect(
-            !lockedService.updateGroupSelection(
+            lockedService.updateGroupSelection(
                 groupId: groupID,
                 selection: app2,
                 customDomains: [],
                 storedCustomDomains: []
             )
+        )
+        #expect(
+            (try? FamilyActivitySelection.fromData(try #require(store.loadWidgetGroupSelections().first?.selectionData)))
+                == app1
         )
 
         #expect(
@@ -1366,6 +1399,79 @@ struct TimerExpiryAndWidgetSyncTests {
         }
         #expect(!lockedResult)
         #expect(actionCount == 1)
+    }
+
+    @Test func startMainReconcilesWithoutCanceledGroupTimerAndRetiresExpiredRecordFirst() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var now = base
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let app1 = TokenFixtures.selection(apps: [1])
+        let app2 = TokenFixtures.selection(apps: [2])
+        let both = TokenFixtures.selection(apps: [1, 2])
+        let suiteName = "start-main-order-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let screenTime = ScreenTimeService(
+            defaults: defaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { now }
+        )
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { now },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+
+        now = base.addingTimeInterval(150)
+        #expect(screenTime.blockAll(selection: both, customDomains: [], blockAllPreventsAppDelete: false))
+        let groupID = UUID()
+        now = base.addingTimeInterval(200)
+        try service.startGroup(
+            duration: .fifteenMinutes,
+            groupId: groupID,
+            selection: app2,
+            screenTimeService: screenTime
+        )
+        #expect(shields.currentShields().applications == app1.applicationTokens)
+
+        now = base.addingTimeInterval(120)
+        let failingScreenTime = FakeScreenTimeService()
+        failingScreenTime.reconcileResult = false
+        #expect(throws: BlockActionError.reconciliationFailed) {
+            try service.startMain(
+                duration: .fifteenMinutes,
+                selection: app1,
+                screenTimeService: failingScreenTime
+            )
+        }
+        #expect(service.isGroupUnblockActive(groupId: groupID))
+        #expect(store.timedUnblocks.map(\.id) == [groupID.uuidString])
+
+        try service.startMain(
+            duration: .fifteenMinutes,
+            selection: app1,
+            screenTimeService: screenTime
+        )
+        #expect(!service.isGroupUnblockActive(groupId: groupID))
+        #expect(store.timedUnblocks.map(\.id) == [TimedUnblockService.mainID])
+        #expect(shields.currentShields().applications == both.applicationTokens)
+
+        let expiredMain = try #require(store.timedUnblocks.first)
+        now = expiredMain.endDate.addingTimeInterval(10)
+        #expect(throws: BlockActionError.reconciliationFailed) {
+            try service.startMain(
+                duration: .fifteenMinutes,
+                selection: both,
+                screenTimeService: failingScreenTime
+            )
+        }
+        #expect(store.timedUnblocks == [expiredMain])
     }
 
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {
