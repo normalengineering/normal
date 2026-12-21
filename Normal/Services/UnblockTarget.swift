@@ -81,6 +81,7 @@ extension TimedUnblockService {
                 groupId: group.id,
                 selection: group.selection,
                 customDomains: target.customDomains(settings: settings),
+                storedCustomDomains: group.customDomains,
                 screenTimeService: screenTimeService
             )
         }

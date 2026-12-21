@@ -47,7 +47,7 @@ enum BlockActions {
         let customDomains = settings.enableCustomDomains ? group.customDomains : []
         let blocked =
             timedUnblockService.withLock {
-                let hadGroupUnblock = timedUnblockService.isGroupUnblockActive(groupId: group.id)
+                let hadGroupUnblock = timedUnblockService.hasGroupUnblock(groupId: group.id)
                 guard screenTimeService.block(selection: group.selection, customDomains: customDomains) else {
                     return false
                 }

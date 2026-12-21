@@ -167,7 +167,8 @@ struct GroupListCardView: View {
             timedUnblockService.updateGroupSelection(
                 groupId: appGroup.id,
                 selection: newSelection,
-                customDomains: effectiveDomains
+                customDomains: effectiveDomains,
+                storedCustomDomains: newDomains
             )
         else { return false }
         appGroup.selection = newSelection

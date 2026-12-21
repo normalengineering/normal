@@ -68,6 +68,12 @@ final class TimedUnblockService {
         activeUnblocks[groupId.uuidString] != nil
     }
 
+    func hasGroupUnblock(groupId: UUID) -> Bool {
+        activeUnblocks[groupId.uuidString] != nil
+            || sharedStore.findTimedUnblock(activityName: SharedConstants.groupTimedUnblockActivityName(for: groupId))
+                != nil
+    }
+
     func groupUnblockEndDate(groupId: UUID) -> Date? {
         activeUnblocks[groupId.uuidString]
     }
@@ -127,6 +133,7 @@ final class TimedUnblockService {
         groupId: UUID,
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
+        storedCustomDomains: [String]? = nil,
         screenTimeService: any ScreenTimeProviding
     ) throws -> UnblockTiming {
         let selectionData = try selection.toData()
@@ -156,6 +163,11 @@ final class TimedUnblockService {
                 throw BlockActionError.reconciliationFailed
             }
 
+            upsertWidgetGroupSelection(
+                groupId: groupId,
+                selectionData: selectionData,
+                customDomains: storedCustomDomains ?? customDomains
+            )
             syncHeartbeat()
             return timing
         }
@@ -178,13 +190,20 @@ final class TimedUnblockService {
     @discardableResult
     func clearAll() -> Bool {
         withLock {
-            let hadActive = !activeUnblocks.isEmpty
-            for key in Array(activeUnblocks.keys) {
-                if key == Self.mainID {
-                    cancelMonitoring(activityName: SharedConstants.mainTimedUnblockActivityName)
-                } else if let uuid = UUID(uuidString: key) {
-                    cancelMonitoring(activityName: SharedConstants.groupTimedUnblockActivityName(for: uuid))
-                }
+            let stored = sharedStore.loadTimedUnblocks()
+            let keys = Set(activeUnblocks.keys).union(stored.map(\.id))
+            let hadActive = !keys.isEmpty
+            let activityNames = Set(
+                stored.map(\.activityName)
+                    + keys.map { key in
+                        UUID(uuidString: key).map(SharedConstants.groupTimedUnblockActivityName(for:))
+                            ?? SharedConstants.mainTimedUnblockActivityName
+                    }
+            )
+            if !activityNames.isEmpty {
+                activityCenter.stopMonitoring(activityNames.map { DeviceActivityName($0) })
+            }
+            for key in keys {
                 forget(id: key)
             }
             syncHeartbeat()
@@ -263,7 +282,8 @@ final class TimedUnblockService {
     func updateGroupSelection(
         groupId: UUID,
         selection: FamilyActivitySelection,
-        customDomains: [String] = []
+        customDomains: [String] = [],
+        storedCustomDomains: [String]? = nil
     ) -> Bool {
         let id = groupId.uuidString
         let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
@@ -286,8 +306,32 @@ final class TimedUnblockService {
                 isGroupUnblock: true,
                 scheduleTask: false
             )
+            upsertWidgetGroupSelection(
+                groupId: groupId,
+                selectionData: selectionData,
+                customDomains: storedCustomDomains ?? customDomains
+            )
             return true
         } ?? false
+    }
+
+    private func upsertWidgetGroupSelection(
+        groupId: UUID,
+        selectionData: Data,
+        customDomains: [String]
+    ) {
+        var selections = sharedStore.loadWidgetGroupSelections()
+        let updated = WidgetGroupSelectionDTO(
+            id: groupId,
+            selectionData: selectionData,
+            customDomains: customDomains
+        )
+        if let index = selections.firstIndex(where: { $0.id == groupId }) {
+            selections[index] = updated
+        } else {
+            selections.append(updated)
+        }
+        sharedStore.saveWidgetGroupSelections(selections)
     }
 
     private func persist(
@@ -390,7 +434,8 @@ final class TimedUnblockService {
     }
 
     private func cancelAllGroupUnblocks() {
-        let groupKeys = activeUnblocks.keys.filter { $0 != Self.mainID }
+        let storedGroupIDs = sharedStore.loadTimedUnblocks().filter(\.isGroupUnblock).map(\.id)
+        let groupKeys = Set(activeUnblocks.keys.filter { $0 != Self.mainID }).union(storedGroupIDs)
         for key in groupKeys {
             if let uuid = UUID(uuidString: key) {
                 cancelMonitoring(activityName: SharedConstants.groupTimedUnblockActivityName(for: uuid))
@@ -425,11 +470,6 @@ final class TimedUnblockService {
     }
 
     func refresh(screenTimeService: any ScreenTimeProviding) {
-        for (_, task) in expirationTasks {
-            task.cancel()
-        }
-        expirationTasks.removeAll()
-        activeUnblocks.removeAll()
         reconcile(screenTimeService: screenTimeService)
     }
 
@@ -483,8 +523,15 @@ final class TimedUnblockService {
                 activeUnblocks.removeValue(forKey: id)
                 expiredIDs.insert(id)
             }
-            for unblock in sharedStore.loadTimedUnblocks() where unblock.endDate <= now {
-                expiredIDs.insert(unblock.id)
+            for unblock in sharedStore.loadTimedUnblocks() {
+                if unblock.endDate > now {
+                    if activeUnblocks[unblock.id] != unblock.endDate || expirationTasks[unblock.id] == nil {
+                        activeUnblocks[unblock.id] = unblock.endDate
+                        scheduleExpiration(id: unblock.id, at: unblock.endDate)
+                    }
+                } else {
+                    expiredIDs.insert(unblock.id)
+                }
             }
             for id in expiredIDs {
                 scheduleExpirationRetry(id: id)

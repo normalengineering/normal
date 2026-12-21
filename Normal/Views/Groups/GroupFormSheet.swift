@@ -336,7 +336,8 @@ struct GroupFormSheet: View {
                 timedUnblockService.updateGroupSelection(
                     groupId: existing.id,
                     selection: selection,
-                    customDomains: effectiveCustomDomains
+                    customDomains: effectiveCustomDomains,
+                    storedCustomDomains: storedCustomDomains
                 )
             else {
                 unblockAlert = .updateFailed
