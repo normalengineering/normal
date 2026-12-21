@@ -102,11 +102,10 @@ enum BlockActions {
         let cleared =
             timedUnblockService.withLock {
                 recordUse()
-                guard screenTimeService.removeAllRestrictions() else { return false }
                 timedUnblockService.discardAll()
                 scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
                 usageLimitService.overrideToday()
-                return true
+                return screenTimeService.removeAllRestrictions()
             } ?? false
         if cleared {
             playHaptic()

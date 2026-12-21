@@ -1463,6 +1463,27 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(shields.currentShields().applications == both.applicationTokens)
 
         let expiredMain = try #require(store.timedUnblocks.first)
+        let mainActivity = DeviceActivityName(SharedConstants.mainTimedUnblockActivityName)
+        let previousSchedule = try #require(activity.registeredSchedule(for: mainActivity))
+        let replacementActivity = FlakyStartDeviceActivityCenter(backing: activity)
+        let replacementService = TimedUnblockService(
+            activityCenter: replacementActivity,
+            sharedStore: store,
+            clock: { now },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+        now = base.addingTimeInterval(250)
+        replacementActivity.failNextStart = true
+        #expect(throws: FlakyStartError.self) {
+            try replacementService.startMain(
+                duration: .oneHour,
+                selection: both,
+                screenTimeService: screenTime
+            )
+        }
+        #expect(activity.registeredSchedule(for: mainActivity) == previousSchedule)
+        #expect(store.timedUnblocks == [expiredMain])
+
         now = expiredMain.endDate.addingTimeInterval(10)
         #expect(throws: BlockActionError.reconciliationFailed) {
             try service.startMain(
@@ -1472,6 +1493,45 @@ struct TimerExpiryAndWidgetSyncTests {
             )
         }
         #expect(store.timedUnblocks == [expiredMain])
+    }
+
+    private struct FlakyStartError: Error {}
+
+    private final class FlakyStartDeviceActivityCenter: DeviceActivityProviding {
+        private let backing: FakeDeviceActivityCenter
+        var failNextStart = false
+
+        init(backing: FakeDeviceActivityCenter) {
+            self.backing = backing
+        }
+
+        var monitoredActivityNames: Set<String> {
+            backing.monitoredActivityNames
+        }
+
+        func startMonitoring(
+            _ activityName: DeviceActivityName,
+            during schedule: DeviceActivitySchedule,
+            events: [DeviceActivityEvent.Name: DeviceActivityEvent]
+        ) throws {
+            if failNextStart {
+                failNextStart = false
+                throw FlakyStartError()
+            }
+            try backing.startMonitoring(activityName, during: schedule, events: events)
+        }
+
+        func stopMonitoring(_ activityNames: [DeviceActivityName]) {
+            backing.stopMonitoring(activityNames)
+        }
+
+        func registeredSchedule(for activityName: DeviceActivityName) -> DeviceActivitySchedule? {
+            backing.registeredSchedule(for: activityName)
+        }
+
+        func events(for activityName: DeviceActivityName) -> [DeviceActivityEvent.Name: DeviceActivityEvent] {
+            backing.events(for: activityName)
+        }
     }
 
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {

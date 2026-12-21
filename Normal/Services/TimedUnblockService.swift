@@ -105,9 +105,14 @@ final class TimedUnblockService {
             }
 
             let previousStored = sharedStore.loadTimedUnblocks()
+            let previousMain = previousStored.first(where: { $0.id == Self.mainID && $0.endDate > start })
             let endDate = Self.endDate(of: duration, from: start)
-            cancelMonitoring(activityName: activityName)
-            let timing = try scheduleActivity(name: activityName, start: start, endDate: endDate)
+            let timing = try scheduleActivityReplacing(
+                name: activityName,
+                start: start,
+                endDate: endDate,
+                previous: previousMain
+            )
 
             let dto = TimedUnblockDTO(
                 id: Self.mainID,
@@ -125,7 +130,7 @@ final class TimedUnblockService {
             guard screenTimeService.reconcile() else {
                 sharedStore.saveTimedUnblocks(previousStored)
                 cancelMonitoring(activityName: activityName)
-                if let previousMain = previousStored.first(where: { $0.id == Self.mainID && $0.endDate > start }) {
+                if let previousMain {
                     _ = try? scheduleActivity(
                         name: activityName,
                         start: previousMain.startDate ?? start,
@@ -173,9 +178,14 @@ final class TimedUnblockService {
             }
 
             let previousStored = sharedStore.loadTimedUnblocks()
+            let previousGroup = previousStored.first(where: { $0.id == id && $0.endDate > start })
             let endDate = Self.endDate(of: duration, from: start)
-            cancelMonitoring(activityName: activityName)
-            let timing = try scheduleActivity(name: activityName, start: start, endDate: endDate)
+            let timing = try scheduleActivityReplacing(
+                name: activityName,
+                start: start,
+                endDate: endDate,
+                previous: previousGroup
+            )
 
             let dto = TimedUnblockDTO(
                 id: id,
@@ -192,7 +202,7 @@ final class TimedUnblockService {
             guard screenTimeService.reconcile() else {
                 sharedStore.saveTimedUnblocks(previousStored)
                 cancelMonitoring(activityName: activityName)
-                if let previousGroup = previousStored.first(where: { $0.id == id && $0.endDate > start }) {
+                if let previousGroup {
                     _ = try? scheduleActivity(
                         name: activityName,
                         start: previousGroup.startDate ?? start,
@@ -497,6 +507,27 @@ final class TimedUnblockService {
     private static func endDate(of duration: TimedUnblockDuration, from start: Date) -> Date {
         let end = start.addingTimeInterval(duration.timeInterval).timeIntervalSinceReferenceDate
         return Date(timeIntervalSinceReferenceDate: end.rounded(.down))
+    }
+
+    private func scheduleActivityReplacing(
+        name: String,
+        start: Date,
+        endDate: Date,
+        previous: TimedUnblockDTO?
+    ) throws -> UnblockTiming {
+        cancelMonitoring(activityName: name)
+        do {
+            return try scheduleActivity(name: name, start: start, endDate: endDate)
+        } catch {
+            if let previous, previous.endDate > start {
+                _ = try? scheduleActivity(
+                    name: name,
+                    start: previous.startDate ?? start,
+                    endDate: previous.endDate
+                )
+            }
+            throw error
+        }
     }
 
     private func scheduleActivity(name: String, start: Date, endDate: Date) throws -> UnblockTiming {
