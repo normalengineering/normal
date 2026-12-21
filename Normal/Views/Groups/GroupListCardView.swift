@@ -162,6 +162,7 @@ struct GroupListCardView: View {
     }
 
     private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> Bool {
+        guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return true }
         let effectiveDomains = settings.enableCustomDomains ? newDomains : []
         guard
             timedUnblockService.updateGroupSelection(

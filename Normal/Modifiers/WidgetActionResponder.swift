@@ -19,6 +19,7 @@ private struct WidgetActionResponder: ViewModifier {
     @State private var heldRequest: ActionRequest?
     @State private var durationGrant: UnblockGrant?
     @State private var unblockAlert: UnblockAlert?
+    @State private var widgetSyncRetryTask: Task<Void, Never>?
 
     private struct ActiveRequest {
         let token: UUID
@@ -68,15 +69,28 @@ private struct WidgetActionResponder: ViewModifier {
             .onChange(of: screenTimeService.lastUpdate) { _, _ in syncWidget() }
             .onChange(of: unblockDurations) { _, _ in syncWidget() }
             .onAppear { syncGroups() }
+            .onDisappear {
+                widgetSyncRetryTask?.cancel()
+                widgetSyncRetryTask = nil
+            }
     }
 
     private func syncWidget() {
-        WidgetSync.sync(
+        widgetSyncRetryTask?.cancel()
+        widgetSyncRetryTask = nil
+        let synced = WidgetSync.sync(
             groups: groups,
             keys: keys,
             settings: allSettings.first,
             screenTimeService: screenTimeService
         )
+        if !synced {
+            widgetSyncRetryTask = Task {
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                syncWidget()
+            }
+        }
     }
 
     private func syncGroups() {

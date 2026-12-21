@@ -2,6 +2,7 @@ import Foundation
 import WidgetKit
 
 enum WidgetSync {
+    @discardableResult
     static func sync(
         groups: [AppGroup],
         keys: [Key],
@@ -10,7 +11,7 @@ enum WidgetSync {
         sharedStore: any SharedStoreProviding = SharedStore(),
         widgetStore: WidgetSharedStore = WidgetSharedStore(),
         reloadsTimelines: Bool = true
-    ) {
+    ) -> Bool {
         let customDomainsEnabled = settings?.enableCustomDomains ?? false
         let widgetGroups = groups.map {
             WidgetGroupDTO(id: $0.id, name: $0.name, sortIndex: $0.sortIndex, detail: $0.selection.selectedTokenCounts)
@@ -48,6 +49,7 @@ enum WidgetSync {
         if synced && reloadsTimelines {
             reloadTimelines()
         }
+        return synced
     }
 
     static func reloadTimelines() {

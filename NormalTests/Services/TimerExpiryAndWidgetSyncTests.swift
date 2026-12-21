@@ -1213,6 +1213,85 @@ struct TimerExpiryAndWidgetSyncTests {
         #expect(widgetStore.groupState(forGroupId: groupID, now: expiry) == .blocked)
     }
 
+    @Test func appSideExpiryPublishesWidgetStatusBeforePruningAndGroupEditSyncsDuringMainTimer() throws {
+        let suiteName = "app-expiry-widget-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let stSuiteName = "app-expiry-st-\(UUID().uuidString)"
+        let stDefaults = try #require(UserDefaults(suiteName: stSuiteName))
+        defer { stDefaults.removePersistentDomain(forName: stSuiteName) }
+
+        let missingDir = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var now = base
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let activity = FakeDeviceActivityCenter()
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let app1 = TokenFixtures.selection(apps: [1])
+        let app2 = TokenFixtures.selection(apps: [2])
+        let groupID = UUID()
+
+        let screenTime = ScreenTimeService(
+            defaults: stDefaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { now }
+        )
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { now },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+
+        #expect(screenTime.blockAll(selection: app2, customDomains: [], blockAllPreventsAppDelete: false))
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(id: groupID, selectionData: try app1.toData(), customDomains: [])
+        ])
+        widgetStore.saveBlockStatuses([groupID.uuidString: WidgetBlockStatus.unblocked.rawValue])
+
+        now = base.addingTimeInterval(60)
+        try service.startMain(duration: .fifteenMinutes, selection: app2, screenTimeService: screenTime)
+
+        let lockedStore = SharedStore(defaults: defaults, lockURL: missingDir)
+        let lockedService = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: lockedStore,
+            clock: { now },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+        #expect(
+            !lockedService.updateGroupSelection(
+                groupId: groupID,
+                selection: app2,
+                customDomains: [],
+                storedCustomDomains: []
+            )
+        )
+
+        #expect(
+            service.updateGroupSelection(
+                groupId: groupID,
+                selection: app2,
+                customDomains: [],
+                storedCustomDomains: []
+            )
+        )
+
+        let expiry = try #require(service.mainUnblockEndDate).addingTimeInterval(5)
+        now = expiry
+        service.reconcile(screenTimeService: screenTime)
+
+        #expect(store.loadTimedUnblocks().isEmpty)
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .blocked)
+        #expect(widgetStore.groupState(forGroupId: groupID, now: expiry) == .blocked)
+    }
+
     private final class BlockingShields: ShieldApplying, @unchecked Sendable {
         private let lock = NSLock()
         private var plan = ShieldPlan()

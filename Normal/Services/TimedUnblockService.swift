@@ -287,25 +287,30 @@ final class TimedUnblockService {
     ) -> Bool {
         let id = groupId.uuidString
         let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
-        guard
-            activeUnblocks[id] != nil
-                || sharedStore.findTimedUnblock(activityName: activityName) != nil
-        else { return true }
+        let mainActivityName = SharedConstants.mainTimedUnblockActivityName
+        let hasGroupTimer =
+            activeUnblocks[id] != nil || sharedStore.findTimedUnblock(activityName: activityName) != nil
+        let hasMainTimer =
+            activeUnblocks[Self.mainID] != nil
+            || sharedStore.findTimedUnblock(activityName: mainActivityName) != nil
+        guard hasGroupTimer || hasMainTimer else { return true }
         guard let selectionData = try? selection.toData() else { return false }
         return withLock {
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
-                existing.endDate > clock()
-            else { return false }
-            persist(
-                id: id,
-                selectionData: selectionData,
-                customDomains: customDomains,
-                startDate: existing.startDate,
-                endDate: existing.endDate,
-                activityName: activityName,
-                isGroupUnblock: true,
-                scheduleTask: false
-            )
+            if let existing = sharedStore.findTimedUnblock(activityName: activityName) {
+                guard existing.endDate > clock() else { return false }
+                persist(
+                    id: id,
+                    selectionData: selectionData,
+                    customDomains: customDomains,
+                    startDate: existing.startDate,
+                    endDate: existing.endDate,
+                    activityName: activityName,
+                    isGroupUnblock: true,
+                    scheduleTask: false
+                )
+            } else if hasGroupTimer {
+                return false
+            }
             upsertWidgetGroupSelection(
                 groupId: groupId,
                 selectionData: selectionData,

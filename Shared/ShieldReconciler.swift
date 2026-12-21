@@ -54,27 +54,22 @@ nonisolated enum ShieldReconciler {
             if plan.differs(from: current) {
                 shields.apply(plan)
             }
-            if pruneExpiredTimedUnblocks {
-                let expired = timedUnblocks.filter { $0.endDate <= date }
+            let expired = timedUnblocks.filter { $0.endDate <= date }
+            updateWidgetBlockStatuses(
+                in: sharedStore,
+                for: expired,
+                plan: plan,
+                customDomainsEnabled: customDomainsEnabled
+            )
+            if pruneExpiredTimedUnblocks && !expired.isEmpty {
                 let expiredByID = Dictionary(
                     expired.map { ($0.id, $0) },
                     uniquingKeysWith: { _, latest in latest }
                 )
-                let matchingExpired: [TimedUnblockDTO] =
-                    if expired.isEmpty {
-                        []
-                    } else {
-                        sharedStore.loadTimedUnblocks().filter { stored in
-                            guard let candidate = expiredByID[stored.id] else { return false }
-                            return stored == candidate
-                        }
-                    }
-                updateWidgetBlockStatuses(
-                    in: sharedStore,
-                    for: matchingExpired,
-                    plan: plan,
-                    customDomainsEnabled: customDomainsEnabled
-                )
+                let matchingExpired = sharedStore.loadTimedUnblocks().filter { stored in
+                    guard let candidate = expiredByID[stored.id] else { return false }
+                    return stored == candidate
+                }
                 if !matchingExpired.isEmpty {
                     sharedStore.removeTimedUnblocks(matching: matchingExpired, lockURL: effectiveLockURL)
                 }
