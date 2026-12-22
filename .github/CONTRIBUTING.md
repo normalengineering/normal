@@ -11,7 +11,10 @@ Every PR needs an issue. Search the existing issues before opening a new one:
 - Say what you couldn't test. Screen Time, NFC and real location don't work in the simulator.
 - CI must pass.
 
-Build, test and project-file notes are in [AGENTS.md](../AGENTS.md).
+Build, test and project-file notes are in [AGENTS.md](../AGENTS.md). Expected blocking
+behavior and UI/UX conventions live in [docs/blocking-rules.md](../docs/blocking-rules.md)
+and [docs/design-rules.md](../docs/design-rules.md) — update them if your PR intentionally
+changes expected behavior.
 
 ## AI tools
 AI tools are accepted, but review everything they produce yourself before opening a PR.

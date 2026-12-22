@@ -10,6 +10,12 @@ ManagedSettings and DeviceActivity. It has no third-party dependencies.
 - `NormalWidget`: widgets, Live Activity, controls
 - `Shared/`: code used by the app and the extensions
 
+## Expected behavior and design docs
+- Read `docs/blocking-rules.md` before changing blocking, keys, schedules, timed unblocks,
+  daily limits, intents, or extensions.
+- Read `docs/design-rules.md` before changing screens, flows, components, or user-facing copy.
+- Update the matching doc in the same PR when intentionally changing expected behavior.
+
 ## Build and test
 ```sh
 xcodebuild test -project Normal.xcodeproj -scheme Normal \

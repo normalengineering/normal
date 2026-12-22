@@ -1,0 +1,49 @@
+# Design Rules
+
+Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal. Read this before changing screens, flows, components, or user-facing text.
+
+## Product philosophy
+
+- **Opt-in physical friction:** Selected apps stay blocked by default; unblocking is a deliberate physical action (NFC, QR/barcode, or Location).
+- **Calm, native utility:** Free, open-source, no subscriptions, paywalls, guilt trips, or dark patterns. Feel like a first-party iOS app.
+- **100% local and offline:** No accounts, cloud sync, analytics, telemetry, or third-party dependencies. Never add network calls.
+- **Tighten effortlessly, protect consistently:** Never add friction to tightening; never silently loosen a protection.
+- **Be honest about iOS limits:** Explain Apple-imposed friction plainly (50-item cap, 20-activity cap, re-selecting after picker edits, rotating NFC UIDs, 8h Live Activity cap).
+
+## Information architecture
+
+Keep the layered mental model consistent across onboarding, empty states, settings, and FAQ:
+
+1. **Key blocking** — Select apps (`App Select`) and block/unblock with physical keys (`Keys`: Location, NFC, QR/barcode) and timed unblocks (`Home`).
+2. **Groups and Schedules** — **Groups** block/unblock specific app subsets (with optional group keys, while main Keys still unblock any group); **Schedules** automate recurring days and timeframes.
+3. **Max Daily Limits** — Separate-store backup ceiling (`Settings → Max Daily Limits`, also usable standalone); once reached, keys cannot unblock those apps.
+- **Break-glass** — `Settings → Emergency Unblock` (3 rolling 6-month uses; kept inside Settings, never on Home).
+
+**Navigation:** 5 tabs (`Home`, `Groups`, `Schedules`, `App Select`, `Keys`) plus toolbar buttons for `Settings` (sheet with `General`, `Emergency Unblock`, `FAQ`, and `Donate` tabs) and `Donate` (hideable in Appearance; the Settings `Donate` tab stays visible). Use `ContentUnavailableView` for empty states, naming the prerequisite (`Select Apps First`, `No Keys`, `No Groups`, `No Schedules`, `Apps Blocked`) with a direct action button when helpful.
+
+## Vocabulary and copy
+
+- **Always `block` / `unblock`, never `lock` / `unlock`** across all UI, widgets, Shortcuts, onboarding, and FAQ (`normal://unlock` URL scheme is frozen for backwards compatibility).
+- **Short, direct English:** Explain consequences before disruptive actions (e.g., `App Select` edits affecting groups/schedules).
+- **Never fail silently:** Surface errors and degraded timing (such as 30-minute heartbeat fallback or daily-limit registration failure) via alerts or inline `MessageView`.
+- **Strings:** English-only in `Normal/Resources/Localizable.xcstrings`; sync via `xcodebuild -exportLocalizations` (see `AGENTS.md`), never edit by hand.
+
+## Visual system and SwiftUI
+
+- **Native first:** Use standard `List`, `Form`, `NavigationStack`, `Section`, SF Symbols, and semantic styles.
+- **Tokens & shared components:** Use `DS` (`DesignTokens.swift`) instead of hardcoded spacing/radii/opacities. Reuse `GlassCard`, `PrimaryActionButton`, `SecondaryTextButton`, `AdaptiveStack`, `AdaptivePickerStyle`, `CloseButton`, `FooterMessage`, `MessageView`, `SummaryRow`, `CountRow`, `CountChevronRow`, `KeyProtectedToggle`, `ReorderableListView`, and `SelectionIconRow`.
+- **Semantic colors:** `.tint`/`.blue` (primary actions, Block All, info), `.red` (destructive, Unblock All, errors, Block Radius, reached limits), `.orange` (warnings, pauses, cooldowns), `.green` (verified states, Unblock Radius).
+- **iOS 17.4–26 & iPad:** Minimum target is iOS/iPadOS 17.4. Gate iOS 18+ (`Tab`, Control Center) and iOS 26+ (`.glassEffect`, `Button(role: .close)`, `.buttonStyle(.glass)`, `app.shadow`) with `#available` fallbacks. Check hardware capabilities for iPad (e.g., hide NFC when unavailable).
+
+## Interaction, safety, and accessibility
+
+- **Stable prompt hosts:** Attach `.protectedAction(...)` at the list/screen level, never inside reusable rows.
+- **Read-only while blocked:** Keep existing Groups, Schedules, and Keys inspectable in read-only forms with `FooterMessage` when `activeShieldCount() > 0` (leaving safe controls like adding Custom Websites and Group default overrides editable).
+- **Destructive safety & haptics:** Confirm deletions via `deleteConfirmation(...)`, prevent deleting the last global key, discard staged group keys on cancel, and fire `UIImpactFeedbackGenerator(style: .medium)` on block/unblock.
+- **Just-in-time permissions:** Request Screen Time in onboarding (and lazily via `ScreenTimeGuardModifier`), Camera on scan, and Location on key setup/check.
+- **Dynamic Type & VoiceOver:** Every screen must work at the largest accessibility sizes — use `AdaptiveStack`, `.adaptivePickerStyle()`, stacked `DatePicker` labels, `.large` sheets, single-line `SelectionIconRow` overflow counts, and untruncated Live Activity text. Add `.accessibilityLabel` on icon-only controls, `.accessibilityHidden(true)` on decorative glyphs, `.accessibilityAddTraits(.isSelected)` on custom selectable rows, and dotted `.accessibilityIdentifier`s for `NormalUITests`.
+
+## Alignment
+
+- Agree on any "Hard to reverse" change in the GitHub issue first (see `.github/CONTRIBUTING.md`).
+- Update `docs/design-rules.md` or `docs/blocking-rules.md` in the same PR when intentionally changing expected behavior.

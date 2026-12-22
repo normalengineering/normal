@@ -10,3 +10,4 @@ Closes #
 Co-authored-by: <agent> (<model>) -->
 
 - [ ] Touches a "Hard to reverse" area in CONTRIBUTING.md, agreed in the issue
+- [ ] Updated `docs/blocking-rules.md` or `docs/design-rules.md` if expected behavior changed

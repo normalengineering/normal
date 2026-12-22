@@ -47,3 +47,7 @@ a Hardware blocker or reset your phone to un-dumbify your phone.
 ## Complete Granular Control
 
 Feature packed so you can do what works best for you.
+
+## Contributing
+
+See [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get started, and [docs/blocking-rules.md](docs/blocking-rules.md) and [docs/design-rules.md](docs/design-rules.md) for expected behavior and UI conventions.
