@@ -6,6 +6,7 @@ Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal.
 
 - **Opt-in to use distractions:** Once blocked, apps stay blocked until deliberately unblocked with a physical key (NFC, QR/barcode, or Location) or a preset schedule.
   - Adding apps, websites, groups, or schedules never blocks them automatically, so users can finish editing before blocking.
+- **External barrier only:** Regular unblocking must require something outside the phone (NFC tag, QR/barcode, or Location), never an on-phone bypass like "5 more minutes" or tapping through a prompt (only break-glass Emergency Unblock in Settings or a preset schedule can lift a block without a key).
 - **Calm, native utility:** Free, open-source, no subscriptions, paywalls, guilt trips, or dark patterns. Feel like a first-party iOS app.
 - **100% local and offline:** No accounts, cloud sync, analytics, telemetry, or third-party dependencies. Never add network calls.
 - **Tighten effortlessly, protect consistently:** Never add friction to tightening; never silently loosen a protection.
@@ -15,10 +16,10 @@ Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal.
 
 Keep the layered mental model consistent across onboarding, empty states, settings, and FAQ:
 
-1. **Key blocking** — Select apps (`App Select`) and block/unblock with physical keys (`Keys`: Location, NFC, QR/barcode) and timed unblocks (`Home`).
-2. **Groups and Schedules** — **Groups** block/unblock specific app subsets (with optional group keys, while main Keys still unblock any group); **Schedules** automate recurring days and timeframes.
-3. **Max Daily Limits** — Separate-store backup ceiling (`Settings → Max Daily Limits`, also usable standalone); once reached, keys cannot unblock those apps.
-- **Break-glass** — `Settings → Emergency Unblock` (3 rolling 6-month uses; kept inside Settings, never on Home).
+1. **Key blocking:** Select apps (`App Select`) and block/unblock with physical keys (`Keys`: Location, NFC, QR/barcode) and timed unblocks (`Home`).
+2. **Groups and Schedules:** **Groups** block/unblock specific app subsets (with optional group keys, while main Keys still unblock any group); **Schedules** automate recurring days and timeframes.
+3. **Max Daily Limits:** Separate-store backup ceiling (`Settings → Max Daily Limits`, also usable standalone); once reached, keys cannot unblock those apps.
+- **Break-glass:** `Settings → Emergency Unblock` (3 rolling 6-month uses; kept inside Settings, never on Home).
 
 **Navigation:** 5 tabs (`Home`, `Groups`, `Schedules`, `App Select`, `Keys`) plus toolbar buttons for `Settings` (sheet with `General`, `Emergency Unblock`, `FAQ`, and `Donate` tabs) and `Donate` (hideable in Appearance; the Settings `Donate` tab stays visible). Use `ContentUnavailableView` for empty states, naming the prerequisite (`Select Apps First`, `No Keys`, `No Groups`, `No Schedules`, `Apps Blocked`) with a direct action button when helpful.
 
@@ -42,9 +43,9 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 - **Read-only while blocked:** Keep existing Groups, Schedules, and Keys inspectable in read-only forms with `FooterMessage` when `activeShieldCount() > 0` (leaving safe controls like adding Custom Websites and Group default overrides editable).
 - **Destructive safety & haptics:** Confirm deletions via `deleteConfirmation(...)`, prevent deleting the last global key, discard staged group keys on cancel, and fire `UIImpactFeedbackGenerator(style: .medium)` on block/unblock.
 - **Just-in-time permissions:** Request Screen Time in onboarding (and lazily via `ScreenTimeGuardModifier`), Camera on scan, and Location on key setup/check.
-- **Dynamic Type & VoiceOver:** Every screen must work at the largest accessibility sizes — use `AdaptiveStack`, `.adaptivePickerStyle()`, stacked `DatePicker` labels, `.large` sheets, single-line `SelectionIconRow` overflow counts, and untruncated Live Activity text. Add `.accessibilityLabel` on icon-only controls, `.accessibilityHidden(true)` on decorative glyphs, `.accessibilityAddTraits(.isSelected)` on custom selectable rows, and dotted `.accessibilityIdentifier`s for `NormalUITests`.
+- **Dynamic Type & VoiceOver:** Every screen must work at the largest accessibility sizes: use `AdaptiveStack`, `.adaptivePickerStyle()`, stacked `DatePicker` labels, `.large` sheets, single-line `SelectionIconRow` overflow counts, and untruncated Live Activity text. Add `.accessibilityLabel` on icon-only controls, `.accessibilityHidden(true)` on decorative glyphs, `.accessibilityAddTraits(.isSelected)` on custom selectable rows, and dotted `.accessibilityIdentifier`s for `NormalUITests`.
 
 ## Alignment
 
 - Agree on any "Hard to reverse" change in the GitHub issue first (see `.github/CONTRIBUTING.md`).
-- Update `docs/design-rules.md` or `docs/blocking-rules.md` in the same PR when intentionally changing expected behavior.
+- Call out any new or changed behavior or rules explicitly with reasoning in the PR and update `docs/design-rules.md` or `docs/blocking-rules.md` accordingly in the same PR.
