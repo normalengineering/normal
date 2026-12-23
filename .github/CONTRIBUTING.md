@@ -7,14 +7,25 @@ Every PR needs an issue. Search the existing issues before opening a new one:
 
 ## Pull requests
 - Link the issue with `Closes #N`, and keep the PR to what it asks for.
+- Call out any behavior or rule changes explicitly in the PR description with reasoning,
+  and update `docs/blocking-rules.md` or `docs/design-rules.md` accordingly in the same
+  PR. No silent behavior or rule changes.
 - Say how you tested it: the tests you added or ran, and a screen recording for UI changes.
 - Say what you couldn't test. Screen Time, NFC and real location don't work in the simulator.
 - CI must pass.
 
-Build, test and project-file notes are in [AGENTS.md](../AGENTS.md). Expected blocking
-behavior and UI/UX conventions live in [docs/blocking-rules.md](../docs/blocking-rules.md)
-and [docs/design-rules.md](../docs/design-rules.md) — update them if your PR intentionally
-changes expected behavior.
+Build, test and project-file notes are in [AGENTS.md](../AGENTS.md).
+
+## Behavior and rule changes
+Expected blocking behavior and UI/UX rules live in
+[docs/blocking-rules.md](../docs/blocking-rules.md) and
+[docs/design-rules.md](../docs/design-rules.md).
+- Do not change behavior or rules silently or as a side effect of another change.
+- Any PR that adds or changes behavior or rules must state the change explicitly in the
+  issue and PR description with clear reasoning (what changed and why), and must update
+  the matching doc (including examples, if affected) in the same PR.
+- If a PR has no behavior or rule changes, write "None" in the PR template's
+  "Behavior or rule changes" section.
 
 ## AI tools
 AI tools are accepted, but review everything they produce yourself before opening a PR.

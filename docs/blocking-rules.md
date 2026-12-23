@@ -1,6 +1,6 @@
 # Blocking Rules
 
-Expected behavior, precedence, and invariants for Normal's blocking engine, keys, schedules, daily limits, and Screen Time extensions. Read this before changing blocking logic, models, intents, or extensions. See [Examples](#examples) for worked scenarios.
+Expected behavior, precedence, and invariants for Normal's blocking engine, keys, schedules, daily limits, and Screen Time extensions. Read this before changing blocking logic, models, intents, or extensions. Any PR that adds or changes behavior or rules covered here must call it out explicitly with reasoning in the PR and update this doc accordingly in the same PR. See [Examples](#examples) for worked scenarios.
 
 ## Core principles
 

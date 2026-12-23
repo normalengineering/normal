@@ -1,6 +1,6 @@
 # Design Rules
 
-Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal. Read this before changing screens, flows, components, or user-facing text.
+Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal. Read this before changing screens, flows, components, or user-facing text. Any PR that adds or changes behavior or rules covered here must call it out explicitly with reasoning in the PR and update this doc accordingly in the same PR.
 
 ## Product philosophy
 
