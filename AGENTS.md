@@ -10,6 +10,16 @@ ManagedSettings and DeviceActivity. It has no third-party dependencies.
 - `NormalWidget`: widgets, Live Activity, controls
 - `Shared/`: code used by the app and the extensions
 
+## Expected behavior and design docs
+- Read `docs/blocking-rules.md` before changing blocking, keys, schedules, timed unblocks,
+  daily limits, intents, or extensions.
+- Read `docs/design-rules.md` before changing screens, flows, components, or user-facing copy.
+- Never silently change behavior or rules. If a request conflicts with a rule in these
+  docs, call it out explicitly and confirm with the user before changing behavior.
+- Any PR that adds or changes behavior or rules must call it out explicitly in the PR's
+  "Behavior or rule changes" section with clear reasoning (what changed and why), and must
+  update `docs/blocking-rules.md` or `docs/design-rules.md` accordingly in the same PR.
+
 ## Build and test
 ```sh
 xcodebuild test -project Normal.xcodeproj -scheme Normal \
@@ -56,6 +66,8 @@ Folders are synchronized groups. Target membership comes from exception lists in
 - Commits are authored by the human's account only. Never add an AI as author or
   co-author of a commit, including `Co-authored-by` trailers. Put
   `Co-authored-by: <agent> (<model>)` in the PR description instead.
-- Fill in `.github/pull_request_template.md`.
+- Fill in `.github/pull_request_template.md`, including explicit reasoning in
+  "Behavior or rule changes" (or "None"), and update `docs/blocking-rules.md` or
+  `docs/design-rules.md` in the same PR whenever behavior or rules change.
 - Changes to the areas under "Hard to reverse" in `.github/CONTRIBUTING.md` must be
   agreed in the issue first.

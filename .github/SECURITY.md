@@ -15,6 +15,8 @@ Only the latest App Store version is supported.
 - Weaknesses in how NFC, QR code / barcode or location keys are checked
 - Data leaving the device
 
+Expected blocking and key-verification behavior is documented in [docs/blocking-rules.md](../docs/blocking-rules.md).
+
 ## Out of scope
 - Bypasses through iOS Settings or Screen Time covered in Normal's FAQ
 - iOS and Screen Time bugs, which go to Apple
