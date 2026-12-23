@@ -93,7 +93,7 @@ When `activeShieldCount() > 0` in the default store:
 
 | Constraint | Value | How Normal handles it |
 |---|---|---|
-| `ManagedSettings` items | 50 items | Warns at 50+ items: App Select counts main selection + enabled custom domains; daily-limit editor counts main selection + all daily limits |
+| `ManagedSettings` items | 50 per property (app-wide union across stores) | Apps, picker websites, categories, custom domains, and hidden apps each cap at 50 across the deduplicated union of the main and `.dailyLimits` stores (51 silently fails both stores open; single-store writes of 51 fail silently). Currently warns at 50+ combined items: App Select counts main selection + enabled custom domains; daily-limit editor counts main selection + all daily limits |
 | `DeviceActivityCenter` monitors | 20 active (app-wide) | Reserves slots for `reblockHeartbeat` and `usageLimits_daily`; timed unblocks/schedules fall back to 30m heartbeat with warning (timed unblocks fail closed without heartbeat); daily limits turn off with an error banner |
 | `DeviceActivitySchedule` minimum | 15 minutes | Floors timed unblocks and schedules to 15m (`15m + 1s` registered window) |
 | Repeating daily schedule span | 24 hours max | Caps 24h schedules at `23h 59m 59s` (`86,399 s`) |
