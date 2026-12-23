@@ -215,6 +215,11 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.shieldedCount()
     }
 
+    func activeShieldCount(selection: FamilyActivitySelection, customDomains: [String] = []) -> Int {
+        _ = lastUpdate
+        return shield.shieldedCount(for: selection, customDomains: customDomains)
+    }
+
     func blockStatus(selection: FamilyActivitySelection?, customDomains: [String]? = nil) -> BlockStatus {
         _ = lastUpdate
         return shield.status(for: selection, customDomains: customDomains)
@@ -223,6 +228,11 @@ final class ScreenTimeService: ScreenTimeProviding {
     func isShielded(_ token: SelectedTokenKind) -> Bool {
         _ = lastUpdate
         return shield.isShielded(token)
+    }
+
+    func isCustomDomainShielded(_ domain: String) -> Bool {
+        _ = lastUpdate
+        return shield.isCustomDomainShielded(domain)
     }
 
     func hasActiveCustomDomainFilter() -> Bool {

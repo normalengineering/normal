@@ -28,7 +28,9 @@ struct MainBlockButtonView: View {
     }
 
     private var canShowUnblock: Bool {
-        blockStatus.canUnblockAll(timedUnblockActive: timedUnblockService.isMainUnblockActive)
+        blockStatus
+            .includingOtherShields(screenTimeService.activeShieldCount())
+            .canUnblockAll(timedUnblockActive: timedUnblockService.isMainUnblockActive)
     }
 
     var body: some View {

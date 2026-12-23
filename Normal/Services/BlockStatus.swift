@@ -39,6 +39,10 @@ enum BlockStatus: Sendable, Equatable {
 }
 
 extension BlockStatus {
+    func includingOtherShields(_ otherCount: Int) -> BlockStatus {
+        self == .none && otherCount > 0 ? .some : self
+    }
+
     func canUnblockAll(timedUnblockActive: Bool) -> Bool {
         self != .none && !timedUnblockActive
     }
