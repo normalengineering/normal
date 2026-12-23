@@ -4,11 +4,12 @@ Expected behavior, precedence, and invariants for Normal's blocking engine, keys
 
 ## Core principles
 
-- **Opt-in by default.** Selected apps stay blocked until intentionally unblocked with a key.
+- **Opt-in to use distractions.** Once blocked (manually or by a block schedule), apps stay blocked until intentionally unblocked with a key or an unblock schedule.
+  - Adding apps, custom websites, groups, or schedules does not block them right away, so you can finish setting them up before blocking.
   - Exception: **Max Daily Limits** work standalone without keys. Key blocking (opt-in unblocks) is the intended default, with Max Daily Limits as a backup layer for extra strictness. Normal encourages pairing them, but does not enforce it.
 - **Tighten freely, prove to weaken.** Tightening (blocking, adding custom websites, adding/lowering a daily limit, enabling Adult Content or Prevent App Deletion) never requires proving a key (only that a usable key exists on the device). Weakening always requires proof: a scoped key, unblocking all apps to edit, a daily-limit cooldown, or Emergency Unblock.
 - **External barrier.** Regular unblocking must require something outside the phone, never just tapping on the screen (except break-glass Emergency Unblock). Location, NFC tags, and QR/barcodes all exist outside the device.
-- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; locked-device `shields.lock` errors (`EPERM`/`EACCES`) skip reconciliation; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running.
+- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running. If locked-device file access returns `EPERM`/`EACCES` on `shields.lock`, reconciliation is skipped and current shields stay unchanged until unlock.
 - **Never trap a user without a key.** Even `.tighten` (blocking) refuses to run if no usable scoped key exists on the device (e.g., NFC-only on iPad), and the last global key cannot be deleted.
 - **On-device only.** No accounts, network calls, or remote overrides.
 
@@ -37,7 +38,7 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 - **Main selection (`SelectedApps`):** Master pool for `Block All`, `Groups`, and `Schedules`.
 - **Groups:** Block/unblock subsets of main selection independently (with optional group keys, group timed unblocks, and per-group default duration/key). Implemented as selection shortcuts writing per-token manual entries; apps shared across groups are last-write-wins.
 - **Opaque tokens & `needsSync`:** Apple owns `FamilyActivityPicker` and issues opaque privacy tokens per edit (Normal never sees app names or bundle IDs). Main-selection edits can leave Groups/Schedules with stale tokens or removed websites; affected cards dim and lock actions until re-selected.
-- **Custom Websites:** Blocklist-only (no allowlist), enforced by **Apple's `webContent.blockedByFilter`** (native browser restriction page, not `NormalShield`). Domains are normalized (lowercased, scheme/path/query/fragment/userinfo/port and one leading `www.` stripped, valid multi-label domain). Gated by `enableCustomDomains`; adding works while blocked, removing is blocked when `activeShieldCount() > 0`, and turning the toggle off is disabled while `hasActiveCustomDomainFilter()` is true.
+- **Custom Websites:** Blocklist-only (no allowlist), enforced by **Apple's `webContent.blockedByFilter`** (native browser restriction page, not `NormalShield`). Domains are normalized (lowercased, scheme/path/query/fragment/userinfo/port and one leading `www.` stripped, valid multi-label domain). Gated by `enableCustomDomains`; adding saves while blocked without blocking right away (takes effect on the next `Block All`, or when an active timed `Unblock All` ends), removing is blocked when `activeShieldCount() > 0`, and turning the toggle off is disabled while `hasActiveCustomDomainFilter()` is true.
 
 ## Editing while blocked
 
@@ -48,13 +49,13 @@ When `activeShieldCount() > 0` in the default store:
 
 ## Keys and verification
 
-- **Global (main) keys (`groupID == nil`, Keys tab):** Work everywhere, including **every group**, even groups with their own group keys. Cannot delete the last global key.
-- **Group keys (`groupID != nil`):** Unblock only their own group; never replace global keys or satisfy global actions. Always deletable; deleting a group deletes its keys.
+- **Global (main) keys (`groupID == nil`, Keys tab):** Work everywhere, including **every group**, even groups with their own group keys. Deletable when unblocked, except you cannot delete the last global key.
+- **Group keys (`groupID != nil`):** Unblock only their own group; never replace global keys or satisfy global actions. Stored separately from global keys (even if the same physical tag, code, or location is registered for both), so deleting a group key never affects global keys. Deletable when unblocked (including the last key in a group); deleting a group deletes its keys.
 - **Storage & immutability:** NFC/QR/Barcode values are salted PBKDF2-HMAC-SHA256 hashes (100,000 rounds, 16-byte salt), never plaintext. Only a key's name can be edited after creation.
 - **NFC Tag:** Identified by tag UID (not payload). Reject unsupported tags, 4-byte random UIDs (`0x08` prefix), and ICAO MRTD passports. Excluded on devices without NFC (e.g., iPad).
 - **QR Code / Barcode:** Supports QR and standard 1D/2D barcodes. Not auto-selected as an in-app default (avoids unexpected camera popups), though explicit Widget/Shortcut requests can open it directly.
 - **Location:**
-  - **Unblock Radius** (inside *any* zone; elsewhere denied) vs. **Block Radius** (outside *all* zones; elsewhere allowed).
+  - **Unblock Radius** (inside *any* zone; elsewhere denied) vs. **Block Radius** (outside *all* zones; inside any zone denied).
   - **Mutually exclusive app-wide** (across global and group keys; delete all location keys to switch): mixing both modes is ambiguous because areas outside the zones cannot be both denied (Unblock Radius) and allowed (Block Radius).
   - Reject software-simulated fixes, fixes >30s old or >5s in the future, and negative accuracy. In-app checks `distance <= radius` (accepts ≤30s cache). Background (Shortcuts) requires Always + Precise Location, no cache, `horizontalAccuracy <= 100 m`, and accuracy-bounded certainty (`nearestEdge + accuracy <= 0` inside; `nearestEdge - accuracy > 0` outside) within 15s (short-circuiting if unreachable at 35 m/s).
 - **Flows:** `.tighten` requires a usable scoped key and shows the picker with **Block without key** bypass (confirmed unless `skipBlockWithoutKeyConfirmation` is on). `.weaken` forbids bypass and auto-selects in order: `requestedKeyType` → `defaultKeyType` (if NFC/Location) → sole available type (if NFC/Location) → picker.
@@ -68,9 +69,9 @@ When `activeShieldCount() > 0` in the default store:
 ## Schedules
 
 - **Role & prerequisites:** Automate recurring block/unblock subsets (`Timed` window or `Permanent` trigger). Requires non-empty main app selection, ≥1 global key, `activeShieldCount() == 0`, ≥1 weekday, and ≥15m duration (timed). Each enabled schedule takes 1 repeating `DeviceActivityCenter` slot.
-- **Midnight wrap & DST:** `end <= start` wraps to the next day (capped at `23h 59m 59s`). Weekdays match the **start day**. Timed ends use local wall-clock time across DST.
+- **Midnight wrap & DST:** `end <= start` wraps to the next day (the resolver uses the full 24h duration; only the registered `DeviceActivitySchedule` monitor window caps at `23h 59m 59s`). Weekdays match the **start day**. Timed ends use local wall-clock time across DST.
 - **Timed vs. Permanent & overlap:** Timed schedules apply only during `[start, end)` and revert afterward; Permanent schedules hold until superseded (effective window floored to 15m). On overlap, the **later-starting schedule overtakes** the earlier one for its duration (either direction) and reverts when the inner window ends; exact ties go to Block.
-- **Save, rename & heartbeat:** Enabling or changing a timed schedule's rules bumps `activatedAt = now`; renaming never does and never clears manual overrides. Register `reblockHeartbeat` before schedules so it claims the 20th slot; overflowing schedules still save and run up to 30m late with a warning.
+- **Save, rename & heartbeat:** Enabling or changing a timed schedule's rules bumps `activatedAt = now`; renaming never does and never clears manual overrides. Register `reblockHeartbeat` before schedules so it claims a slot first; while `reblockHeartbeat` is active, overflowing schedules still save and run up to 30m late with a warning.
 
 ## Max Daily Limits
 
@@ -94,9 +95,9 @@ When `activeShieldCount() > 0` in the default store:
 | Constraint | Value | How Normal handles it |
 |---|---|---|
 | `ManagedSettings` items | 50 per property (app-wide union across stores) | Apps, picker websites, categories, custom domains, and hidden apps each cap at 50 across the deduplicated union of the main and `.dailyLimits` stores (51 silently fails both stores open; single-store writes of 51 fail silently). Currently warns at 50+ combined items: App Select counts main selection + enabled custom domains; daily-limit editor counts main selection + all daily limits |
-| `DeviceActivityCenter` monitors | 20 active (app-wide) | Reserves slots for `reblockHeartbeat` and `usageLimits_daily`; timed unblocks/schedules fall back to 30m heartbeat with warning (timed unblocks fail closed without heartbeat); daily limits turn off with an error banner |
-| `DeviceActivitySchedule` minimum | 15 minutes | Floors timed unblocks and schedules to 15m (`15m + 1s` registered window) |
-| Repeating daily schedule span | 24 hours max | Caps 24h schedules at `23h 59m 59s` (`86,399 s`) |
+| `DeviceActivityCenter` monitors | 20 active (app-wide) | `reblockHeartbeat` uses 1 shared slot (registered ahead of schedules) and all daily limits share 1 `usageLimits_daily` slot (not pre-reserved); timed unblocks/schedules fall back to the 30m heartbeat with a warning (timed unblocks fail closed without heartbeat); daily limits cannot fall back to the heartbeat and turn off with an error banner if all 20 slots are full |
+| `DeviceActivitySchedule` minimum | 15 minutes | Floors timed unblocks (`15m + 1s` registered window) and schedules (exact `15m` registered window) to 15m |
+| Repeating daily schedule span | 24 hours max | Caps the registered `DeviceActivitySchedule` window for 24h schedules at `23h 59m 59s` (`86,399 s`); resolver uses the full 24h |
 | `DeviceActivityEvent` threshold / warning | 5m min / 3m warning | Enforces 5m daily limit floor; pins warning below minimum |
 | Live Activity lifetime | 8 hours (`ActivityKit`) | Warns on >8h durations; re-blocking still fires on schedule |
 | `FamilyActivityPicker` tokens | Opaque per edit | Warns before edits; marks affected Groups/Schedules `needsSync` |
@@ -170,8 +171,11 @@ Unless noted otherwise, all examples below use this shared setup:
   - **Turn off `Block Adult Websites` with a global key:** `reddit.com` stays blocked.
   - **Tap `Unblock All` instead:** `reddit.com` unblocks, and adult websites stay blocked.
 
-### Location keys
+### Keys
 
+- **Global keys vs. group keys (separate storage and deletion):** You register the same NFC tag as a global key and as a Social group key.
+  - **When unblocked:** You can delete the Social group key (even if it is Social's only group key), and your global key stays untouched because they are stored separately. You still cannot delete your last global key.
+  - **When any app is blocked:** Deleting both global keys and group keys is disabled until you unblock all apps.
 - **Unblock Radius vs. Block Radius:** You add Home and Office zones.
   - **Unblock Radius:** You can unblock inside Home or inside Office.
   - **Block Radius:** You can unblock only when outside both Home and Office.
