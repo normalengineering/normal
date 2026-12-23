@@ -4,7 +4,7 @@ Expected behavior, precedence, and invariants for Normal's blocking engine, keys
 
 ## Core principles
 
-- **Opt-in to use distractions.** Once blocked (manually or by a block schedule), apps stay blocked until intentionally unblocked with a key or an unblock schedule.
+- **Opt-in to use distractions.** Once blocked (manually or by a block schedule), apps stay blocked until intentionally unblocked with a key or a preset schedule.
   - Adding apps, custom websites, groups, or schedules does not block them right away, so you can finish setting them up before blocking.
   - Exception: **Max Daily Limits** work standalone without keys. Key blocking (opt-in unblocks) is the intended default, with Max Daily Limits as a backup layer for extra strictness. Normal encourages pairing them, but does not enforce it.
 - **Tighten freely, prove to weaken.** Tightening (blocking, adding custom websites, adding/lowering a daily limit, enabling Adult Content or Prevent App Deletion) never requires proving a key (only that a usable key exists on the device). Weakening always requires proof: a scoped key, unblocking all apps to edit, a daily-limit cooldown, or Emergency Unblock.
@@ -175,7 +175,7 @@ Unless noted otherwise, all examples below use this shared setup:
 
 - **Global keys vs. group keys (separate storage and deletion):** You register the same NFC tag as a global key and as a Social group key.
   - **When unblocked:** You can delete the Social group key (even if it is Social's only group key), and your global key stays untouched because they are stored separately. You still cannot delete your last global key.
-  - **When any app is blocked:** Deleting both global keys and group keys is disabled until you unblock all apps.
+  - **When any app is blocked in the default store:** Deleting both global keys and group keys is disabled until you unblock all apps in the default store.
 - **Unblock Radius vs. Block Radius:** You add Home and Office zones.
   - **Unblock Radius:** You can unblock inside Home or inside Office.
   - **Block Radius:** You can unblock only when outside both Home and Office.

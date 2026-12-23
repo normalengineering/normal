@@ -4,7 +4,7 @@ Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal.
 
 ## Product philosophy
 
-- **Opt-in to use distractions:** Once blocked, apps stay blocked until deliberately unblocked with a physical key (NFC, QR/barcode, or Location) or a configured unblock schedule.
+- **Opt-in to use distractions:** Once blocked, apps stay blocked until deliberately unblocked with a physical key (NFC, QR/barcode, or Location) or a preset schedule.
   - Adding apps, websites, groups, or schedules never blocks them automatically, so users can finish editing before blocking.
 - **Calm, native utility:** Free, open-source, no subscriptions, paywalls, guilt trips, or dark patterns. Feel like a first-party iOS app.
 - **100% local and offline:** No accounts, cloud sync, analytics, telemetry, or third-party dependencies. Never add network calls.
