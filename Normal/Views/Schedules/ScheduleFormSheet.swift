@@ -173,6 +173,7 @@ struct ScheduleFormSheet: View {
     private var nameSection: some View {
         Section("Name") {
             TextField("e.g. Work Hours", text: $name)
+                .accessibilityIdentifier("schedule.nameField")
         }
     }
 
