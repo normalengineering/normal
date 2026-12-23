@@ -175,7 +175,7 @@ Unless noted otherwise, all examples below use this shared setup:
 
 - **Global keys vs. group keys (separate storage and deletion):** You register the same NFC tag as a global key and as a Social group key.
   - **When unblocked:** You can delete the Social group key (even if it is Social's only group key), and your global key stays untouched because they are stored separately. You still cannot delete your last global key.
-  - **When any app is blocked in the default store:** Deleting both global keys and group keys is disabled until you unblock all apps in the default store.
+  - **When anything is blocked in the default store:** Deleting both global keys and group keys is disabled until all default-store blocks (apps, websites, categories, and custom domains) are unblocked.
 - **Unblock Radius vs. Block Radius:** You add Home and Office zones.
   - **Unblock Radius:** You can unblock inside Home or inside Office.
   - **Block Radius:** You can unblock only when outside both Home and Office.
