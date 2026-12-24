@@ -74,7 +74,21 @@ struct LiveActivityPlanTests {
         #expect(selection.toEndActivityIDs == ["c1"])
     }
 
-    @Test func resolvedTitleUpdatesOnRenameAndPreservesCurrentWhenMissing() {
+    @Test func clampedTitleFitsUTF8ByteBudgetWithoutSplittingCharacters() {
+        let short = "Social"
+        #expect(LiveActivityManager.clampedTitle(short) == short)
+
+        let hugeASCII = String(repeating: "a", count: 3_000)
+        let clampedASCII = LiveActivityManager.clampedTitle(hugeASCII)
+        #expect(clampedASCII.utf8.count == LiveActivityManager.maxTitleUTF8Bytes)
+
+        let emoji = String(repeating: "🎯", count: 100)
+        let clampedEmoji = LiveActivityManager.clampedTitle(emoji, maxUTF8Bytes: 10)
+        #expect(clampedEmoji == "🎯🎯")
+        #expect(clampedEmoji.utf8.count == 8)
+    }
+
+    @Test func resolvedTitleUpdatesClampsAndPreservesCurrentWhenMissing() {
         #expect(
             LiveActivityManager.resolvedTitle(for: "g1", current: "Social", titles: ["g1": "Socials"]) == "Socials"
         )
@@ -84,36 +98,34 @@ struct LiveActivityPlanTests {
         #expect(
             LiveActivityManager.resolvedTitle(for: "g1", current: nil, titles: [:]) == nil
         )
+        let huge = String(repeating: "x", count: 3_000)
+        #expect(
+            LiveActivityManager.resolvedTitle(for: "g1", current: nil, titles: ["g1": huge])?.utf8.count
+                == LiveActivityManager.maxTitleUTF8Bytes
+        )
     }
 
-    @Test func hasActiveTitleChangeTriggersOnlyForRenamedActiveTimers() {
+    @Test func changedActiveTitleIDsReturnsOnlyRenamedActiveTimers() {
         #expect(
-            LiveActivityManager.hasActiveTitleChange(
-                activeIDs: ["g1"],
-                oldTitles: ["g1": "Social"],
-                newTitles: ["g1": "Socials"]
-            )
+            LiveActivityManager.changedActiveTitleIDs(
+                activeIDs: ["g1", "g2"],
+                oldTitles: ["g1": "Social", "g2": "Video"],
+                newTitles: ["g1": "Socials", "g2": "Video"]
+            ) == ["g1"]
         )
         #expect(
-            !LiveActivityManager.hasActiveTitleChange(
+            LiveActivityManager.changedActiveTitleIDs(
                 activeIDs: ["g1"],
                 oldTitles: ["g1": "Social", "g2": "Video"],
                 newTitles: ["g1": "Social", "g2": "Media"]
-            )
+            ).isEmpty
         )
         #expect(
-            !LiveActivityManager.hasActiveTitleChange(
+            LiveActivityManager.changedActiveTitleIDs(
                 activeIDs: ["g1"],
                 oldTitles: ["g1": "Social"],
                 newTitles: [:]
-            )
-        )
-        #expect(
-            !LiveActivityManager.hasActiveTitleChange(
-                activeIDs: ["g1"],
-                oldTitles: ["g1": "Social"],
-                newTitles: ["g1": "Social", "g2": "Games"]
-            )
+            ).isEmpty
         )
     }
 

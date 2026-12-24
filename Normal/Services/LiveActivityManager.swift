@@ -24,20 +24,51 @@ struct LiveActivitySelection {
 }
 
 enum LiveActivityManager {
+    static let maxTitleUTF8Bytes = 256
+
     @MainActor
     private static var endingActivityIDs: Set<String> = []
+    @MainActor
+    private static var lastRequestedTitles: [String: String] = [:]
+    @MainActor
+    private static var updateTasks: [String: Task<Void, Never>] = [:]
 
     @MainActor
     static func reconcile(timedUnblockService: TimedUnblockService, groups: [AppGroup], isEnabled: Bool) {
-        var titles = [TimedUnblockService.mainID: String(localized: "All Apps")]
-        for group in groups {
-            titles[group.id.uuidString] = group.name
-        }
         reconcile(
             active: isEnabled ? timedUnblockService.activeUnblocks : [:],
-            titles: titles,
+            titles: titleMap(for: groups),
             startDates: timedUnblockService.activeUnblockStartDates()
         )
+    }
+
+    @MainActor
+    static func updateTitles(
+        for changedIDs: Set<String>,
+        timedUnblockService: TimedUnblockService,
+        groups: [AppGroup],
+        isEnabled: Bool
+    ) {
+        guard isEnabled, !changedIDs.isEmpty, ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let active = timedUnblockService.activeUnblocks
+        let titles = titleMap(for: groups)
+        let running = Activity<TimedUnblockActivityAttributes>.activities.filter { isRunning($0.activityState) }
+        let runningByID = Dictionary(uniqueKeysWithValues: running.map { ($0.id, $0) })
+        pruneTracking(keeping: Set(runningByID.keys))
+
+        let selection = selectRunning(
+            from: running.map { LiveActivitySnapshot(activityID: $0.id, unblockID: $0.attributes.unblockID) },
+            endingActivityIDs: endingActivityIDs
+        )
+        for id in changedIDs.sorted() {
+            guard let activityID = selection.keptByUnblockID[id],
+                let activity = runningByID[activityID],
+                let endDate = active[id]
+            else { continue }
+            let currentTitle = lastRequestedTitles[activity.id] ?? activity.content.state.title
+            let nextTitle = resolvedTitle(for: id, current: currentTitle, titles: titles)
+            enqueueUpdate(activity: activity, endDate: endDate, title: nextTitle)
+        }
     }
 
     @MainActor
@@ -55,7 +86,7 @@ enum LiveActivityManager {
         }
 
         let runningActivitiesByID = Dictionary(uniqueKeysWithValues: running.map { ($0.id, $0) })
-        endingActivityIDs.formIntersection(Set(runningActivitiesByID.keys))
+        pruneTracking(keeping: Set(runningActivitiesByID.keys))
 
         let snapshots = running.map {
             LiveActivitySnapshot(activityID: $0.id, unblockID: $0.attributes.unblockID)
@@ -81,23 +112,25 @@ enum LiveActivityManager {
 
         for id in plan.toUpdate {
             guard let activity = runningByID[id], let endDate = active[id] else { continue }
-            let nextTitle = resolvedTitle(for: id, current: activity.content.state.title, titles: titles)
-            let newContent = content(endingAt: endDate, title: nextTitle)
-            Task { await activity.update(newContent) }
+            let currentTitle = lastRequestedTitles[activity.id] ?? activity.content.state.title
+            let nextTitle = resolvedTitle(for: id, current: currentTitle, titles: titles)
+            enqueueUpdate(activity: activity, endDate: endDate, title: nextTitle)
         }
 
         for id in plan.toStart {
             guard let endDate = active[id] else { continue }
-            let startTitle = titles[id] ?? String(localized: "Apps")
+            let startTitle = clampedTitle(titles[id] ?? String(localized: "Apps"))
             let attributes = TimedUnblockActivityAttributes(
                 title: startTitle,
                 unblockID: id,
                 startDate: startDates[id] ?? .now
             )
-            _ = try? Activity.request(
+            if let started = try? Activity.request(
                 attributes: attributes,
                 content: content(endingAt: endDate, title: startTitle)
-            )
+            ) {
+                lastRequestedTitles[started.id] = startTitle
+            }
         }
     }
 
@@ -117,25 +150,79 @@ enum LiveActivityManager {
         return LiveActivitySelection(keptByUnblockID: keptByID, toEndActivityIDs: toEnd)
     }
 
-    static func resolvedTitle(for id: String, current: String?, titles: [String: String]) -> String? {
-        titles[id] ?? current
+    static func clampedTitle(_ title: String, maxUTF8Bytes: Int = maxTitleUTF8Bytes) -> String {
+        guard title.utf8.count > maxUTF8Bytes else { return title }
+        var result = ""
+        var usedBytes = 0
+        for character in title {
+            let bytes = character.utf8.count
+            guard usedBytes + bytes <= maxUTF8Bytes else { break }
+            result.append(character)
+            usedBytes += bytes
+        }
+        return result
     }
 
-    static func hasActiveTitleChange(
+    static func resolvedTitle(for id: String, current: String?, titles: [String: String]) -> String? {
+        if let updated = titles[id] {
+            return clampedTitle(updated)
+        }
+        return current.map { clampedTitle($0) }
+    }
+
+    static func changedActiveTitleIDs(
         activeIDs: Set<String>,
         oldTitles: [String: String],
         newTitles: [String: String]
-    ) -> Bool {
-        activeIDs.contains { id in
-            guard let updated = newTitles[id] else { return false }
-            return oldTitles[id] != updated
+    ) -> Set<String> {
+        Set(
+            activeIDs.filter { id in
+                guard let updated = newTitles[id] else { return false }
+                return oldTitles[id] != updated
+            })
+    }
+
+    private static func titleMap(for groups: [AppGroup]) -> [String: String] {
+        var titles = [TimedUnblockService.mainID: String(localized: "All Apps")]
+        for group in groups {
+            titles[group.id.uuidString] = group.name
+        }
+        return titles
+    }
+
+    @MainActor
+    private static func pruneTracking(keeping runningIDs: Set<String>) {
+        endingActivityIDs.formIntersection(runningIDs)
+        lastRequestedTitles = lastRequestedTitles.filter { runningIDs.contains($0.key) }
+        updateTasks = updateTasks.filter { runningIDs.contains($0.key) }
+    }
+
+    @MainActor
+    private static func enqueueUpdate(
+        activity: Activity<TimedUnblockActivityAttributes>,
+        endDate: Date,
+        title: String?
+    ) {
+        if let title {
+            lastRequestedTitles[activity.id] = title
+        }
+        let newContent = content(endingAt: endDate, title: title)
+        let previous = updateTasks[activity.id]
+        updateTasks[activity.id] = Task {
+            await previous?.value
+            await activity.update(newContent)
         }
     }
 
     @MainActor
     private static func end(_ activity: Activity<TimedUnblockActivityAttributes>) {
         guard endingActivityIDs.insert(activity.id).inserted else { return }
-        Task { await activity.end(nil, dismissalPolicy: .immediate) }
+        lastRequestedTitles.removeValue(forKey: activity.id)
+        let previous = updateTasks.removeValue(forKey: activity.id)
+        Task {
+            await previous?.value
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     static func isRunning(_ state: ActivityState) -> Bool {
