@@ -1,5 +1,6 @@
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -406,5 +407,63 @@ struct WidgetBackgroundSyncTests {
         )
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
         #expect(store.loadWidgetGroupSelections().isEmpty)
+    }
+
+    @Test func intentSyncReloadsTimelinesWhenFollowUpWidgetSyncLockFails() throws {
+        let suiteName = "intent-sync-locked-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let container = try InMemoryModelContainer.make()
+        let selection = TokenFixtures.selection(apps: [1])
+        let group = AppGroup(name: "Social", selection: selection)
+        let settings = Settings()
+        container.mainContext.insert(SelectedApps(selection: selection))
+        container.mainContext.insert(group)
+        container.mainContext.insert(settings)
+        try container.mainContext.save()
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(id: group.id, selectionData: try selection.toData(), customDomains: [])
+        ])
+        store.saveWidgetBlockStatuses([group.id.uuidString: .unblocked])
+
+        let activity = FakeDeviceActivityCenter()
+        let screenTime = ScreenTimeService(
+            defaults: defaults,
+            shield: InMemoryShieldStore(startBlocked: false),
+            sharedStore: store,
+            activityCenter: activity
+        )
+        #expect(screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false))
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
+
+        let missingLock = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let lockedStore = SharedStore(defaults: defaults, lockURL: missingLock)
+        let timedUnblock = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: lockedStore,
+            onExpirationAt: { _ in }
+        )
+        let intents = IntentContext(
+            container: container,
+            screenTimeService: screenTime,
+            timedUnblockService: timedUnblock
+        )
+
+        var reloadCount = 0
+        let synced = intents.syncExternalSurfaces(
+            settings: settings,
+            widgetStore: widgetStore,
+            reloadTimelines: { reloadCount += 1 }
+        )
+
+        #expect(!synced)
+        #expect(reloadCount == 1)
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
     }
 }
