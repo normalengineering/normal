@@ -10,6 +10,7 @@ struct GroupedSection<Content: View>: View {
             if let header {
                 header
                     .foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
                     .padding(.horizontal, DS.Spacing.lg)
             }
             VStack(alignment: .leading, spacing: 0) {

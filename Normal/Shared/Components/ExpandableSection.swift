@@ -6,10 +6,12 @@ struct ExpandableSection<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var contentHeight: CGFloat = 0
 
+    private static var animation: Animation { .easeInOut(duration: 0.3) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeInOut(duration: 0.3)) { isExpanded.toggle() }
+                withAnimation(Self.animation) { isExpanded.toggle() }
             } label: {
                 HStack {
                     Text(title)
@@ -32,8 +34,8 @@ struct ExpandableSection<Content: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.height
-                } action: {
-                    contentHeight = $0
+                } action: { height in
+                    withAnimation(isExpanded ? Self.animation : nil) { contentHeight = height }
                 }
                 .frame(height: isExpanded ? contentHeight : 0, alignment: .top)
                 .clipped()
