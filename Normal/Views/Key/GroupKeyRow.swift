@@ -35,7 +35,13 @@ struct GroupKeyRow: View {
         .editDeleteContextMenu(
             isDisabled: isBlocked,
             onEdit: { isEditing = true },
-            onDelete: { modelContext.delete(key) }
+            onDelete: {
+                guard !isBlocked else {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                modelContext.delete(key)
+            }
         )
         .sheet(isPresented: $isEditing) {
             KeyFormSheet(existing: key)

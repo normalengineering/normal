@@ -30,13 +30,18 @@ struct KeyFormSheet: View {
     @State private var showDeleteConfirmation = false
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
+    @State private var didSave = false
 
     private var isNew: Bool {
         existing == nil
     }
 
+    private var isBlocked: Bool {
+        screenTimeService.activeShieldCount() > 0 && (!isNew || groupID != nil || Key.hasGlobalKey(in: keys))
+    }
+
     private var isReadOnly: Bool {
-        !isNew && screenTimeService.activeShieldCount() > 0
+        !isNew && isBlocked
     }
 
     private var isLastKey: Bool {
@@ -132,18 +137,15 @@ struct KeyFormSheet: View {
                             .accessibilityIdentifier("key.deleteButton")
                         }
                     }
-
-                    if isReadOnly {
-                        Section {
-                        } footer: {
-                            Text(BlockedMessage.keys)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
                 }
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .bottomFooter {
+                if isBlocked, !didSave {
+                    FooterMessage(text: BlockedMessage.keys)
+                }
+            }
             .toolbar {
                 if isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -157,7 +159,7 @@ struct KeyFormSheet: View {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("key.saveButton")
-                            .disabled(!canSave)
+                            .disabled(!canSave || isBlocked)
                     }
                 }
             }
@@ -205,6 +207,10 @@ struct KeyFormSheet: View {
     }
 
     private func attemptDelete() {
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         if isLastKey {
             showLastKeyAlert = true
         } else {
@@ -213,15 +219,25 @@ struct KeyFormSheet: View {
     }
 
     private func deleteKey() {
-        guard let existing, keys.count > 1 else { return }
+        guard let existing else { return }
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        guard Key.canDelete(existing, in: keys) else { return }
         modelContext.delete(existing)
         dismiss()
     }
 
     private func save() {
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
+        didSave = true
         if let existing {
             existing.name = trimmed
         } else {

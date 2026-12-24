@@ -49,6 +49,16 @@ struct HomeView: View {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
                     }
+                    if screenTimeService.activeShieldCount() > 0 {
+                        Section {
+                            MainBlockButtonView.unblockAllRow {
+                                authAction = .weaken { unblockOrphanedShields(proof: $0) }
+                            }
+                        }
+                    }
+                    if screenTimeService.isAppDeleteDisabled {
+                        AppDeleteToggleView()
+                    }
                 }
             }
             .protectedAction($authAction, defaultKeyType: settings.defaultKeyType)
@@ -91,6 +101,19 @@ struct HomeView: View {
             )
             recordUnblockForReview()
             unblockAlert = UnblockAlert(timing)
+        } catch {
+            unblockAlert = .failed(error)
+        }
+    }
+
+    private func unblockOrphanedShields(proof: KeyProof) {
+        do {
+            try BlockActions.unblockOrphanedShields(
+                proof: proof,
+                settings: settings,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
         } catch {
             unblockAlert = .failed(error)
         }

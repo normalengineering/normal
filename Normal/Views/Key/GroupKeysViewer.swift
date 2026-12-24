@@ -36,7 +36,7 @@ struct GroupKeysViewer: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomFooter {
             if isBlocked, !sections.isEmpty {
-                FooterMessage(text: "Unblock all apps to delete keys.")
+                FooterMessage(text: BlockedMessage.deleteKeys)
             }
         }
         .overlay {
@@ -51,6 +51,10 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         for index in offsets {
             modelContext.delete(keys[index])
         }

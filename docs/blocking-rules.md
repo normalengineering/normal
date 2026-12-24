@@ -35,7 +35,7 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 
 ## App selection, groups, and custom websites
 
-- **Main selection (`SelectedApps`):** Master pool for `Block All`, `Groups`, and `Schedules`.
+- **Main selection (`SelectedApps`):** Master pool for `Block All`, `Groups`, and `Schedules`. When `SelectedApps` has no items to block while default-store shields or Prevent App Deletion remain active, Home shows an `Unblock All` recovery button (always permanent, skipping duration selection and clearing all active timers) and the Prevent App Deletion toggle.
 - **Groups:** Block/unblock subsets of main selection (including website-only selections when Custom Websites is enabled) independently, with optional group keys, group timed unblocks, and per-group default duration/key. Requires ≥1 global key to create, edit, re-select, or delete groups (and a usable global key on the device to block). Without a global key, existing groups open read-only; default duration and key stay editable, and group keys stay deletable when unblocked. Implemented as selection shortcuts writing per-token manual entries; apps shared across groups are last-write-wins.
 - **Opaque tokens & `needsSync`:** Apple owns `FamilyActivityPicker` and issues opaque privacy tokens per edit (Normal never sees app names or bundle IDs). Main-selection edits can leave Groups/Schedules with stale tokens or removed websites; affected cards dim and lock actions until re-selected.
 - **Custom Websites:** Blocklist-only (no allowlist), enforced by **Apple's `webContent.blockedByFilter`** (native browser restriction page, not `NormalShield`). Domains are normalized (lowercased, scheme/path/query/fragment/userinfo/port and one leading `www.` stripped, valid multi-label domain). Gated by `enableCustomDomains`; adding saves while blocked without blocking right away (takes effect on the next `Block All`, or when an active timed `Unblock All` ends), removing is blocked when `activeShieldCount() > 0`, and turning the toggle off is disabled while `hasActiveCustomDomainFilter()` is true.
@@ -49,7 +49,7 @@ When `activeShieldCount() > 0` in the default store:
 
 ## Keys and verification
 
-- **Global (main) keys (`groupID == nil`, Keys tab):** Work everywhere, including **every group**, even groups with their own group keys. Deletable when unblocked, except you cannot delete the last global key.
+- **Global (main) keys (`groupID == nil`, Keys tab):** Work everywhere, including **every group**, even groups with their own group keys. Deletable when unblocked, except you cannot delete the last global key. Global location keys can only be deleted from the Keys tab, never from a group's location picker.
 - **Group keys (`groupID != nil`):** Unblock only their own group; never replace global keys or satisfy global actions. Stored separately from global keys (even if the same physical tag, code, or location is registered for both), so deleting a group key never affects global keys. Deletable when unblocked (including the last key in a group); deleting a group deletes its keys.
 - **Storage & immutability:** NFC/QR/Barcode values are salted PBKDF2-HMAC-SHA256 hashes (100,000 rounds, 16-byte salt), never plaintext. Only a key's name can be edited after creation.
 - **NFC Tag:** Identified by tag UID (not payload). Reject unsupported tags, 4-byte random UIDs (`0x08` prefix), and ICAO MRTD passports. Excluded on devices without NFC (e.g., iPad).

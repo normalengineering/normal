@@ -317,4 +317,61 @@ final class RecoveryUITests: XCTestCase {
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue(app.staticTexts["Test Key"].firstMatch.exists, "Key must still exist")
     }
+
+    func testFirstGlobalKeyCanBeAddedWhileBlocked() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey", "-uiTestStartBlocked"])
+
+        app.mainTab("Keys").tap()
+        let addButton = app.buttons["keys.addButton"]
+        require(addButton, "Keys tab should show Add Key")
+        XCTAssertTrue(addButton.isEnabled, "Adding a first global key must remain allowed while blocked")
+        addButton.tap()
+
+        let nameField = app.textFields["key.nameField"]
+        require(nameField, "New Key sheet should open")
+        nameField.tap()
+        nameField.typeText("Recovery Key")
+        app.buttons["key.scanButton"].tap()
+        require(app.staticTexts["Key Linked"], "Stubbed scanner should link the key")
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Recovery Key"].firstMatch, "First global key should save while blocked")
+        require(
+            app.staticTexts["Unblock all apps to add or delete keys."],
+            "Keys tab should lock adding more keys once a global key exists"
+        )
+        XCTAssertFalse(app.buttons["keys.addButton"].isEnabled, "Add Key should disable after saving the first global key")
+    }
+
+    func testOrphanedShieldsCanBeUnblockedOnHomeWhenSelectionIsEmpty() {
+        let app = launch(["-uiTestEmptySelection", "-uiTestStartBlocked"])
+
+        require(
+            app.staticTexts["Please select apps to block in the selection tab."],
+            "Empty selection should still show the empty-selection guidance"
+        )
+        let unblockAll = app.buttons["home.unblockAll"]
+        require(unblockAll, "Orphaned shields should still offer Unblock All on Home")
+        let preventDelete = app.switches["home.preventDeleteToggle"]
+        require(preventDelete, "Active Prevent App Deletion should stay reachable on Home")
+        XCTAssertEqual(preventDelete.value as? String, "1")
+
+        preventDelete.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        let qrKey = app.buttons["keySelect.row.QR"]
+        require(qrKey, "Disabling Prevent App Deletion should prompt for a global key")
+        qrKey.tap()
+        XCTAssertTrue(
+            preventDelete.waitForNonExistence(timeout: timeout),
+            "Prevent App Deletion toggle should disappear cleanly once turned off"
+        )
+
+        unblockAll.tap()
+        require(qrKey, "Unblocking orphaned shields should prompt for a global key")
+        qrKey.tap()
+        XCTAssertFalse(app.buttons["timedUnblock.confirm"].exists, "Orphaned-shield unblock must be permanent and skip duration selection")
+        XCTAssertTrue(
+            unblockAll.waitForNonExistence(timeout: timeout),
+            "Unblock All should disappear once orphaned shields are cleared"
+        )
+    }
 }
