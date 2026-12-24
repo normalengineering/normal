@@ -60,20 +60,29 @@ struct IntentContext {
         return group
     }
 
-    func syncExternalSurfaces(settings: Settings) {
+    @discardableResult
+    func syncExternalSurfaces(
+        settings: Settings,
+        widgetStore: WidgetSharedStore = WidgetSharedStore(),
+        reloadTimelines: () -> Void = WidgetSync.reloadTimelines
+    ) -> Bool {
         let groups = (try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         let keys = (try? keys()) ?? []
-        _ = WidgetSync.sync(
+        let synced = WidgetSync.sync(
             groups: groups,
             keys: keys,
             settings: settings,
             screenTimeService: screenTimeService,
-            sharedStore: timedUnblockService.sharedStore
+            sharedStore: timedUnblockService.sharedStore,
+            widgetStore: widgetStore,
+            reloadsTimelines: false
         )
+        reloadTimelines()
         LiveActivityManager.reconcile(
             timedUnblockService: timedUnblockService,
             groups: groups,
             isEnabled: settings.showTimedUnblockLiveActivity
         )
+        return synced
     }
 }
