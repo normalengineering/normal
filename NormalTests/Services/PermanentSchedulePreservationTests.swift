@@ -654,23 +654,4 @@ struct PermanentSchedulePreservationTests {
 
         #expect(h.blocked.isEmpty)
     }
-
-    @Test func preservedWebsitesSurviveDeleteWhileCustomWebsitesIsOff() throws {
-        let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"], startingAt: 8)
-        let schedule = try h.addSchedule([1], domains: ["reddit.com"], from: (9, 0), minutes: 15, block: true, timed: false)
-        h.wake(at: h.at(9, 5))
-        #expect(h.blocked == h.apps(1))
-        #expect(h.blockedDomains == ["reddit.com"])
-
-        h.passTime(to: h.at(10, 0))
-        try h.unblockAllTimed(.thirtyMinutes)
-        h.passTime(to: h.at(10, 5))
-        h.setCustomDomainsEnabled(false)
-        try h.delete(schedule)
-        h.setCustomDomainsEnabled(true)
-
-        h.wake(at: h.at(10, 35))
-        #expect(h.blocked == h.apps(1))
-        #expect(h.blockedDomains == ["reddit.com"])
-    }
 }

@@ -370,4 +370,12 @@ struct CustomWebsitesToggleTests {
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains.isEmpty)
     }
+
+    @Test func turningOnWithEmptyAppSelectKeepsGroupBlocked() {
+        let h = BlockingHarness(mainApps: [])
+        h.blockGroup(h.group([1]))
+        h.passTime(to: h.at(9, 0))
+        h.setCustomDomainsEnabled(true)
+        #expect(h.blocked == h.apps(1))
+    }
 }
