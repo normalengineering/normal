@@ -139,6 +139,27 @@ struct SharedStore: SharedStoreProviding, Sendable {
         return try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
     }
 
+    func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus] {
+        let raw = defaults.dictionary(forKey: SharedConstants.DefaultsKey.widgetBlockStatuses) as? [String: String] ?? [:]
+        return raw.compactMapValues(WidgetBlockStatus.init(rawValue:))
+    }
+
+    func saveWidgetBlockStatuses(_ statuses: [String: WidgetBlockStatus]) {
+        defaults.set(statuses.mapValues(\.rawValue), forKey: SharedConstants.DefaultsKey.widgetBlockStatuses)
+    }
+
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO] {
+        guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.widgetGroupSelections) else {
+            return []
+        }
+        return (try? PropertyListDecoder().decode([WidgetGroupSelectionDTO].self, from: data)) ?? []
+    }
+
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO]) {
+        let data = try? PropertyListEncoder().encode(selections)
+        defaults.set(data, forKey: SharedConstants.DefaultsKey.widgetGroupSelections)
+    }
+
     func loadUsageLimitConfig() -> UsageLimitConfig {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.usageLimitConfig) else {
             return UsageLimitConfig()

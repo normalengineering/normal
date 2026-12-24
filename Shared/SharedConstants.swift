@@ -12,6 +12,7 @@ nonisolated enum SharedConstants {
         static let adultContentEnabled = "adultContentEnabled_v1"
         static let hideBlockedAppsEnabled = "hideBlockedAppsEnabled_v1"
         static let widgetGroups = "widgetGroups_v1"
+        static let widgetGroupSelections = "widgetGroupSelections_v1"
         static let widgetKeyTypes = "widgetKeyTypes_v1"
         static let widgetBlockStatuses = "widgetBlockStatuses_v1"
         static let widgetUnblockDurations = "widgetUnblockDurations_v1"
@@ -24,14 +25,26 @@ nonisolated enum SharedConstants {
         static let manualBlockState = "manualBlockState_v1"
     }
 
-    static let mainTimedUnblockActivityName = "timedUnblock_main"
+    private static let timedUnblockActivityPrefix = "timedUnblock_"
+
+    static let mainTimedUnblockActivityName = timedUnblockActivityPrefix + "main"
 
     static func groupTimedUnblockActivityName(for groupId: UUID) -> String {
-        "timedUnblock_group_\(groupId.uuidString)"
+        "\(timedUnblockActivityPrefix)group_\(groupId.uuidString)"
     }
 
+    static func isTimedUnblockActivity(_ name: String) -> Bool {
+        name.hasPrefix(timedUnblockActivityPrefix)
+    }
+
+    private static let scheduleActivityPrefix = "schedule_"
+
     static func scheduleActivityName(for id: UUID) -> String {
-        "schedule_\(id.uuidString)"
+        scheduleActivityPrefix + id.uuidString
+    }
+
+    static func isScheduleActivity(_ name: String) -> Bool {
+        name.hasPrefix(scheduleActivityPrefix)
     }
 
     static let usageLimitsActivityName = "usageLimits_daily"
@@ -50,4 +63,10 @@ nonisolated enum SharedConstants {
         guard name.hasPrefix(usageEventPrefix) else { return nil }
         return UUID(uuidString: String(name.dropFirst(usageEventPrefix.count)))
     }
+}
+
+nonisolated enum WidgetBlockStatus: String, Sendable {
+    case blocked
+    case partial
+    case unblocked
 }

@@ -1,0 +1,410 @@
+import FamilyControls
+import Foundation
+import Testing
+
+@testable import Normal
+
+@MainActor
+struct WidgetBackgroundSyncTests {
+    @Test func reconcileUpdatesWidgetBlockStatusWhenGroupTimerExpires() throws {
+        let suiteName = "widget-expiry-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let groupID = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let endDate = base.addingTimeInterval(900)
+
+        var manual = ManualBlockState()
+        manual.blockAll(selection, customDomains: [], at: base.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.saveTimedUnblocks([
+            try TimedUnblockDTO(
+                id: groupID.uuidString,
+                selectionData: selection.toData(),
+                endDate: endDate,
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: groupID),
+                isGroupUnblock: true,
+                startDate: base
+            )
+        ])
+        store.saveWidgetBlockStatuses([groupID.uuidString: .unblocked])
+
+        #expect(
+            widgetStore.groupState(forGroupId: groupID, now: base.addingTimeInterval(60)) == .unblocked(until: endDate)
+        )
+
+        let expiryNow = endDate.addingTimeInterval(5)
+        let plan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: [],
+            at: expiryNow
+        )
+
+        #expect(plan != nil)
+        #expect(store.loadTimedUnblocks().isEmpty)
+        #expect(shields.currentShields().applications == selection.applicationTokens)
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .blocked)
+        #expect(widgetStore.groupState(forGroupId: groupID, now: expiryNow) == .blocked)
+    }
+
+    @Test func reconcileUpdatesWidgetBlockStatusWhenActiveScheduleMaintainsUnblock() throws {
+        let suiteName = "widget-schedule-unblock-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let groupID = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 800_000_000))
+        let start = try #require(calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dayStart))
+        let expiry = try #require(calendar.date(bySettingHour: 9, minute: 30, second: 0, of: dayStart))
+        let weekday = calendar.component(.weekday, from: start)
+
+        var manual = ManualBlockState()
+        manual.blockAll(selection, customDomains: [], at: start.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+
+        let scheduleID = UUID()
+        store.saveSchedules([
+            try ScheduleDTO(
+                id: scheduleID,
+                name: "Morning Unblock",
+                selectionData: selection.toData(),
+                startHour: 9,
+                startMinute: 0,
+                durationMinutes: 120,
+                weekdays: [weekday],
+                shouldBlock: false,
+                isTimed: true,
+                customDomains: [],
+                isEnabled: true,
+                activatedAt: start.addingTimeInterval(-3600)
+            )
+        ])
+        store.saveTimedUnblocks([
+            try TimedUnblockDTO(
+                id: groupID.uuidString,
+                selectionData: selection.toData(),
+                endDate: expiry,
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: groupID),
+                isGroupUnblock: true,
+                startDate: start.addingTimeInterval(60)
+            )
+        ])
+        store.saveWidgetBlockStatuses([groupID.uuidString: .blocked])
+
+        let plan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: [SharedConstants.scheduleActivityName(for: scheduleID)],
+            at: expiry.addingTimeInterval(5)
+        )
+
+        #expect(plan != nil)
+        #expect(store.loadTimedUnblocks().isEmpty)
+        #expect(shields.currentShields().applications.isEmpty)
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .unblocked)
+        #expect(
+            widgetStore.groupState(forGroupId: groupID, now: expiry.addingTimeInterval(5)) == .unblocked(until: nil)
+        )
+    }
+
+    @Test func reconcileUpdatesWidgetBlockStatusesWhenScheduleStartsAndEnds() throws {
+        let suiteName = "widget-schedule-lifecycle-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let groupID = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: Date(timeIntervalSinceReferenceDate: 800_000_000))
+        let start = try #require(calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dayStart))
+        let end = try #require(calendar.date(bySettingHour: 11, minute: 0, second: 0, of: dayStart))
+        let weekday = calendar.component(.weekday, from: start)
+
+        let scheduleID = UUID()
+        store.saveSchedules([
+            try ScheduleDTO(
+                id: scheduleID,
+                name: "Work",
+                selectionData: selection.toData(),
+                startHour: 9,
+                startMinute: 0,
+                durationMinutes: 120,
+                weekdays: [weekday],
+                shouldBlock: true,
+                isTimed: true,
+                customDomains: [],
+                isEnabled: true,
+                activatedAt: start.addingTimeInterval(-3600)
+            )
+        ])
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(id: groupID, selectionData: try selection.toData(), customDomains: [])
+        ])
+        store.saveWidgetBlockStatuses([groupID.uuidString: .unblocked])
+
+        let activities: Set<String> = [SharedConstants.scheduleActivityName(for: scheduleID)]
+        let duringPlan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: activities,
+            at: start.addingTimeInterval(60)
+        )
+        #expect(duringPlan != nil)
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .blocked)
+
+        let afterPlan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: activities,
+            at: end.addingTimeInterval(60)
+        )
+        #expect(afterPlan != nil)
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .unblocked)
+    }
+
+    @Test func reconcileUpdatesCachedGroupStatusesIndependentlyWhenMainTimerExpires() throws {
+        let suiteName = "widget-main-expiry-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let mainSelection = TokenFixtures.selection(apps: [1, 2])
+        let groupA = UUID()
+        let groupB = UUID()
+        let groupC = UUID()
+        let groupD = UUID()
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let mainEnd = base.addingTimeInterval(900)
+        let activeGroupEnd = base.addingTimeInterval(1800)
+
+        var manual = ManualBlockState()
+        manual.blockAll(mainSelection, customDomains: [], at: base.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(
+                id: groupA,
+                selectionData: try TokenFixtures.selection(apps: [1]).toData(),
+                customDomains: []
+            ),
+            WidgetGroupSelectionDTO(
+                id: groupB,
+                selectionData: try TokenFixtures.selection(apps: [2]).toData(),
+                customDomains: []
+            ),
+            WidgetGroupSelectionDTO(
+                id: groupC,
+                selectionData: try TokenFixtures.selection(apps: [3]).toData(),
+                customDomains: []
+            ),
+            WidgetGroupSelectionDTO(
+                id: groupD,
+                selectionData: try TokenFixtures.selection(apps: [1, 3]).toData(),
+                customDomains: []
+            ),
+        ])
+        store.saveTimedUnblocks([
+            try TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: mainSelection.toData(),
+                endDate: mainEnd,
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false,
+                startDate: base
+            ),
+            try TimedUnblockDTO(
+                id: groupB.uuidString,
+                selectionData: TokenFixtures.selection(apps: [2]).toData(),
+                endDate: activeGroupEnd,
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: groupB),
+                isGroupUnblock: true,
+                startDate: base
+            ),
+        ])
+        store.saveWidgetBlockStatuses([
+            groupA.uuidString: .unblocked,
+            groupB.uuidString: .unblocked,
+            groupC.uuidString: .unblocked,
+            groupD.uuidString: .unblocked,
+        ])
+
+        let afterMainExpiry = mainEnd.addingTimeInterval(5)
+        let firstPlan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: [],
+            at: afterMainExpiry
+        )
+        #expect(firstPlan != nil)
+        #expect(widgetStore.blockStatus(forGroupId: groupA) == .blocked)
+        #expect(widgetStore.groupState(forGroupId: groupA, now: afterMainExpiry) == .blocked)
+        #expect(widgetStore.groupState(forGroupId: groupB, now: afterMainExpiry) == .unblocked(until: activeGroupEnd))
+        #expect(widgetStore.blockStatus(forGroupId: groupC) == .unblocked)
+        #expect(widgetStore.groupState(forGroupId: groupC, now: afterMainExpiry) == .unblocked(until: nil))
+        #expect(widgetStore.blockStatus(forGroupId: groupD) == .partial)
+        #expect(widgetStore.groupState(forGroupId: groupD, now: afterMainExpiry) == .blocked)
+
+        let afterAllExpiry = activeGroupEnd.addingTimeInterval(5)
+        let secondPlan = ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: [],
+            at: afterAllExpiry
+        )
+        #expect(secondPlan != nil)
+        #expect(widgetStore.blockStatus(forGroupId: groupA) == .blocked)
+        #expect(widgetStore.blockStatus(forGroupId: groupB) == .blocked)
+        #expect(widgetStore.groupState(forGroupId: groupB, now: afterAllExpiry) == .blocked)
+        #expect(widgetStore.blockStatus(forGroupId: groupC) == .unblocked)
+    }
+
+    @Test func widgetSyncSavesGroupSelectionsAndStatuses() throws {
+        let suiteName = "widget-sync-save-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let lockURL = FileManager.default.temporaryDirectory.appending(path: "widget-sync-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+
+        let store = SharedStore(defaults: defaults, lockURL: lockURL)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let screenTime = FakeScreenTimeService()
+        screenTime.stubBlockStatus = .all
+        let settings = Settings()
+        settings.enableCustomDomains = true
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]), customDomains: ["x.com"])
+
+        #expect(
+            WidgetSync.sync(
+                groups: [group],
+                keys: [],
+                settings: settings,
+                screenTimeService: screenTime,
+                sharedStore: store,
+                widgetStore: widgetStore,
+                reloadsTimelines: false
+            )
+        )
+
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
+        #expect(store.loadWidgetGroupSelections().first?.id == group.id)
+        #expect(store.loadWidgetGroupSelections().first?.customDomains == ["x.com"])
+    }
+
+    @Test func widgetSyncKeepsGroupCustomDomainsWhenCustomDomainsToggleIsOff() throws {
+        let suiteName = "widget-sync-domains-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let lockURL = FileManager.default.temporaryDirectory.appending(path: "widget-sync-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+
+        let store = SharedStore(defaults: defaults, lockURL: lockURL)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let screenTime = FakeScreenTimeService()
+        screenTime.stubBlockStatus = .none
+        let settings = Settings()
+        settings.enableCustomDomains = false
+        let domainOnlyGroup = AppGroup(name: "Web", selection: FamilyActivitySelection(), customDomains: ["x.com"])
+
+        #expect(
+            WidgetSync.sync(
+                groups: [domainOnlyGroup],
+                keys: [],
+                settings: settings,
+                screenTimeService: screenTime,
+                sharedStore: store,
+                widgetStore: widgetStore,
+                reloadsTimelines: false
+            )
+        )
+
+        #expect(store.loadWidgetGroupSelections().first?.customDomains == ["x.com"])
+    }
+
+    @Test func reconcileAppliesCustomDomainsToggleToCachedGroupStatuses() throws {
+        let suiteName = "widget-custom-domains-toggle-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = SharedStore(defaults: defaults)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let groupID = UUID()
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(
+                id: groupID,
+                selectionData: try TokenFixtures.selection(apps: [1]).toData(),
+                customDomains: ["x.com"]
+            )
+        ])
+        var manual = ManualBlockState()
+        manual.blockAll(TokenFixtures.selection(apps: [1]), customDomains: [], at: base.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+
+        store.setCustomDomainsEnabled(false)
+        ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: InMemoryShieldStore(startBlocked: false),
+            monitoredActivities: [],
+            at: base
+        )
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .blocked)
+
+        store.setCustomDomainsEnabled(true)
+        ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: InMemoryShieldStore(startBlocked: false),
+            monitoredActivities: [],
+            at: base
+        )
+        #expect(widgetStore.blockStatus(forGroupId: groupID) == .partial)
+    }
+
+    @Test func widgetSyncSkipsWritesWhenLockIsUnavailable() throws {
+        let suiteName = "widget-sync-locked-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let missingLock = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+        let store = SharedStore(defaults: defaults, lockURL: missingLock)
+        let widgetStore = WidgetSharedStore(defaults: defaults)
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]), customDomains: ["x.com"])
+        store.saveWidgetBlockStatuses([group.id.uuidString: .blocked])
+
+        let screenTime = FakeScreenTimeService()
+        screenTime.stubBlockStatus = .none
+
+        #expect(
+            !WidgetSync.sync(
+                groups: [group],
+                keys: [],
+                settings: Settings(),
+                screenTimeService: screenTime,
+                sharedStore: store,
+                widgetStore: widgetStore,
+                reloadsTimelines: false
+            )
+        )
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
+        #expect(store.loadWidgetGroupSelections().isEmpty)
+    }
+}

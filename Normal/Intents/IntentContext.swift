@@ -63,7 +63,13 @@ struct IntentContext {
     func syncExternalSurfaces(settings: Settings) {
         let groups = (try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         let keys = (try? keys()) ?? []
-        WidgetSync.sync(groups: groups, keys: keys, settings: settings, screenTimeService: screenTimeService)
+        _ = WidgetSync.sync(
+            groups: groups,
+            keys: keys,
+            settings: settings,
+            screenTimeService: screenTimeService,
+            sharedStore: timedUnblockService.sharedStore
+        )
         LiveActivityManager.reconcile(
             timedUnblockService: timedUnblockService,
             groups: groups,

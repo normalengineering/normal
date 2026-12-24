@@ -29,6 +29,10 @@ nonisolated protocol SharedStoreProviding: Sendable {
     func loadUsageLimitConfig() -> UsageLimitConfig
     func saveManualBlockState(_ state: ManualBlockState)
     func loadManualBlockState() -> ManualBlockState?
+    func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus]
+    func saveWidgetBlockStatuses(_ statuses: [String: WidgetBlockStatus])
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO]
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO])
 }
 
 nonisolated extension SharedStoreProviding {
