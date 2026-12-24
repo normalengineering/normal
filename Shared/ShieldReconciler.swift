@@ -6,28 +6,6 @@ nonisolated protocol ShieldApplying: AnyObject {
     func apply(_ plan: ShieldPlan)
 }
 
-nonisolated enum SharedFileLock {
-    private static var defaultURL: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroupID)?
-            .appending(path: "shields.lock")
-    }
-
-    static func withLock<T>(at url: URL? = nil, _ body: () throws -> T) rethrows -> T? {
-        guard let path = (url ?? defaultURL)?.path(percentEncoded: false) else { return try body() }
-        let descriptor = open(path, O_CREAT | O_RDWR, 0o644)
-        guard descriptor >= 0 else {
-            return errno == EPERM || errno == EACCES ? nil : try body()
-        }
-        defer { close(descriptor) }
-        while flock(descriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else { return try body() }
-        }
-        defer { flock(descriptor, LOCK_UN) }
-        return try body()
-    }
-}
-
 nonisolated enum ShieldReconciler {
     @discardableResult
     static func reconcile(
@@ -35,10 +13,9 @@ nonisolated enum ShieldReconciler {
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
         at date: Date = .now,
-        lockURL: URL? = nil,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        SharedFileLock.withLock(at: lockURL) {
+        SharedFileLock.withLock(at: sharedStore.lockURL) {
             let schedules = sharedStore.loadSchedules()
                 .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             let timedUnblocks = sharedStore.loadTimedUnblocks()
@@ -71,6 +48,10 @@ nonisolated enum ShieldReconciler {
             )
             if plan.differs(from: current) {
                 shields.apply(plan)
+            }
+            let expired = timedUnblocks.filter { $0.endDate <= date }
+            if !expired.isEmpty {
+                sharedStore.removeTimedUnblocks(matching: expired)
             }
             return plan
         }

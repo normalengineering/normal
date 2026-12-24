@@ -149,6 +149,7 @@ struct ShieldReconcilerTests {
         let lockURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).lock")
         defer { try? FileManager.default.removeItem(at: lockURL) }
         let store = FakeSharedStore()
+        store.lockURL = lockURL
         store.manualBlockState = ManualBlockState()
         let shields = RecordingShields()
         shields.readDelay = 0.01
@@ -156,7 +157,7 @@ struct ShieldReconcilerTests {
         await withTaskGroup(of: Void.self) { group in
             for id in UInt8(1)...8 {
                 group.addTask {
-                    ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], lockURL: lockURL) {
+                    ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: []) {
                         $0.block(TokenFixtures.selection(apps: [id]), customDomains: [], at: .now)
                     }
                 }

@@ -2,12 +2,14 @@ import Foundation
 
 struct SharedStore: SharedStoreProviding, Sendable {
     private nonisolated(unsafe) let defaults: UserDefaults
+    let lockURL: URL?
 
-    init(defaults: UserDefaults? = nil) {
+    init(defaults: UserDefaults? = nil, lockURL: URL? = nil) {
         self.defaults =
             defaults
             ?? UserDefaults(suiteName: SharedConstants.appGroupID)
             ?? UserDefaults.standard
+        self.lockURL = lockURL
     }
 
     func loadTimedUnblocks() -> [TimedUnblockDTO] {
@@ -20,19 +22,6 @@ struct SharedStore: SharedStoreProviding, Sendable {
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         let data = try? PropertyListEncoder().encode(unblocks)
         defaults.set(data, forKey: SharedConstants.DefaultsKey.timedUnblocks)
-    }
-
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == unblock.id }
-        current.append(unblock)
-        saveTimedUnblocks(current)
-    }
-
-    func removeTimedUnblock(id: String) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == id }
-        saveTimedUnblocks(current)
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {

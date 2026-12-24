@@ -3,6 +3,7 @@ import Foundation
 @testable import Normal
 
 final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
+    var lockURL: URL?
     var timedUnblocks: [TimedUnblockDTO] = []
     var schedules: [ScheduleDTO] = []
     var scheduleOverrideActive = false
@@ -22,15 +23,6 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
 
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         timedUnblocks = unblocks
-    }
-
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        timedUnblocks.removeAll { $0.id == unblock.id }
-        timedUnblocks.append(unblock)
-    }
-
-    func removeTimedUnblock(id: String) {
-        timedUnblocks.removeAll { $0.id == id }
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
