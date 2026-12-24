@@ -582,6 +582,41 @@ final class BlockingUITests: XCTestCase {
         XCTAssertTrue(app.switches["schedule.enabledToggle"].exists, "Schedule enable toggle should exist")
     }
 
+    func testWebsiteOnlyScheduleCanBeCreated() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Schedules").tap()
+        let add = app.buttons["Add Schedule"]
+        require(add, "Schedules should allow adding when only Custom Websites are selected")
+        XCTAssertTrue(add.isEnabled, "Add Schedule should be enabled for website-only selections")
+        add.tap()
+
+        let nameField = app.textFields["schedule.nameField"]
+        require(nameField, "New Schedule form should open")
+        nameField.tap()
+        nameField.typeText("Web Only")
+
+        let websitesLink = app.buttons["customDomains.subsetLink"]
+        require(websitesLink, "Custom Domains picker should appear")
+        websitesLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Seeded custom domain should be selectable")
+        domainRow.tap()
+
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+        let save = app.buttons["Save"]
+        require(save, "Save button should be reachable")
+        XCTAssertTrue(save.isEnabled, "Save should enable once a custom website is selected")
+        save.tap()
+
+        require(app.staticTexts["Web Only"], "Saved website-only schedule should appear in Schedules")
+        require(
+            app.descendants(matching: .any)["selectionIcons.row"].firstMatch,
+            "The card should show the saved website"
+        )
+    }
+
     func testDuplicateScheduleAddsDisabledCopy() {
         let app = launch(["-uiTestSeedSchedule"])
 

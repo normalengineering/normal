@@ -68,7 +68,7 @@ When `activeShieldCount() > 0` in the default store:
 
 ## Schedules
 
-- **Role & prerequisites:** Automate recurring block/unblock subsets (`Timed` window or `Permanent` trigger). Requires non-empty main app selection, ≥1 global key, `activeShieldCount() == 0`, ≥1 weekday, and ≥15m duration (timed). Each enabled schedule takes 1 repeating `DeviceActivityCenter` slot.
+- **Role & prerequisites:** Automate recurring block/unblock subsets (`Timed` window or `Permanent` trigger). Requires at least one app, website, category, or enabled Custom Website in App Select, ≥1 global key, `activeShieldCount() == 0`, ≥1 weekday, and ≥15m duration (timed). Each enabled schedule takes 1 repeating `DeviceActivityCenter` slot.
 - **Midnight wrap & DST:** `end <= start` wraps to the next day (the resolver uses the full 24h duration; only the registered `DeviceActivitySchedule` monitor window caps at `23h 59m 59s`). Weekdays match the **start day**. Timed ends use local wall-clock time across DST.
 - **Timed vs. Permanent & overlap:** Timed schedules apply only during `[start, end)` and revert afterward; Permanent schedules hold until superseded (effective window floored to 15m). On overlap, the **later-starting schedule overtakes** the earlier one for its duration (either direction) and reverts when the inner window ends; exact ties go to Block.
 - **Save, rename & heartbeat:** Enabling or changing a timed schedule's rules bumps `activatedAt = now`; renaming never does and never clears manual overrides. Register `reblockHeartbeat` before schedules so it claims a slot first; while `reblockHeartbeat` is active, overflowing schedules still save and run up to 30m late with a warning.

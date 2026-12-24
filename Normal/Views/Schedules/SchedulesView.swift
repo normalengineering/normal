@@ -10,11 +10,12 @@ struct SchedulesView: View {
     private var schedules: [BlockSchedule]
     @Query private var selectedApps: [SelectedApps]
     @Query private var keys: [Key]
+    @Query private var allSettings: [Settings]
 
     @State private var isShowingSheet = false
 
-    private var hasAppSelection: Bool {
-        selectedApps.first?.selection.isEmpty == false
+    private var hasItemsToBlock: Bool {
+        selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
     private var isBlocked: Bool {
@@ -26,7 +27,7 @@ struct SchedulesView: View {
     }
 
     private var canAdd: Bool {
-        hasAppSelection && hasGlobalKey && !isBlocked
+        hasItemsToBlock && hasGlobalKey && !isBlocked
     }
 
     var body: some View {
@@ -84,7 +85,7 @@ struct SchedulesView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if !hasAppSelection {
+        if !hasItemsToBlock {
             ContentUnavailableView(
                 "Select Apps First",
                 systemImage: "app.dashed",
