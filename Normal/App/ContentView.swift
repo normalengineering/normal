@@ -41,6 +41,14 @@ struct ContentView: View {
         .onChange(of: onboardingService.isOnboardingActive, onOnboardingCompleted)
         .onChange(of: usageLimits.count) { _, _ in reregisterUsageLimits() }
         .onChange(of: settings?.usageLimitConfig) { _, _ in reregisterUsageLimits() }
+        .onChange(of: settings?.enableCustomDomains ?? false) { _, enabled in
+            scheduleService.mirrorCustomDomainsEnabled(enabled)
+            if settings?.hasCompletedOnboarding == true {
+                reregisterSchedules()
+            } else {
+                screenTimeService.reconcile()
+            }
+        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task { await screenTimeService.checkAuthorizationStatus() }
@@ -79,16 +87,21 @@ struct ContentView: View {
         selectedApps.first?.effectiveConstraint(customDomainsEnabled: settings?.enableCustomDomains ?? false)
     }
 
-    /// Re-registers every `DeviceActivity` we depend on. Usage limits ride along
-    /// with schedules: their threshold events use `includesPastActivity`, so
-    /// re-registering mid-day cannot hand back an allowance already spent.
-    private func reregisterActivities() {
+    private func reregisterSchedules() {
         guard settings?.hasCompletedOnboarding == true else { return }
         scheduleService.registerAll(
             schedules,
             screenTimeService: screenTimeService,
             constrainedTo: mainSelectionConstraint
         )
+    }
+
+    /// Re-registers every `DeviceActivity` we depend on. Usage limits ride along
+    /// with schedules: their threshold events use `includesPastActivity`, so
+    /// re-registering mid-day cannot hand back an allowance already spent.
+    private func reregisterActivities() {
+        guard settings?.hasCompletedOnboarding == true else { return }
+        reregisterSchedules()
         reregisterUsageLimits()
     }
 
