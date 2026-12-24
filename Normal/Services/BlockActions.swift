@@ -203,6 +203,7 @@ enum BlockActions {
         }
         return true
     }
+
     static func emergencyUnblock(
         schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
