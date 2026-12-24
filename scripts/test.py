@@ -260,6 +260,8 @@ def filter_candidates(
 ) -> List[Dict[str, object]]:
     if not devices:
         return []
+    if mode == "ui" and runtimes is not None and not runtimes:
+        return []
 
     def sort_key(dev: Dict[str, object]) -> Tuple[object, ...]:
         ver = dev["version"]
@@ -557,6 +559,12 @@ def main(argv: Sequence[str]) -> int:
         return 2
 
     runtimes = list_available_ios_runtimes()
+    if args.mode == "ui" and not runtimes:
+        print(
+            "ERROR: No available iOS runtimes found. If running inside a sandbox, re-run outside the sandbox.",
+            file=sys.stderr,
+        )
+        return 2
     devices = list_available_iphones()
     if not devices:
         print(
