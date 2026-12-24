@@ -142,6 +142,12 @@ final class TimedUnblockService {
         syncHeartbeat()
     }
 
+    private enum SelectionUpdateOutcome {
+        case updated
+        case failed
+        case stale(clearOnly: Bool)
+    }
+
     func updateMainSelection(
         _ selection: FamilyActivitySelection,
         customDomains: [String] = [],
@@ -153,34 +159,49 @@ final class TimedUnblockService {
                 || sharedStore.findTimedUnblock(activityName: activityName) != nil
         else { return true }
         guard let selectionData = try? selection.toData() else { return false }
-        return withLock {
-            let now = clock()
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName), existing.endDate > now
-            else { return true }
-            let previous =
-                (try? FamilyActivitySelection.fromData(existing.selectionData))
-                ?? FamilyActivitySelection()
-            guard
-                screenTimeService.updateMainList(
-                    from: previous,
-                    customDomains: existing.customDomains,
-                    to: selection,
+        let outcome: SelectionUpdateOutcome =
+            withLock {
+                let now = clock()
+                guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
+                    existing.endDate > now
+                else {
+                    return .stale(clearOnly: false)
+                }
+                let previous =
+                    (try? FamilyActivitySelection.fromData(existing.selectionData))
+                    ?? FamilyActivitySelection()
+                guard
+                    screenTimeService.updateMainList(
+                        from: previous,
+                        customDomains: existing.customDomains,
+                        to: selection,
+                        customDomains: customDomains,
+                        addedBlockedAsOf: (existing.startDate ?? now).addingTimeInterval(-1)
+                    )
+                else { return .failed }
+                persist(
+                    id: Self.mainID,
+                    selectionData: selectionData,
                     customDomains: customDomains,
-                    addedBlockedAsOf: (existing.startDate ?? now).addingTimeInterval(-1)
+                    startDate: existing.startDate,
+                    endDate: existing.endDate,
+                    activityName: activityName,
+                    isGroupUnblock: false,
+                    blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
                 )
-            else { return false }
-            persist(
-                id: Self.mainID,
-                selectionData: selectionData,
-                customDomains: customDomains,
-                startDate: existing.startDate,
-                endDate: existing.endDate,
-                activityName: activityName,
-                isGroupUnblock: false,
-                blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
-            )
+                return .updated
+            } ?? .failed
+        switch outcome {
+        case .updated:
             return true
-        } ?? false
+        case .failed:
+            return false
+        case .stale:
+            cancelExpiration(id: Self.mainID)
+            activeUnblocks.removeValue(forKey: Self.mainID)
+            reconcile(screenTimeService: screenTimeService)
+            return true
+        }
     }
 
     func updateGroupSelection(
@@ -195,20 +216,40 @@ final class TimedUnblockService {
                 || sharedStore.findTimedUnblock(activityName: activityName) != nil
         else { return true }
         guard let selectionData = try? selection.toData() else { return false }
-        return withLock {
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName), existing.endDate > clock()
-            else { return true }
-            persist(
-                id: id,
-                selectionData: selectionData,
-                customDomains: customDomains,
-                startDate: existing.startDate,
-                endDate: existing.endDate,
-                activityName: activityName,
-                isGroupUnblock: true
-            )
+        let outcome: SelectionUpdateOutcome =
+            withLock {
+                let now = clock()
+                guard let existing = sharedStore.findTimedUnblock(activityName: activityName) else {
+                    return .stale(clearOnly: true)
+                }
+                guard existing.endDate > now else {
+                    return .stale(clearOnly: false)
+                }
+                persist(
+                    id: id,
+                    selectionData: selectionData,
+                    customDomains: customDomains,
+                    startDate: existing.startDate,
+                    endDate: existing.endDate,
+                    activityName: activityName,
+                    isGroupUnblock: true
+                )
+                return .updated
+            } ?? .failed
+        switch outcome {
+        case .updated:
             return true
-        } ?? false
+        case .failed:
+            return false
+        case .stale(let clearOnly):
+            if clearOnly {
+                cancelExpiration(id: id)
+                activeUnblocks.removeValue(forKey: id)
+            } else {
+                expire(id: id)
+            }
+            return true
+        }
     }
 
     private func startTimedUnblock(
@@ -341,27 +382,36 @@ final class TimedUnblockService {
     }
 
     private func expire(id: String) {
-        let rescheduled: Date?? = withLock {
+        let outcome: (rescheduled: Date?, activeActivityNames: Set<String>)? = withLock {
             let now = clock()
             let matching = sharedStore.loadTimedUnblocks().filter { $0.id == id }
             if let active = matching.first(where: { $0.endDate > now }) {
                 activeUnblocks[id] = active.endDate
-                return active.endDate
+                return (active.endDate, Set(sharedStore.loadTimedUnblocks().map(\.activityName)))
             }
             activeUnblocks.removeValue(forKey: id)
             expirationTasks.removeValue(forKey: id)
             onExpiration(now)
             sharedStore.removeTimedUnblocks(matching: matching.filter { $0.endDate <= now })
-            return nil
+            return (nil, Set(sharedStore.loadTimedUnblocks().map(\.activityName)))
         }
-        if let rescheduled {
-            if let endDate = rescheduled {
+        if let outcome {
+            if let endDate = outcome.rescheduled {
                 scheduleExpiration(id: id, at: endDate)
             }
+            stopOrphanedTimedUnblockActivities(keeping: outcome.activeActivityNames)
             syncHeartbeat()
         } else {
             activeUnblocks.removeValue(forKey: id)
             scheduleExpirationRetry(id: id)
+        }
+    }
+
+    private func stopOrphanedTimedUnblockActivities(keeping activeActivityNames: Set<String>) {
+        let orphaned = activityCenter.monitoredActivityNames
+            .filter { SharedConstants.isTimedUnblockActivity($0) && !activeActivityNames.contains($0) }
+        if !orphaned.isEmpty {
+            activityCenter.stopMonitoring(orphaned.map { DeviceActivityName($0) })
         }
     }
 
@@ -435,7 +485,7 @@ final class TimedUnblockService {
     }
 
     func reconcile(screenTimeService: any ScreenTimeProviding) {
-        let activeToSchedule: [(String, Date)]? = withLock {
+        let result: (activeToSchedule: [(String, Date)], activeActivityNames: Set<String>)? = withLock {
             let now = clock()
             let expired = sharedStore.loadTimedUnblocks().filter { $0.endDate <= now }
             screenTimeService.reconcile(at: now)
@@ -451,12 +501,13 @@ final class TimedUnblockService {
                 activeUnblocks[unblock.id] = unblock.endDate
                 toSchedule.append((unblock.id, unblock.endDate))
             }
-            return toSchedule
+            return (toSchedule, Set(stored.map(\.activityName)))
         }
-        if let activeToSchedule {
-            for (id, endDate) in activeToSchedule {
+        if let result {
+            for (id, endDate) in result.activeToSchedule {
                 scheduleExpiration(id: id, at: endDate)
             }
+            stopOrphanedTimedUnblockActivities(keeping: result.activeActivityNames)
             syncHeartbeat()
         } else {
             let now = clock()

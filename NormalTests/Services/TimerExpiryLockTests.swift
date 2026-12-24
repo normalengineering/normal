@@ -437,4 +437,128 @@ struct TimerExpiryLockTests {
         #expect(activity.registeredSchedule(for: groupActivity) == originalSchedule)
         #expect(store.timedUnblocks == originalStored)
     }
+
+    @Test func reconcileSweepsOrphanedTimedUnblockActivitiesWithoutHoldingLock() throws {
+        let lockURL = FileManager.default.temporaryDirectory.appending(path: "orphan-\(UUID().uuidString).lock")
+        defer { try? FileManager.default.removeItem(at: lockURL) }
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = FakeSharedStore()
+        store.lockURL = lockURL
+        let activity = FakeDeviceActivityCenter()
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { base },
+            onExpirationAt: { _ in }
+        )
+
+        let activeGroup = UUID()
+        let orphanedGroup = UUID()
+        let scheduleID = UUID()
+        let window = DeviceActivityScheduleFactory.window(from: base, to: base.addingTimeInterval(900))
+        let activeGroupName = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: activeGroup))
+        let orphanedGroupName = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: orphanedGroup))
+        let orphanedMainName = DeviceActivityName(SharedConstants.mainTimedUnblockActivityName)
+        let scheduleName = DeviceActivityName(SharedConstants.scheduleActivityName(for: scheduleID))
+        let usageName = DeviceActivityName(SharedConstants.usageLimitsActivityName)
+
+        try service.startGroup(
+            duration: .fifteenMinutes,
+            groupId: activeGroup,
+            selection: TokenFixtures.selection(apps: [1]),
+            screenTimeService: FakeScreenTimeService()
+        )
+        try activity.startMonitoring(orphanedGroupName, during: window, events: [:])
+        try activity.startMonitoring(orphanedMainName, during: window, events: [:])
+        try activity.startMonitoring(scheduleName, during: window, events: [:])
+        try activity.startMonitoring(usageName, during: window, events: [:])
+
+        var stopLockStates: [Bool] = []
+        activity.didStop = { _ in
+            stopLockStates.append(self.canAcquireNonBlockingLock(at: lockURL))
+        }
+
+        service.reconcile(screenTimeService: FakeScreenTimeService())
+
+        #expect(activity.registeredSchedule(for: orphanedGroupName) == nil)
+        #expect(activity.registeredSchedule(for: orphanedMainName) == nil)
+        #expect(activity.registeredSchedule(for: activeGroupName) != nil)
+        #expect(activity.registeredSchedule(for: scheduleName) != nil)
+        #expect(activity.registeredSchedule(for: usageName) != nil)
+        #expect(!stopLockStates.isEmpty)
+        #expect(stopLockStates.allSatisfy { $0 })
+    }
+
+    @Test func updateMainSelectionDoesNotResurrectOrDiffEmptyAfterMonitorPrunedTimer() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let suiteName = "pruned-main-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let initialSelection = TokenFixtures.selection(apps: [1, 2])
+        let updatedSelection = TokenFixtures.selection(apps: [1])
+        let screenTime = ScreenTimeService(
+            defaults: defaults,
+            shield: shields,
+            sharedStore: store,
+            activityCenter: activity,
+            clock: { base }
+        )
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { base },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
+
+        #expect(
+            screenTime.blockAll(
+                selection: initialSelection,
+                customDomains: ["a.com"],
+                blockAllPreventsAppDelete: false
+            )
+        )
+        try service.startMain(
+            duration: .fifteenMinutes,
+            selection: initialSelection,
+            customDomains: ["a.com"],
+            screenTimeService: screenTime
+        )
+        store.timedUnblocks = []
+
+        #expect(service.updateMainSelection(updatedSelection, customDomains: [], screenTimeService: screenTime))
+
+        #expect(!service.isMainUnblockActive)
+        #expect(store.timedUnblocks.isEmpty)
+        #expect(shields.currentShields().applications == initialSelection.applicationTokens)
+    }
+
+    @Test func updateGroupSelectionDoesNotResurrectAfterMonitorPrunedTimer() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        let groupID = UUID()
+        let service = TimedUnblockService(
+            activityCenter: activity,
+            sharedStore: store,
+            clock: { base },
+            onExpirationAt: { _ in }
+        )
+
+        try service.startGroup(
+            duration: .fifteenMinutes,
+            groupId: groupID,
+            selection: TokenFixtures.selection(apps: [1]),
+            screenTimeService: FakeScreenTimeService()
+        )
+        store.timedUnblocks = []
+
+        #expect(service.updateGroupSelection(groupId: groupID, selection: TokenFixtures.selection(apps: [2])))
+
+        #expect(!service.isGroupUnblockActive(groupId: groupID))
+        #expect(store.timedUnblocks.isEmpty)
+    }
 }

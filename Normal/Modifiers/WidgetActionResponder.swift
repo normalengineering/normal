@@ -71,7 +71,12 @@ private struct WidgetActionResponder: ViewModifier {
             .onOpenURL { coordinator.handle(url: $0) }
             .onChange(of: coordinator.pendingAction) { _, request in resolve(request) }
             .onChange(of: unlockInbox.pending, initial: true) { _, _ in takeInboxRequest() }
-            .onChange(of: scenePhase) { _, _ in takeInboxRequest() }
+            .onChange(of: scenePhase) { _, newPhase in
+                takeInboxRequest()
+                if newPhase == .active {
+                    syncGroups()
+                }
+            }
             .onChange(of: screenTimeService.authorizationState) { _, _ in takeInboxRequest() }
             .onChange(of: groupSnapshots) { _, _ in syncGroups() }
             .onChange(of: customDomainsEnabled) { _, _ in syncWidget() }

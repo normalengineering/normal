@@ -95,6 +95,8 @@ struct StorageLockPropagationTests {
             selection: selection,
             screenTimeService: s.screenTime
         )
+        stopLockStates.removeAll()
+        s.activity.stopCalls.removeAll()
         #expect(
             BlockActions.blockGroup(
                 group,
@@ -103,6 +105,12 @@ struct StorageLockPropagationTests {
                 timedUnblockService: s.timedUnblock
             )
         )
+        #expect(
+            s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
+                .contains(SharedConstants.groupTimedUnblockActivityName(for: group.id))
+        )
+        #expect(!stopLockStates.isEmpty)
+        #expect(stopLockStates.allSatisfy { $0 })
 
         now = base.addingTimeInterval(60)
         try s.timedUnblock.startMain(
