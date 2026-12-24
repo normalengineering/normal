@@ -77,7 +77,7 @@ struct TimedUnblockLiveActivity: Widget {
         finished: Bool
     ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(context.attributes.title)
+            Text(context.state.title ?? context.attributes.title)
                 .font(.headline)
                 .lineLimit(1)
             Text(finished ? "Blocked" : "Unblocked")

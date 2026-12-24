@@ -49,7 +49,8 @@ enum LiveActivityManager {
 
         for id in plan.toUpdate {
             guard let activity = runningByID[id], let endDate = active[id] else { continue }
-            Task { await activity.update(content(endingAt: endDate)) }
+            let title = titles[id] ?? activity.content.state.title
+            Task { await activity.update(content(endingAt: endDate, title: title)) }
         }
 
         for id in plan.toStart {
@@ -63,6 +64,15 @@ enum LiveActivityManager {
         }
     }
 
+    @MainActor
+    static func updateTitles(groups: [AppGroup]) {
+        for activity in Activity<TimedUnblockActivityAttributes>.activities where isRunning(activity.activityState) {
+            guard let group = groups.first(where: { $0.id.uuidString == activity.attributes.unblockID }) else { continue }
+            let renamed = content(endingAt: activity.content.state.endDate, title: group.name)
+            Task { await activity.update(renamed) }
+        }
+    }
+
     static func isRunning(_ state: ActivityState) -> Bool {
         switch state {
         case .ended, .dismissed:
@@ -73,10 +83,11 @@ enum LiveActivityManager {
     }
 
     private static func content(
-        endingAt endDate: Date
+        endingAt endDate: Date,
+        title: String? = nil
     ) -> ActivityContent<TimedUnblockActivityAttributes.ContentState> {
         ActivityContent(
-            state: .init(endDate: endDate),
+            state: .init(endDate: endDate, title: title),
             staleDate: endDate,
             relevanceScore: -endDate.timeIntervalSinceReferenceDate
         )

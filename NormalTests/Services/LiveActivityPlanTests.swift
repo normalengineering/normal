@@ -1,4 +1,5 @@
 import ActivityKit
+import Foundation
 import Testing
 
 @testable import Normal
@@ -55,5 +56,15 @@ struct LiveActivityPlanTests {
         #expect(LiveActivityManager.isRunning(.stale))
         #expect(!LiveActivityManager.isRunning(.ended))
         #expect(!LiveActivityManager.isRunning(.dismissed))
+    }
+
+    @Test func activityStartedBeforeAnAppUpdateStillDecodes() throws {
+        let decoded = try JSONDecoder().decode(
+            TimedUnblockActivityAttributes.ContentState.self,
+            from: Data("{\"endDate\":800000000}".utf8)
+        )
+
+        #expect(decoded.endDate == Date(timeIntervalSinceReferenceDate: 800_000_000))
+        #expect(decoded.title == nil)
     }
 }
