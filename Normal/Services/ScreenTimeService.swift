@@ -154,7 +154,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         let removedDomains = Array(oldNormalized.subtracting(newNormalized))
         let addedSelection = newSelection.subtracting(oldSelection)
         let addedDomains = Array(newNormalized.subtracting(oldNormalized))
-        let emptied = newSelection.isEmpty && newNormalized.isEmpty
+        let emptied = oldSelection != newSelection && newSelection.isEmpty && newNormalized.isEmpty
         let clearAllApps = newSelection.applicationTokens.isEmpty && (!oldSelection.applicationTokens.isEmpty || emptied)
         let clearAllWebDomains =
             newSelection.webDomainTokens.isEmpty && (!oldSelection.webDomainTokens.isEmpty || emptied)

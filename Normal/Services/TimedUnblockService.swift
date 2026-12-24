@@ -184,6 +184,17 @@ final class TimedUnblockService {
         return activityNames
     }
 
+    func clearStoredMainTimer() -> String? {
+        let activityName = SharedConstants.mainTimedUnblockActivityName
+        let hadTimer =
+            activeUnblocks[Self.mainID] != nil || sharedStore.findTimedUnblock(activityName: activityName) != nil
+        guard hadTimer else { return nil }
+        sharedStore.removeTimedUnblock(id: Self.mainID)
+        cancelExpiration(id: Self.mainID)
+        activeUnblocks.removeValue(forKey: Self.mainID)
+        return activityName
+    }
+
     func clearStoredGroupTimer(groupId: UUID) -> String? {
         let id = groupId.uuidString
         let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
@@ -248,6 +259,7 @@ final class TimedUnblockService {
     func pruneStoredGroupUnblocks(
         removing confirmedRemovals: FamilyActivitySelection,
         constrainedTo main: SelectionConstraint,
+        pruneSelection: Bool = true,
         at date: Date
     ) -> (changed: Bool, stoppedActivities: [String]) {
         var changed = false
@@ -263,11 +275,14 @@ final class TimedUnblockService {
                 continue
             }
             let hadItems = !existingSelection.isEmpty || !existing.customDomains.isEmpty
-            let effectiveSelection = main.constrain(
-                existingSelection,
-                previous: existingSelection,
-                confirmedRemovals: confirmedRemovals
-            )
+            let effectiveSelection =
+                pruneSelection
+                ? main.constrain(
+                    existingSelection,
+                    previous: existingSelection,
+                    confirmedRemovals: confirmedRemovals
+                )
+                : existingSelection
             let effectiveDomains = main.intersect(existing.customDomains)
             if hadItems, effectiveSelection.isEmpty, effectiveDomains.isEmpty {
                 if let stopped = clearStoredGroupTimer(groupId: groupID) {

@@ -404,4 +404,29 @@ struct CustomWebsitesToggleTests {
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains == Set(domains))
     }
+
+    @Test func togglingCustomDomainsOnDomainOnlyAppSelectPreservesAppOnlyGroupBlockAndTimer() throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["reddit.com"], startingAt: 9)
+        let appGroup = h.group([1])
+        h.blockGroup(appGroup)
+        h.passTime(to: h.at(10, 0))
+        try h.unblockGroupTimed(appGroup, .thirtyMinutes)
+        #expect(h.blocked.isEmpty)
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: appGroup.id))
+
+        h.passTime(to: h.at(10, 5))
+        #expect(h.setCustomDomainsEnabled(false))
+        #expect(!h.settings.enableCustomDomains)
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: appGroup.id))
+        #expect(h.blocked.isEmpty)
+
+        h.passTime(to: h.at(10, 10))
+        #expect(h.setCustomDomainsEnabled(true))
+        #expect(h.settings.enableCustomDomains)
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: appGroup.id))
+
+        h.wake(at: h.at(10, 35))
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains.isEmpty)
+    }
 }

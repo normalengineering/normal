@@ -202,6 +202,7 @@ enum BlockActions {
         requireNoActiveShields: Bool = false
     ) -> Bool {
         guard let newSelectionData = try? newConstraint.selection.toData() else { return false }
+        let selectionChanged = oldConstraint.selection != newConstraint.selection
         let confirmedRemovals = oldConstraint.selection.confirmedRemovals(movingTo: newConstraint.selection)
         let becameEmpty = newConstraint.selection.isEmpty && newConstraint.effectiveCustomDomains.isEmpty
         let customDomainsToggled = oldConstraint.customDomainsEnabled != newConstraint.customDomainsEnabled
@@ -232,11 +233,18 @@ enum BlockActions {
 
                 let stopped: [String]
                 let changedTimers: Bool
-                if becameEmpty {
+                if becameEmpty, selectionChanged {
                     stopped = timedUnblockService.clearStoredTimers()
                     changedTimers = !stopped.isEmpty
                 } else {
-                    if let activeMainTimer {
+                    var stoppedList: [String] = []
+                    var mainChanged = false
+                    if becameEmpty {
+                        if let mainStopped = timedUnblockService.clearStoredMainTimer() {
+                            stoppedList.append(mainStopped)
+                            mainChanged = true
+                        }
+                    } else if let activeMainTimer {
                         timedUnblockService.persistMainSelection(
                             selectionData: newSelectionData,
                             customDomains: newConstraint.effectiveCustomDomains,
@@ -248,10 +256,12 @@ enum BlockActions {
                     let prune = timedUnblockService.pruneStoredGroupUnblocks(
                         removing: confirmedRemovals,
                         constrainedTo: newConstraint,
+                        pruneSelection: selectionChanged,
                         at: schedulePlan.now
                     )
-                    stopped = prune.stoppedActivities
-                    changedTimers = prune.changed
+                    stoppedList.append(contentsOf: prune.stoppedActivities)
+                    stopped = stoppedList
+                    changedTimers = mainChanged || prune.changed
                 }
 
                 if customDomainsToggled {
