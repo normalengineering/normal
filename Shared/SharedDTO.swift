@@ -50,9 +50,10 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     var isEnabled: Bool?
     var activatedAt: Date?
 
-    private let encodedCustomDomains: [String]?
+    private var encodedCustomDomains: [String]?
     var customDomains: [String] {
-        encodedCustomDomains ?? []
+        get { encodedCustomDomains ?? [] }
+        set { encodedCustomDomains = newValue }
     }
 
     init(

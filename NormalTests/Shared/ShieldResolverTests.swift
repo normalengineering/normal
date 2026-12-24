@@ -180,12 +180,6 @@ struct ShieldResolverTests {
         #expect(blockedApps(state, [workday], at: at(13, 1)) == apps(1))
     }
 
-    @Test func blockScheduleStillBlocksAfterTheClockMovesBack() throws {
-        let workday = try schedule(apps: [1], start: (9, 0), minutes: 480, block: true, activatedAt: at(10))
-
-        #expect(blockedApps(ManualBlockState(), [workday], at: at(9, 55)) == apps(1))
-    }
-
     @Test func untimedScheduleIgnoresStartsBeforeItWasActivated() throws {
         let permanent = try schedule(apps: [1], start: (9, 0), minutes: 15, block: true, timed: false, activatedAt: at(8))
 

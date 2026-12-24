@@ -65,6 +65,7 @@ final class BlockingHarness {
         }
         container.mainContext.insert(settings)
         container.mainContext.insert(main)
+        try! container.mainContext.save()
     }
 
     func at(_ hour: Int, _ minute: Int = 0, dayOffset: Int = 0) -> Date {
@@ -211,6 +212,7 @@ final class BlockingHarness {
             customDomains: domains
         )
         container.mainContext.insert(schedule)
+        try container.mainContext.save()
         schedules.append(schedule)
         try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
         return schedule

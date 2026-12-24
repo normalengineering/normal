@@ -289,15 +289,30 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked == h.apps(1))
     }
 
-    @Test func turningOnCustomWebsitesNeverBlocksARemovedWebsite() throws {
+    @Test(arguments: [[], [1]] as [[UInt8]])
+    func turningOnCustomWebsitesNeverBlocksARemovedWebsite(apps: [UInt8]) throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
-        try h.addSchedule([], domains: ["a.com"], from: (9, 0), minutes: 60, block: true)
+        try h.addSchedule(apps, domains: ["a.com"], from: (9, 0), minutes: 60, block: true)
         h.updateMain(domains: [])
         h.setCustomWebsites(false)
 
         h.passTime(to: h.at(9, 5))
         h.setCustomWebsites(true)
 
+        #expect(h.blockedDomains.isEmpty)
+    }
+
+    @Test func turningOnCustomWebsitesKeepsARunningUnblockScheduleOpen() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com", "b.com"])
+        try h.addSchedule([1], domains: ["b.com"], from: (9, 0), minutes: 480, block: true)
+        try h.addSchedule([1], domains: ["a.com", "b.com"], from: (12, 0), minutes: 60, block: false)
+        h.updateMain(domains: ["b.com"])
+        h.setCustomWebsites(false)
+
+        h.passTime(to: h.at(12, 5))
+        h.setCustomWebsites(true)
+
+        #expect(h.blocked.isEmpty)
         #expect(h.blockedDomains.isEmpty)
     }
 
@@ -374,6 +389,25 @@ struct OutOfSyncScheduleTests {
         h.wake(at: h.at(10, 20))
 
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func scheduleAlreadyOutOfSyncBeforeAnAppUpdateFinishesItsWindow() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 480, block: true)
+        h.main.selection = TokenFixtures.selection(apps: [11])
+
+        h.openApp(at: h.at(9, 5))
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains == ["a.com"])
+
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.setCustomWebsites(false)
+        h.setCustomWebsites(true)
+        h.wake(at: h.at(9, 40))
+        #expect(h.blockedDomains == ["a.com"])
+
+        h.wake(at: h.at(9, 5, dayOffset: 1))
+        #expect(h.blocked.isEmpty)
     }
 
     @Test func outOfSyncScheduleFreesItsMonitoringSlot() throws {

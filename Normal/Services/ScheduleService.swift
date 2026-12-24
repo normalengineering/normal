@@ -148,6 +148,9 @@ final class ScheduleService {
                     record.isEnabled = schedule.isEnabled && start != nil && (isFinishing || isHolding(record))
                     record.weekdays = []
                     record.activatedAt = isWaiting ? nil : [start, record.activatedAt].compactMap { $0 }.max()
+                    if record.shouldBlock, !isFinishing, !sharedStore.isCustomDomainsEnabled() {
+                        record.customDomains = []
+                    }
                     return record
                 }
                 guard var record = schedule.toDTO(activatedAt: schedule.id == activatedID ? now : previous?.activatedAt)

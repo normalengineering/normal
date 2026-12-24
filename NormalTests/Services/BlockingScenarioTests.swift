@@ -364,7 +364,8 @@ struct BlockingScenarioTests {
 
     @Test func timedUnblockAllSuppressesBlockWindowsUntilItExpires() throws {
         let h = BlockingHarness(mainApps: [1, 2, 3, 4])
-        h.blockGroup(h.group([1, 2, 3]))
+        h.blockAll()
+        h.unblockGroupPermanently(h.group([4]))
         try h.addSchedule([4], from: (10, 20), minutes: 40, block: true)
         h.passTime(to: h.at(10))
         try h.unblockAllTimed(.thirtyMinutes)
@@ -477,7 +478,8 @@ struct BlockingScenarioTests {
 
     @Test func everyActionAndWakeUpWritesTheSameResultTwice() throws {
         let h = BlockingHarness(mainApps: [1, 2, 3, 4])
-        h.blockGroup(h.group([1, 2, 3]))
+        h.blockAll()
+        h.unblockGroupPermanently(h.group([4]))
         try h.addSchedule([1], from: (12, 0), minutes: 180, block: false)
         try h.addSchedule([4], from: (13, 0), minutes: 60, block: true)
 
