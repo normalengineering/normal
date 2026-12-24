@@ -114,6 +114,39 @@ struct GroupAndKeySafetyTests {
         #expect(h.blockedDomains == ["reddit.com"])
     }
 
+    @Test func updateGroupSelectionReblocksReadableCustomDomainsOnCorruptLegacyDTOWithoutManualState() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"])
+        let group = h.group([1], domains: ["reddit.com"])
+
+        h.passTime(to: h.at(10))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        let existing = try #require(h.store.timedUnblocks.first)
+        h.store.manualBlockState = nil
+        h.store.timedUnblocks = [
+            TimedUnblockDTO(
+                id: existing.id,
+                selectionData: Data([0xFF]),
+                endDate: existing.endDate,
+                activityName: existing.activityName,
+                isGroupUnblock: existing.isGroupUnblock,
+                customDomains: ["reddit.com"],
+                startDate: existing.startDate
+            )
+        ]
+
+        #expect(
+            h.timedUnblock.updateGroupSelection(
+                groupId: group.id,
+                selection: TokenFixtures.selection(apps: [1]),
+                customDomains: ["reddit.com"],
+                screenTimeService: h.screenTime
+            )
+        )
+        #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
+        #expect(h.store.timedUnblocks.isEmpty)
+        #expect(h.blockedDomains == ["reddit.com"])
+    }
+
     @Test func updateGroupSelectionCancelsWhenStoredDTOIsMissing() throws {
         let h = BlockingHarness(mainApps: [1, 2], customDomains: ["reddit.com"])
         let group = h.group([1, 2], domains: ["reddit.com"])
