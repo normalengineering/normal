@@ -614,6 +614,67 @@ final class BlockingUITests: XCTestCase {
         XCTAssertFalse(duplicate.isEnabled, "Duplicate should be unavailable while apps are blocked")
     }
 
+    func testNeedsSyncScheduleOpensReadOnlyWhenBlocked() {
+        let app = launch([
+            "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestCrowdedSelections",
+            "-uiTestWebsitesOnly", "-uiTestStartBlocked",
+        ])
+
+        app.mainTab("Schedules").tap()
+        let card = app.staticTexts["Test Schedule"]
+        require(card, "Seeded schedule card should render")
+        card.tap()
+
+        require(app.navigationBars["Schedule"], "Needs-sync schedule should open read-only while blocked")
+    }
+
+    func testScheduleCardOpensWithDisabledActionsWithoutGlobalKey() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Schedules").tap()
+        let card = app.staticTexts["Test Schedule"]
+        require(card, "Seeded schedule card should render")
+        card.tap()
+
+        let websitesLink = app.buttons["customDomains.subsetLink"]
+        require(websitesLink, "Schedule form should open when tapping card without a global key")
+        websitesLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Seeded custom domain should be selectable")
+        domainRow.tap()
+
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+        let update = app.buttons["Update"]
+        require(update, "Update button should appear in the form")
+        XCTAssertFalse(update.isEnabled, "Update should stay disabled without a global key even when form is valid")
+
+        app.swipeUp()
+        let delete = app.buttons["Delete Schedule"]
+        require(delete, "Delete button should appear in the form")
+        XCTAssertFalse(delete.isEnabled, "Delete should be disabled without a global key")
+    }
+
+    func testTogglingScheduleShowsNoticeAtActivityLimit() {
+        let app = launch(["-uiTestSeedSchedule", "-uiTestTimerLimitReached"])
+
+        app.mainTab("Schedules").tap()
+        let toggle = app.switches["schedule.enabledToggle"]
+        require(toggle, "Schedule enable toggle should exist")
+
+        toggle.tap()
+        let disable = app.buttons["Disable"]
+        require(disable, "Disable confirmation should appear")
+        disable.tap()
+
+        toggle.tap()
+        let enable = app.buttons["Enable"]
+        require(enable, "Enable confirmation should appear")
+        enable.tap()
+
+        require(app.alerts["Schedule Notice"], "Activity limit error should present the Schedule Notice alert")
+    }
+
     func testBypassConfirmationSkippedWhenSettingIsOn() {
         let app = launch(["-uiTestSkipBypassConfirm"])
 

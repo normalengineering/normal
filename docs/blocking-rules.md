@@ -44,7 +44,7 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 
 When `activeShieldCount() > 0` in the default store:
 - **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules, and Keys open read-only.
-- **Allowed:** Adding Custom Websites in App Select (not in Groups or Schedules), changing a group's `Default Duration`/`Default Key`, and non-weakening Settings (Unblock Durations, app defaults, Hide Blocked Apps, Prevent App Deletion on Block All, Skip Block Without Key Confirmation, Live Activity, Appearance).
+- **Allowed:** Adding Custom Websites in App Select (not in Groups or Schedules), reordering Groups, Schedules, and Keys (order never affects blocking), changing a group's `Default Duration`/`Default Key`, and non-weakening Settings (Unblock Durations, app defaults, Hide Blocked Apps, Prevent App Deletion on Block All, Skip Block Without Key Confirmation, Live Activity, Appearance).
 - **Separate gates:** `Block Adult Websites` and `Prevent App Deletion` use `KeyProtectedToggle` (global key to disable); Max Daily Limits use the time-locked policy below.
 
 ## Keys and verification
