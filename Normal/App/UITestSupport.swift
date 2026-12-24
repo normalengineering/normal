@@ -19,6 +19,8 @@ enum UITestSupport {
 
     static let startBlocked = arguments.contains("-uiTestStartBlocked")
 
+    static let nothingSelected = arguments.contains("-uiTestNothingSelected")
+
     static let customDomains = arguments.contains("-uiTestCustomDomains")
 
     static let crowdedSelections = arguments.contains("-uiTestCrowdedSelections")

@@ -9,10 +9,10 @@ struct BlockStatusSection<Row: View>: View {
     @ViewBuilder let row: (SummaryRow) -> Row
 
     var body: some View {
-        let blockedCount = screenTimeService.activeShieldCount(selection: selection, customDomains: customDomains)
-        let otherCount = screenTimeService.activeShieldCount() - blockedCount
-        let status = screenTimeService.blockStatus(selection: selection, customDomains: customDomains)
-            .includingOtherShields(otherCount)
+        let shields = screenTimeService.currentShields
+        let blockedCount = shields.shieldedCount(for: selection, customDomains: customDomains)
+        let otherCount = shields.shieldedCount - blockedCount
+        let status = shields.status(for: selection, customDomains: customDomains).includingOtherShields(otherCount)
         Section {
             row(
                 SummaryRow(
@@ -29,11 +29,5 @@ struct BlockStatusSection<Row: View>: View {
                 Text("Also blocking ^[\(otherCount) item](inflect: true) from an earlier selection.")
             }
         }
-    }
-}
-
-extension BlockStatusSection where Row == SummaryRow {
-    init(selection: FamilyActivitySelection, customDomains: [String]) {
-        self.init(selection: selection, customDomains: customDomains) { $0 }
     }
 }

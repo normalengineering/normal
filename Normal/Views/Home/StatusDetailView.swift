@@ -25,7 +25,7 @@ struct StatusDetailView: View {
 
     var body: some View {
         List {
-            BlockStatusSection(selection: selection, customDomains: customDomains)
+            BlockStatusSection(selection: selection, customDomains: customDomains) { $0 }
             if !limits.isEmpty {
                 limitsSection
             }
@@ -89,7 +89,7 @@ struct StatusDetailView: View {
                         Label(domain, systemImage: "globe")
                             .labelStyle(.titleAndIcon)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        let status: BlockStatus = screenTimeService.isCustomDomainShielded(domain) ? .all : .none
+                        let status: BlockStatus = screenTimeService.currentShields.isCustomDomainShielded(domain) ? .all : .none
                         StatusBadge(
                             title: LocalizedStringKey(status.shortLabel),
                             systemImage: status.icon,

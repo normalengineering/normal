@@ -308,6 +308,21 @@ final class BlockingUITests: XCTestCase {
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
     }
 
+    func testItemsFromAnEarlierSelectionCanStillBeUnblocked() {
+        let app = launch(["-uiTestStartBlocked", "-uiTestNothingSelected"])
+
+        let status = app.buttons["home.statusLink"]
+        require(status, "Home should show the status while something is blocked")
+        XCTAssertTrue(status.label.contains("Partially Blocked"), status.label)
+        XCTAssertTrue(status.label.contains("0 of 0 Blocked"), status.label)
+        require(
+            app.staticTexts["Also blocking 3 items from an earlier selection."],
+            "The footer should count the items that are no longer selected"
+        )
+        XCTAssertTrue(app.buttons["home.unblockAll"].exists, "The earlier items need a way to be unblocked")
+        XCTAssertFalse(app.buttons["home.blockAll"].exists, "Nothing is selected, so there is nothing to block")
+    }
+
     func testStatusShowsDailyLimitIconsInOneRow() {
         let app = launch(["-uiTestSeedUsageLimit"])
         let status = app.buttons["home.statusLink"]

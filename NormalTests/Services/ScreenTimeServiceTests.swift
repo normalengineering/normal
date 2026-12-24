@@ -153,22 +153,21 @@ struct ScreenTimeServiceTests {
         #expect(service.activeShieldCount() == 1)
     }
 
-    @Test func activeShieldCountScopesToSelectionAndCustomDomains() {
+    @Test func shieldedCountCoversOnlyTheGivenSelectionAndWebsites() {
         let shared = FakeSharedStore()
         shared.setCustomDomainsEnabled(true)
         let (service, _) = makeService(sharedStore: shared)
         service.blockAll(
-            selection: TokenFixtures.selection(apps: [1, 2], categories: [1, 2], webDomains: [1, 2]),
+            selection: TokenFixtures.selection(apps: [1, 2, 3], categories: [1], webDomains: [1]),
             customDomains: ["a.com", "b.com"],
             blockAllPreventsAppDelete: false
         )
 
-        #expect(service.activeShieldCount() == 8)
         #expect(
-            service.activeShieldCount(
-                selection: TokenFixtures.selection(apps: [2, 3], categories: [2, 3], webDomains: [2, 3]),
+            service.currentShields.shieldedCount(
+                for: TokenFixtures.selection(apps: [2, 3, 4], categories: [1], webDomains: [1]),
                 customDomains: ["b.com", "c.com"]
-            ) == 4
+            ) == 5
         )
     }
 
@@ -182,8 +181,8 @@ struct ScreenTimeServiceTests {
             blockAllPreventsAppDelete: false
         )
 
-        #expect(service.isCustomDomainShielded("WWW.A.COM"))
-        #expect(!service.isCustomDomainShielded("b.com"))
+        #expect(service.currentShields.isCustomDomainShielded("WWW.A.COM"))
+        #expect(!service.currentShields.isCustomDomainShielded("b.com"))
     }
 
     @Test func freshStartClearsWhatAPreviousInstallLeftBlocked() {

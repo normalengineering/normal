@@ -14,20 +14,12 @@ extension ShieldStoring {
         currentShields().shieldedCount
     }
 
-    func shieldedCount(for selection: FamilyActivitySelection, customDomains: [String]) -> Int {
-        currentShields().shieldedCount(for: selection, customDomains: customDomains)
-    }
-
     func status(for selection: FamilyActivitySelection?, customDomains: [String]?) -> BlockStatus {
         currentShields().status(for: selection, customDomains: customDomains)
     }
 
     func isShielded(_ token: SelectedTokenKind) -> Bool {
         currentShields().isShielded(token)
-    }
-
-    func isCustomDomainShielded(_ domain: String) -> Bool {
-        currentShields().isCustomDomainShielded(domain)
     }
 
     func hasActiveCustomDomainFilter() -> Bool {
