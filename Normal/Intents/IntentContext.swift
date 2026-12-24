@@ -10,15 +10,14 @@ struct IntentContext {
         container.mainContext
     }
 
-    func validatedSettings(requiringKey: Bool, groupID: UUID? = nil) throws -> Settings {
+    func validatedSettings(requiringKey: Bool) throws -> Settings {
         let settings = try context.fetch(FetchDescriptor<Settings>()).first
         let hasCompletedOnboarding = settings?.hasCompletedOnboarding == true
         if requiringKey {
             try BlockActions.validate(
                 isAuthorized: screenTimeService.isAuthorizedNow,
                 hasCompletedOnboarding: hasCompletedOnboarding,
-                keys: keys(),
-                groupID: groupID
+                keys: keys()
             )
         } else {
             try BlockActions.validateSetup(

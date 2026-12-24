@@ -3,10 +3,12 @@ import SwiftUI
 
 struct GroupsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(\.navigationCoordinator) private var navigation
     @Environment(\.modelContext) private var modelContext
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var appGroups: [AppGroup]
     @Query private var selectedApps: [SelectedApps]
+    @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
     @State private var isShowingSheet = false
 
@@ -16,11 +18,27 @@ struct GroupsView: View {
     @State private var unblockAlert: UnblockAlert?
 
     private var hasSelection: Bool {
-        selectedApps.first?.selection.isEmpty == false
+        selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
     private var isBlocked: Bool {
         screenTimeService.activeShieldCount() > 0
+    }
+
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: keys)
+    }
+
+    private var canManage: Bool {
+        !isBlocked && hasGlobalKey
+    }
+
+    private var canAdd: Bool {
+        hasSelection && canManage
+    }
+
+    private var bottomMessage: LocalizedStringKey? {
+        BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     var body: some View {
@@ -33,7 +51,7 @@ struct GroupsView: View {
                         Button(action: openSheet) {
                             Label("Add Group", systemImage: "plus")
                         }
-                        .disabled(!hasSelection || isBlocked)
+                        .disabled(!canAdd)
                         .sheet(isPresented: $isShowingSheet) {
                             GroupFormSheet()
                         }
@@ -60,8 +78,8 @@ struct GroupsView: View {
                 }, onMove: move
             )
             .bottomFooter {
-                if isBlocked {
-                    FooterMessage(text: BlockedMessage.groups)
+                if let message = bottomMessage {
+                    FooterMessage(text: message)
                 }
             }
             // Host the key prompt on the stable list, scoped to whichever card
@@ -86,7 +104,28 @@ struct GroupsView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if hasSelection {
+        if !hasSelection {
+            ContentUnavailableView {
+                Label("No App Selection", systemImage: "app.dashed")
+            } description: {
+                Text("Choose your apps in the App Select tab first. Then you can create groups for more granular control.")
+            }
+        } else if !hasGlobalKey {
+            ContentUnavailableView {
+                Label("No Keys", systemImage: "key.viewfinder")
+            } description: {
+                Text("Add a key in the Keys tab before creating groups.")
+            } actions: {
+                Button("Go to Keys") { navigation.show(.keys) }
+                    .buttonStyle(.borderedProminent)
+            }
+        } else if isBlocked {
+            ContentUnavailableView(
+                "Apps Blocked",
+                systemImage: "lock.fill",
+                description: Text("Unblock all apps to create groups.")
+            )
+        } else {
             ContentUnavailableView {
                 Label("No Groups", systemImage: AppIcons.groups)
             } description: {
@@ -95,16 +134,13 @@ struct GroupsView: View {
                 Button("Create Group", action: openSheet)
                     .buttonStyle(.borderedProminent)
             }
-        } else {
-            ContentUnavailableView {
-                Label("No App Selection", systemImage: "app.dashed")
-            } description: {
-                Text("Choose your apps in the App Select tab first. Then you can create groups for more granular control.")
-            }
         }
     }
 
     private func openSheet() {
-        screenTimeService.ifAuthorized { isShowingSheet = true }
+        screenTimeService.ifAuthorized {
+            guard canManage else { return }
+            isShowingSheet = true
+        }
     }
 }
