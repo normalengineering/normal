@@ -186,19 +186,13 @@ final class ScheduleService {
             }
         let clearsPreservedUnblocks =
             activates && schedule.isTimed && !schedule.shouldBlock && schedule.isActive(at: now)
-        let removedFromTimedUnblock =
-            preserves && previous?.isTimed == true && previous?.shouldBlock == false
         var clearSelection = clearsPreservedUnblocks ? schedule.selection : FamilyActivitySelection()
         var clearDomains = clearsPreservedUnblocks ? schedule.customDomains : []
-        if removedFromTimedUnblock, let previous {
-            if let previousSelection = try? FamilyActivitySelection.fromData(previous.selectionData) {
-                clearSelection = clearSelection.union(previousSelection.subtracting(schedule.selection))
+        if clearsPreservedUnblocks, let previous, !previous.isTimed, !previous.shouldBlock {
+            if let old = try? FamilyActivitySelection.fromData(previous.selectionData) {
+                clearSelection = clearSelection.union(old)
             }
-            let keptNormalized = Set(schedule.customDomains.compactMap(DomainNormalizer.normalize))
-            clearDomains += previous.customDomains.filter {
-                guard let normalized = DomainNormalizer.normalize($0) else { return false }
-                return !keptNormalized.contains(normalized)
-            }
+            clearDomains += previous.customDomains
         }
         if scheduleToPreserve != nil || !clearSelection.isEmpty || !clearDomains.isEmpty {
             guard

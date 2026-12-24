@@ -302,12 +302,12 @@ struct ScheduleFormSheet: View {
     static func resolvedDurationMinutes(
         isTimed: Bool,
         computedDurationMinutes: Int,
-        existingDurationMinutes: Int?
+        existing: BlockSchedule?
     ) -> Int {
         if isTimed {
             return computedDurationMinutes
         }
-        return max(existingDurationMinutes ?? BlockSchedule.minimumDurationMinutes, BlockSchedule.minimumDurationMinutes)
+        return max(existing?.durationMinutes ?? BlockSchedule.minimumDurationMinutes, BlockSchedule.minimumDurationMinutes)
     }
 
     private func deleteSchedule() {
@@ -338,7 +338,7 @@ struct ScheduleFormSheet: View {
         let durationMinutes = Self.resolvedDurationMinutes(
             isTimed: isTimed,
             computedDurationMinutes: computedDurationMinutes,
-            existingDurationMinutes: existing?.durationMinutes
+            existing: existing
         )
 
         do {

@@ -344,7 +344,7 @@ struct PermanentSchedulePreservationTests {
         let resolvedDuration = ScheduleFormSheet.resolvedDurationMinutes(
             isTimed: false,
             computedDurationMinutes: 120,
-            existingDurationMinutes: schedule.durationMinutes
+            existing: schedule
         )
         try h.update(schedule) {
             $0.isTimed = false
@@ -362,32 +362,52 @@ struct PermanentSchedulePreservationTests {
     }
 
     @Test func resolvedDurationMinutesPreservesExistingDurationAndDefaultsNewPermanentToMinimum() {
+        let timed = BlockSchedule(
+            name: "Timed",
+            selection: TokenFixtures.selection(apps: [1]),
+            startHour: 9,
+            startMinute: 0,
+            durationMinutes: 120,
+            weekdays: Set(1...7),
+            shouldBlock: false,
+            isTimed: true
+        )
+        let shortPermanent = BlockSchedule(
+            name: "Short",
+            selection: TokenFixtures.selection(apps: [1]),
+            startHour: 9,
+            startMinute: 0,
+            durationMinutes: 5,
+            weekdays: Set(1...7),
+            shouldBlock: false,
+            isTimed: false
+        )
         #expect(
             ScheduleFormSheet.resolvedDurationMinutes(
                 isTimed: false,
                 computedDurationMinutes: 60,
-                existingDurationMinutes: nil
+                existing: nil
             ) == BlockSchedule.minimumDurationMinutes
         )
         #expect(
             ScheduleFormSheet.resolvedDurationMinutes(
                 isTimed: false,
                 computedDurationMinutes: 120,
-                existingDurationMinutes: 120
+                existing: timed
             ) == 120
         )
         #expect(
             ScheduleFormSheet.resolvedDurationMinutes(
                 isTimed: true,
-                computedDurationMinutes: 120,
-                existingDurationMinutes: 120
-            ) == 120
+                computedDurationMinutes: 90,
+                existing: timed
+            ) == 90
         )
         #expect(
             ScheduleFormSheet.resolvedDurationMinutes(
                 isTimed: false,
                 computedDurationMinutes: 120,
-                existingDurationMinutes: 5
+                existing: shortPermanent
             ) == BlockSchedule.minimumDurationMinutes
         )
     }
@@ -474,7 +494,7 @@ struct PermanentSchedulePreservationTests {
         let permanentDuration = ScheduleFormSheet.resolvedDurationMinutes(
             isTimed: false,
             computedDurationMinutes: 120,
-            existingDurationMinutes: schedule.durationMinutes
+            existing: schedule
         )
         try h.update(schedule) {
             $0.isTimed = false
@@ -511,6 +531,57 @@ struct PermanentSchedulePreservationTests {
         h.wake(at: h.at(11, 5))
         #expect(h.blocked == h.apps(2))
         #expect(h.blockedDomains == ["b.com"])
+    }
+
+    @Test func permanentUnblockConvertedToRunningTimedUnblockReblocksRemovedAppAndWebsiteImmediately() throws {
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["a.com", "b.com"], startingAt: 8)
+        h.blockAll()
+        let schedule = try h.addSchedule([1, 2], domains: ["a.com", "b.com"], from: (9, 0), minutes: 120, block: false)
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked.isEmpty)
+        #expect(h.blockedDomains.isEmpty)
+
+        h.passTime(to: h.at(9, 30))
+        try h.update(schedule) {
+            $0.isTimed = false
+        }
+
+        h.passTime(to: h.at(9, 32))
+        try h.update(schedule) {
+            $0.isTimed = true
+            $0.selection = TokenFixtures.selection(apps: [1])
+            $0.customDomains = ["a.com"]
+        }
+
+        #expect(h.blocked == h.apps(2))
+        #expect(h.blockedDomains == ["b.com"])
+        h.wake(at: h.at(11, 5))
+        #expect(h.blocked == h.apps(1, 2))
+        #expect(h.blockedDomains == ["a.com", "b.com"])
+    }
+
+    @Test func timedUnblockConvertedToPermanentKeepsOtherSchedulesPreservedUnblockForRemovedItem() throws {
+        let h = BlockingHarness(mainApps: [1, 2], startingAt: 8)
+        h.blockAll()
+        let firedPermanent = try h.addSchedule([2], from: (9, 0), minutes: 15, block: false, timed: false)
+        let timed = try h.addSchedule([1, 2], from: (12, 0), minutes: 60, block: false, timed: true)
+
+        h.wake(at: h.at(9, 5))
+        #expect(h.blocked == h.apps(1))
+
+        h.passTime(to: h.at(10, 0))
+        try h.delete(firedPermanent)
+        #expect(h.blocked == h.apps(1))
+
+        h.passTime(to: h.at(12, 30))
+        try h.update(timed) {
+            $0.isTimed = false
+            $0.selection = TokenFixtures.selection(apps: [1])
+        }
+
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(13, 5))
+        #expect(h.blocked.isEmpty)
     }
 
     @Test func renamingRunningTimedUnblockKeepsOtherSchedulesPreservedUnblock() throws {
