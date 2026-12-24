@@ -41,7 +41,7 @@ struct OutOfSyncScheduleTests {
 
         h.passTime(to: h.at(9, 5))
         schedule.selection = TokenFixtures.selection(apps: [11])
-        try h.scheduleService.syncAndPersist(schedule, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.save(schedule)
         #expect(h.blocked == h.apps(11))
 
         h.passTime(to: h.at(9, 10))
@@ -73,12 +73,12 @@ struct OutOfSyncScheduleTests {
 
         h.passTime(to: h.at(11))
         work.selection = TokenFixtures.selection(apps: [1])
-        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.save(work)
         #expect(h.blocked.isEmpty)
 
         for hour in [10, 14] {
             work.startHour = hour
-            try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime)
+            try h.save(work)
             #expect(h.blocked.isEmpty)
         }
 
@@ -96,6 +96,7 @@ struct OutOfSyncScheduleTests {
         h.updateMain(domains: ["a.com"])
 
         #expect(h.blocked.isEmpty)
+        #expect(h.blockedDomains.isEmpty)
     }
 
     @Test func editingAppSelectDuringATimedUnblockStopsTheRunningSchedule() throws {
@@ -107,7 +108,7 @@ struct OutOfSyncScheduleTests {
 
         h.passTime(to: h.at(10, 5))
         h.updateMain(apps: [1])
-        h.wake(at: h.at(10, 35))
+        h.openApp(at: h.at(10, 35))
 
         #expect(h.blocked.isEmpty)
     }
@@ -123,7 +124,7 @@ struct OutOfSyncScheduleTests {
         h.passTime(to: h.at(10, 5))
         h.updateMain(apps: [1])
         work.selection = TokenFixtures.selection(apps: [1])
-        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.save(work)
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(10, 35))
@@ -131,13 +132,15 @@ struct OutOfSyncScheduleTests {
     }
 
     @Test func unblockScheduleThatLiftsNothingStops() throws {
-        let h = BlockingHarness(mainApps: [1, 2])
-        h.blockGroup(h.group([1]))
-        try h.addSchedule([1, 2], from: (9, 0), minutes: 480, block: false)
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 480, block: false)
         try h.addSchedule([1], from: (10, 0), minutes: 60, block: true)
+        h.updateMain(domains: [])
+        h.setCustomWebsites(false)
+        h.blockAll()
 
         h.passTime(to: h.at(10, 5))
-        h.updateMain(apps: [1])
+        h.setCustomWebsites(true)
         h.wake(at: h.at(11, 5))
 
         #expect(h.blocked == h.apps(1))
@@ -145,22 +148,24 @@ struct OutOfSyncScheduleTests {
 
     @Test(arguments: [true, false])
     func editingAppSelectDuringAnUnblockScheduleKeepsAppsOpenUntilItEnds(timed: Bool) throws {
-        let h = BlockingHarness(mainApps: [1, 2])
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
         h.blockAll()
-        try h.addSchedule([1, 2], from: (12, 0), minutes: 60, block: false, timed: timed)
+        try h.addSchedule([1], domains: ["a.com"], from: (12, 0), minutes: 60, block: false, timed: timed)
 
         h.passTime(to: h.at(12, 5))
-        h.updateMain(apps: [1])
+        h.updateMain(domains: [])
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(13, 5))
-        #expect(h.blocked == (timed ? h.apps(1, 2) : []))
+        #expect(h.blocked == (timed ? h.apps(1) : []))
 
         h.blockAll()
         for day in 1...7 {
             h.wake(at: h.at(12, 5, dayOffset: day))
             #expect(h.blocked == h.apps(1))
         }
+        h.updateMain(domains: ["a.com"])
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func permanentUnblockScheduleStaysOpenWhenItsAppsReturn() throws {
@@ -190,8 +195,24 @@ struct OutOfSyncScheduleTests {
         h.updateMain(domains: ["a.com"])
         #expect(h.blocked == h.apps(1))
 
+        for day in 1..<daysApart {
+            h.wake(at: h.at(12, 0, dayOffset: day))
+            #expect(h.blocked == h.apps(1))
+        }
         h.wake(at: h.at(12, 0, dayOffset: daysApart))
         #expect(h.blocked.isEmpty)
+    }
+
+    @Test func returningUnblockScheduleNeverLiftsALiveWebsiteBlock() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com", "b.com"])
+        try h.addSchedule([], domains: ["a.com", "b.com"], from: (12, 0), minutes: 60, block: false)
+        h.updateMain(domains: ["b.com"])
+        h.blockAll()
+
+        h.passTime(to: h.at(12, 5))
+        h.updateMain(domains: ["a.com", "b.com"])
+
+        #expect(h.blockedDomains == ["b.com"])
     }
 
     @Test func waitingUnblockScheduleMadePermanentRunsAtItsNewStart() throws {
@@ -206,48 +227,11 @@ struct OutOfSyncScheduleTests {
         h.unblockAllPermanently()
         lunch.isTimed = false
         lunch.startHour = 14
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.save(lunch)
         h.blockAll()
         h.wake(at: h.at(14, 5))
 
         #expect(h.blocked.isEmpty)
-    }
-
-    @Test func reselectingAnUnblockScheduleNeverLiftsALiveBlock() throws {
-        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["a.com"])
-        let lunch = try h.addSchedule([1, 2], from: (12, 0), minutes: 60, block: false)
-        h.updateMain(apps: [1])
-        h.blockAll()
-
-        h.passTime(to: h.at(12, 5))
-        lunch.selection = TokenFixtures.selection(apps: [1])
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
-        lunch.customDomains = ["a.com"]
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
-        h.openApp(at: h.at(12, 10))
-
-        #expect(h.blocked == h.apps(1))
-        #expect(h.blockedDomains == ["a.com"])
-    }
-
-    @Test func reselectingARunningUnblockScheduleNeverLiftsALiveBlock() throws {
-        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["a.com"])
-        let lunch = try h.addSchedule([1], domains: ["a.com"], from: (12, 0), minutes: 60, block: false)
-        h.updateMain(domains: [])
-        h.setCustomWebsites(false)
-        h.blockAll()
-
-        h.passTime(to: h.at(12, 5))
-        h.setCustomWebsites(true)
-        #expect(h.blocked == h.apps(2))
-
-        lunch.selection = TokenFixtures.selection(apps: [1, 2])
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
-        #expect(h.blocked == h.apps(2))
-
-        lunch.customDomains = []
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
-        #expect(h.blocked == h.apps(1, 2))
     }
 
     @Test(arguments: [true, false])
@@ -266,16 +250,17 @@ struct OutOfSyncScheduleTests {
     }
 
     @Test func removingAnAppFromARunningUnblockScheduleReblocksOnlyThatApp() throws {
-        let h = BlockingHarness(mainApps: [1, 2, 3])
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["a.com"])
         h.blockAll()
-        let lunch = try h.addSchedule([1, 2, 3], from: (12, 0), minutes: 60, block: false)
+        let lunch = try h.addSchedule([1, 2], domains: ["a.com"], from: (12, 0), minutes: 60, block: false)
         h.passTime(to: h.at(12, 5))
-        h.updateMain(apps: [1, 2])
+        h.updateMain(domains: [])
 
         lunch.selection = TokenFixtures.selection(apps: [2])
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        lunch.customDomains = []
+        try h.save(lunch)
 
-        #expect(h.blocked == h.apps(1, 3))
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func missingWebsitesDoNotStopASchedulesAppsWhileCustomWebsitesIsOff() throws {

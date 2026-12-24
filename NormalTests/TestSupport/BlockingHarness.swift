@@ -214,8 +214,12 @@ final class BlockingHarness {
         container.mainContext.insert(schedule)
         try container.mainContext.save()
         schedules.append(schedule)
-        try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
+        try save(schedule)
         return schedule
+    }
+
+    func save(_ schedule: BlockSchedule) throws {
+        try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
     }
 
     func toggle(_ schedule: BlockSchedule) throws {
