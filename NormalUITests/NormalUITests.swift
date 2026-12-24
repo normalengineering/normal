@@ -300,13 +300,11 @@ final class NormalUITests: XCTestCase {
         require(app.buttons["home.blockAll"], "The added website stays unblocked until Block All is tapped")
 
         app.buttons["home.statusLink"].tap()
-        let exampleBadge = app.descendants(matching: .any)["status.customDomain.example.com"].firstMatch
-        require(exampleBadge, "example.com should show a status badge")
-        XCTAssertEqual(exampleBadge.label, "Blocked", "The blocked website should show as blocked")
-
-        let redditBadge = app.descendants(matching: .any)["status.customDomain.reddit.com"].firstMatch
-        require(redditBadge, "reddit.com should show a status badge")
-        XCTAssertEqual(redditBadge.label, "Unblocked", "The added website should show as unblocked")
+        for (domain, state) in [("example.com", "Blocked"), ("reddit.com", "Unblocked")] {
+            let badge = app.descendants(matching: .any)["status.customDomain.\(domain)"].firstMatch
+            require(badge, "Status should list \(domain)")
+            XCTAssertEqual(badge.label, state, "\(domain) should show its own state")
+        }
     }
 
     @MainActor

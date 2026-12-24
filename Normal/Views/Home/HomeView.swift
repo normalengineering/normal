@@ -24,10 +24,6 @@ struct HomeView: View {
         allSettings.unwrapped
     }
 
-    private var hasItemsToBlock: Bool {
-        mainSelection?.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) == true
-    }
-
     private func customDomains(for selection: SelectedApps) -> [String] {
         settings.enableCustomDomains ? selection.customDomains : []
     }
@@ -35,13 +31,11 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             List {
-                if let mainSelection, hasItemsToBlock || screenTimeService.activeShieldCount() > 0 {
-                    if hasItemsToBlock {
-                        TimedUnblockBannerView(
-                            authAction: $authAction,
-                            onBlockAllNow: { blockMain(mainSelection) }
-                        )
-                    }
+                if let mainSelection, mainSelection.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) {
+                    TimedUnblockBannerView(
+                        authAction: $authAction,
+                        onBlockAllNow: { blockMain(mainSelection) }
+                    )
                     MainBlockButtonView(
                         mainSelection: mainSelection,
                         authAction: $authAction,

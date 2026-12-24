@@ -210,11 +210,6 @@ final class ScreenTimeService: ScreenTimeProviding {
         notifyUpdate()
     }
 
-    var currentShields: ShieldPlan {
-        _ = lastUpdate
-        return shield.currentShields()
-    }
-
     func activeShieldCount() -> Int {
         _ = lastUpdate
         return shield.shieldedCount()

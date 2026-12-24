@@ -24,13 +24,11 @@ struct MainBlockButtonView: View {
     }
 
     private var canShowBlock: Bool {
-        mainSelection.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains)
-            && blockStatus != .all
-            && !timedUnblockService.isMainUnblockActive
+        blockStatus != .all && !timedUnblockService.isMainUnblockActive
     }
 
     private var canShowUnblock: Bool {
-        screenTimeService.activeShieldCount() > 0 && !timedUnblockService.isMainUnblockActive
+        blockStatus.canUnblockAll(timedUnblockActive: timedUnblockService.isMainUnblockActive)
     }
 
     var body: some View {

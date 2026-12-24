@@ -28,12 +28,6 @@ struct BlockStatusTests {
         #expect(!BlockStatus.all.canUnblockAll(timedUnblockActive: true))
     }
 
-    @Test func includingOtherShieldsUpgradesNoneToPartial() {
-        #expect(BlockStatus.none.includingOtherShields(1) == .some)
-        #expect(BlockStatus.none.includingOtherShields(0) == .none)
-        #expect(BlockStatus.all.includingOtherShields(1) == .all)
-    }
-
     @Test func groupTimerShowsUnlessFullyBlockedElsewhere() {
         #expect(BlockStatus.some.showsGroupTimedUnblock(timedUnblockActive: true))
         #expect(BlockStatus.none.showsGroupTimedUnblock(timedUnblockActive: true))

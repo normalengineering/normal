@@ -19,13 +19,17 @@ struct StatusDetailView: View {
         (allSettings.first?.enableCustomDomains ?? false) ? mainSelection.customDomains : []
     }
 
+    private var overallStatus: BlockStatus {
+        screenTimeService.blockStatus(selection: selection, customDomains: customDomains)
+    }
+
     private var summary: ScheduleSummary {
         ScheduleSummary(schedules: schedules)
     }
 
     var body: some View {
         List {
-            BlockStatusSection(selection: selection, customDomains: customDomains) { $0 }
+            overallSection
             if !limits.isEmpty {
                 limitsSection
             }
@@ -39,6 +43,19 @@ struct StatusDetailView: View {
         }
         .navigationTitle("Status")
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private var overallSection: some View {
+        Section("Status") {
+            SummaryRow(
+                systemImage: overallStatus.icon,
+                tint: overallStatus.color,
+                title: Text(LocalizedStringKey(overallStatus.title)),
+                subtitle: Text(
+                    "\(screenTimeService.activeShieldCount()) of \(selection.count + customDomains.count) blocked"
+                )
+            )
+        }
     }
 
     private var limitsSection: some View {
@@ -89,7 +106,7 @@ struct StatusDetailView: View {
                         Label(domain, systemImage: "globe")
                             .labelStyle(.titleAndIcon)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        let status: BlockStatus = screenTimeService.currentShields.isCustomDomainShielded(domain) ? .all : .none
+                        let status = screenTimeService.blockStatus(selection: FamilyActivitySelection(), customDomains: [domain])
                         StatusBadge(
                             title: LocalizedStringKey(status.shortLabel),
                             systemImage: status.icon,

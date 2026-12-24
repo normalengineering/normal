@@ -32,11 +32,6 @@ extension ShieldPlan {
         applications.count + webDomains.count + categories.count + customDomains.count
     }
 
-    func shieldedCount(for selection: FamilyActivitySelection, customDomains domains: [String]) -> Int {
-        self.selection.intersection(selection).count
-            + customDomains.intersection(domains.compactMap(DomainNormalizer.normalize)).count
-    }
-
     func status(for selection: FamilyActivitySelection?, customDomains domains: [String]?) -> BlockStatus {
         guard let selection else { return .none }
         let targetDomains = Set((domains ?? []).compactMap(DomainNormalizer.normalize))
@@ -64,11 +59,6 @@ extension ShieldPlan {
         case .webDomain(let t): webDomains.contains(t)
         case .category(let t): categories.contains(t)
         }
-    }
-
-    func isCustomDomainShielded(_ domain: String) -> Bool {
-        guard let normalized = DomainNormalizer.normalize(domain) else { return false }
-        return customDomains.contains(normalized)
     }
 }
 

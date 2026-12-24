@@ -41,7 +41,7 @@ struct NormalApp: App {
         if UITestSupport.isActive {
             context.insert(
                 SelectedApps(
-                    selection: UITestSupport.nothingSelected ? FamilyActivitySelection() : UITestSupport.mainSelection,
+                    selection: UITestSupport.mainSelection,
                     customDomains: UITestSupport.mainCustomDomains
                 ))
             if !UITestSupport.noKeys {
