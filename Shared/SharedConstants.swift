@@ -25,16 +25,15 @@ nonisolated enum SharedConstants {
         static let manualBlockState = "manualBlockState_v1"
     }
 
-    private static let timedUnblockActivityPrefix = "timedUnblock_"
-
-    static let mainTimedUnblockActivityName = timedUnblockActivityPrefix + "main"
+    static let mainTimedUnblockActivityName = "timedUnblock_main"
+    private static let groupTimedUnblockActivityPrefix = "timedUnblock_group_"
 
     static func groupTimedUnblockActivityName(for groupId: UUID) -> String {
-        "\(timedUnblockActivityPrefix)group_\(groupId.uuidString)"
+        groupTimedUnblockActivityPrefix + groupId.uuidString
     }
 
     static func isTimedUnblockActivity(_ name: String) -> Bool {
-        name.hasPrefix(timedUnblockActivityPrefix)
+        name == mainTimedUnblockActivityName || name.hasPrefix(groupTimedUnblockActivityPrefix)
     }
 
     private static let scheduleActivityPrefix = "schedule_"
