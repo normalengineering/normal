@@ -67,7 +67,8 @@ struct ShieldResolverTests {
         _ manual: ManualBlockState,
         _ schedules: [ScheduleDTO] = [],
         unblocks: [TimedUnblockDTO] = [],
-        at date: Date
+        at date: Date,
+        calendar: Calendar? = nil
     ) -> Set<ApplicationToken> {
         ShieldResolver.plan(
             manual: manual,
@@ -75,7 +76,7 @@ struct ShieldResolverTests {
             timedUnblocks: unblocks,
             customDomainsEnabled: true,
             at: date,
-            calendar: cal
+            calendar: calendar ?? cal
         ).applications
     }
 
@@ -425,6 +426,46 @@ struct ShieldResolverTests {
         #expect(!blocked(local(3, 10, 7, 15)))
         #expect(blocked(local(11, 3, 6, 30)))
         #expect(!blocked(local(11, 3, 7, 15)))
+    }
+
+    @Test(arguments: [(3, 10), (11, 3)])
+    func schedulesWaitingForTheirNextStartStayOffOnDaylightSavingNights(month: Int, day: Int) throws {
+        let ny = newYork()
+        func local(_ hour: Int, _ minute: Int = 0) -> Date {
+            ny.date(from: DateComponents(year: 2024, month: month, day: day, hour: hour, minute: minute))!
+        }
+        var unblock = try schedule(apps: [1], start: (20, 0), minutes: 1440, block: false)
+        var permanentBlock = try schedule(apps: [2], start: (20, 0), minutes: 1440, block: true, timed: false)
+        unblock.activatedAt = unblock.currentEnd(at: local(0), calendar: ny)
+        permanentBlock.activatedAt = permanentBlock.currentEnd(at: local(0), calendar: ny)
+        let state = manual(blocking: [1], at: local(0))
+
+        #expect(blockedApps(state, [unblock, permanentBlock], at: local(19, 59), calendar: ny) == apps(1))
+        #expect(blockedApps(state, [unblock, permanentBlock], at: local(20), calendar: ny) == apps(2))
+    }
+
+    @Test func outOfSyncPermanentBlockHoldsAcrossATimeZoneChange() throws {
+        let holding = try schedule(
+            apps: [1], start: (9, 0), minutes: 60, block: true, timed: false, weekdays: [], activatedAt: at(9)
+        )
+        var tokyo = cal
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+
+        #expect(blockedApps(ManualBlockState(), [holding], at: at(10), calendar: tokyo) == apps(1))
+    }
+
+    @Test func skippedTimesMoveForwardAndRepeatedTimesCountOnce() throws {
+        let ny = newYork()
+        let fromSkippedTime = try schedule(apps: [1], start: (2, 30), minutes: 60, block: true)
+        let untilRepeatedTime = try schedule(apps: [1], start: (22, 0), minutes: 210, block: true)
+        func isBlocked(by schedule: ScheduleDTO, at utc: String) throws -> Bool {
+            try !blockedApps(ManualBlockState(), [schedule], at: Date(utc, strategy: .iso8601), calendar: ny).isEmpty
+        }
+
+        #expect(try !isBlocked(by: fromSkippedTime, at: "2024-03-10T06:59:59Z"))
+        #expect(try isBlocked(by: fromSkippedTime, at: "2024-03-10T07:00:00Z"))
+        #expect(try isBlocked(by: untilRepeatedTime, at: "2024-11-03T05:29:59Z"))
+        #expect(try !isBlocked(by: untilRepeatedTime, at: "2024-11-03T06:15:00Z"))
     }
 
     @Test func scheduleOrderDoesNotMatter() throws {

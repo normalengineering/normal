@@ -165,7 +165,7 @@ nonisolated enum ScheduleWindow {
         return nil
     }
 
-    private static func end(
+    static func end(
         of day: Date,
         startHour: Int,
         startMinute: Int,

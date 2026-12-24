@@ -74,7 +74,8 @@ When `activeShieldCount() > 0` in the default store:
 ## Schedules
 
 - **Role & prerequisites:** Automate recurring block/unblock subsets (`Timed` window or `Permanent` trigger). Requires at least one app, website, category, or enabled Custom Website in App Select, ≥1 global key, `activeShieldCount() == 0`, ≥1 weekday, and ≥15m duration (timed). Each enabled schedule takes 1 repeating `DeviceActivityCenter` slot.
-- **Midnight wrap & DST:** `end <= start` wraps to the next day (the resolver uses the full 24h duration; only the registered `DeviceActivitySchedule` monitor window caps at `23h 59m 59s`). Weekdays match the **start day**. Timed ends use local wall-clock time across DST.
+- **Midnight wrap:** `end <= start` wraps to the next day (the resolver uses the full 24h duration; only the registered `DeviceActivitySchedule` monitor window caps at `23h 59m 59s`). Weekdays match the **start day**.
+- **Daylight saving time:** Schedules follow the clock, not a number of hours. An 8:00 PM–8:00 AM schedule always starts at 8:00 PM and ends at 8:00 AM, even on the night that is an hour shorter or longer. If the clock skips a start or end time, the next time that exists counts (2:30 AM becomes 3:00 AM). If a time comes twice, the first one counts. Timed unblocks count real time instead, so 1 hour is always 60 minutes.
 - **Timed vs. Permanent & overlap:** Timed schedules apply only during `[start, end)` and revert afterward; Permanent schedules hold until superseded (effective window floored to 15m). On overlap, the **later-starting schedule overtakes** the earlier one for its duration (either direction) and reverts when the inner window ends; exact ties go to Block.
 - **Save, rename & heartbeat:** Enabling or changing a timed schedule's rules bumps `activatedAt = now`; renaming never does and never clears manual overrides. Register `reblockHeartbeat` before schedules so it claims a slot first; while `reblockHeartbeat` is active, overflowing schedules still save and run up to 30m late with a warning.
 
@@ -165,7 +166,8 @@ Unless noted otherwise, all examples below use this shared setup:
   - **12:00 PM–1:00 PM:** Lunch overtakes Work and unblocks YouTube.
   - **1:00 PM–5:00 PM:** Lunch ends, and Work resumes blocking YouTube.
 - **Timed vs. Permanent schedules:** Work (timed block) returns YouTube to its prior state at 5:00 PM, and Lunch (timed unblock) returns YouTube to its prior state at 1:00 PM. Bedtime (permanent block) keeps Social blocked after 9:00 PM until you unblock with a key or a later unblock schedule runs.
-- **Midnight wrap and DST:** A Tuesday 22:00–02:00 block schedule stays active at Wednesday 01:00 because its start day is Tuesday. A 23:00–07:00 schedule that crosses a DST clock change still ends at 07:00 local time.
+- **Midnight wrap:** A Tuesday 22:00–02:00 block schedule stays active at Wednesday 01:00 because its start day is Tuesday.
+- **Daylight saving time:** An 8:00 PM–8:00 AM schedule lasts 11 hours on the night clocks go forward and 13 hours on the night they go back. It ends at 8:00 AM both times.
 
 ### Groups, websites, and editing while blocked
 
