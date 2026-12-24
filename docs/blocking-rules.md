@@ -48,8 +48,9 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 ## Editing while blocked
 
 When `activeShieldCount() > 0` in the default store:
-- **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules (even dimmed ones), and Keys open read-only.
+- **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules, and Keys open read-only.
 - **Allowed:** Adding Custom Websites in App Select (not in Groups or Schedules), changing a group's `Default Duration`/`Default Key`, and non-weakening Settings (Unblock Durations, app defaults, Hide Blocked Apps, Prevent App Deletion on Block All, Skip Block Without Key Confirmation, Live Activity, Appearance).
+- **Out-of-sync cards:** You can still re-select the apps and websites of an out-of-sync Group or Schedule, so nobody has to unblock just to finish an App Select edit. Items added to an unblock schedule this way open at its next window without a key. A Schedule that still keeps something blocked stays read-only.
 - **Separate gates:** `Block Adult Websites` and `Prevent App Deletion` use `KeyProtectedToggle` (global key to disable); Max Daily Limits use the time-locked policy below.
 
 ## Keys and verification
@@ -172,7 +173,7 @@ Unless noted otherwise, all examples below use this shared setup:
 ### Groups, websites, and editing while blocked
 
 - **Shared apps across groups (last-write-wins):** Social and Video both include TikTok. You block Social, then unblock Video. Instagram stays blocked, and TikTok and YouTube are unblocked.
-- **Editing while one group is blocked:** Social is blocked, and Games is unblocked. Because `activeShieldCount() > 0`, even Games opens read-only until you unblock Social. You can still set a default duration for Games or add a Custom Website in App Select, though you cannot add it to any group or schedule.
+- **Editing while one group is blocked:** Social is blocked, and Games is unblocked. Because `activeShieldCount() > 0`, even Games opens read-only until you unblock Social. You can still set a default duration for Games or add a Custom Website in App Select, though you cannot add it to any in-sync group or schedule.
 - **Editing while only a Max Daily Limit is blocking:** Instagram and Netflix hit their 30m daily limit, and nothing is blocked in the default store. Because `activeShieldCount() == 0`, App Select, Groups, Schedules, and Keys stay editable. Editing the daily limit itself still follows its 10m grace and 7-day cooldown policy.
 - **Adult Websites and Custom Websites:** `reddit.com` is blocked in Custom Websites, and `Block Adult Websites` is on.
   - **Turn off `Block Adult Websites` with a global key:** `reddit.com` stays blocked.

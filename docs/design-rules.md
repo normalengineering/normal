@@ -40,7 +40,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 ## Interaction, safety, and accessibility
 
 - **Stable prompt hosts:** Attach `.protectedAction(...)` at the list/screen level, never inside reusable rows.
-- **Read-only while blocked:** Keep existing Groups, Schedules, and Keys inspectable in read-only forms with `FooterMessage` when `activeShieldCount() > 0` (leaving safe controls like adding Custom Websites and Group default overrides editable).
+- **Read-only while blocked:** Keep existing Groups, Schedules, and Keys inspectable in read-only forms with `FooterMessage` when `activeShieldCount() > 0` (leaving safe controls like adding Custom Websites, re-selecting out-of-sync cards, and Group default overrides editable).
 - **Destructive safety & haptics:** Confirm deletions via `deleteConfirmation(...)`, prevent deleting the last global key, discard staged group keys on cancel, and fire `UIImpactFeedbackGenerator(style: .medium)` on block/unblock.
 - **Just-in-time permissions:** Request Screen Time in onboarding (and lazily via `ScreenTimeGuardModifier`), Camera on scan, and Location on key setup/check.
 - **Dynamic Type & VoiceOver:** Every screen must work at the largest accessibility sizes: use `AdaptiveStack`, `.adaptivePickerStyle()`, stacked `DatePicker` labels, `.large` sheets, single-line `SelectionIconRow` overflow counts, and untruncated Live Activity text. Add `.accessibilityLabel` on icon-only controls, `.accessibilityHidden(true)` on decorative glyphs, `.accessibilityAddTraits(.isSelected)` on custom selectable rows, and dotted `.accessibilityIdentifier`s for `NormalUITests`.

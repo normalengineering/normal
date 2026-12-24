@@ -10,6 +10,7 @@ struct SelectAppsForGroupSheet: View {
 
     @Binding var selection: FamilyActivitySelection
     var customDomains: Binding<[String]>?
+    var onDone: () -> Void = {}
 
     @State private var workingSelection = FamilyActivitySelection()
     @State private var workingDomains: [String] = []
@@ -48,6 +49,7 @@ struct SelectAppsForGroupSheet: View {
                         Button("Done") {
                             selection = workingSelection
                             customDomains?.wrappedValue = workingDomains
+                            onDone()
                             dismiss()
                         }
                         .fontWeight(.semibold)

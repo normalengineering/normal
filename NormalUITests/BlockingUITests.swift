@@ -617,10 +617,11 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
-    private func launchWithDimmedSchedule(_ extra: [String] = []) -> (app: XCUIApplication, warning: XCUIElement) {
-        let app = launch(
-            ["-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestCrowdedSelections"] + extra
-        )
+    private func launchBlockedWithDimmedSchedule() -> (app: XCUIApplication, warning: XCUIElement) {
+        let app = launch([
+            "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestCrowdedSelections",
+            "-uiTestStartBlocked",
+        ])
         app.mainTab("Schedules").tap()
         let warning = app.staticTexts[
             "Your selection changed. This schedule won't run until you re-select its apps or domains."
@@ -629,8 +630,8 @@ final class BlockingUITests: XCTestCase {
         return (app, warning)
     }
 
-    func testDimmedScheduleComesBackAfterReselectingItsItems() {
-        let (app, warning) = launchWithDimmedSchedule()
+    func testDimmedScheduleCanBeReselectedWhileBlocked() {
+        let (app, warning) = launchBlockedWithDimmedSchedule()
         warning.tap()
 
         let website = app.buttons["customDomains.row.example.com"]
@@ -644,19 +645,13 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
-    func testDimmedScheduleIsReadOnlyWhileBlocked() {
-        let (app, warning) = launchWithDimmedSchedule(["-uiTestStartBlocked"])
-        warning.tap()
-
-        require(app.navigationBars["Schedule"], "The card should open the read-only form while something is blocked")
-        app.buttons["Done"].tap()
-
-        XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: timeout))
+    func testDimmedScheduleMenuIsDisabledWhileBlocked() {
+        let (app, warning) = launchBlockedWithDimmedSchedule()
         warning.press(forDuration: 1)
         let delete = app.buttons["Delete"]
         require(delete, "Schedule context menu should list Delete")
         XCTAssertFalse(delete.isEnabled, "Deleting could end a running block without a key")
-        XCTAssertFalse(app.buttons["Edit"].isEnabled, "Editing could end a running block without a key")
+        XCTAssertFalse(app.buttons["Edit"].isEnabled, "Only a tap checks whether the schedule still blocks something")
     }
 
     func testDuplicateScheduleAddsDisabledCopy() {

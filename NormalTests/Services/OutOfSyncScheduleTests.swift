@@ -203,6 +203,66 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked.isEmpty)
     }
 
+    @Test func unblockScheduleReselectedWhileBlockedWaitsForItsNextWindow() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let lunch = try h.addSchedule([1], from: (12, 0), minutes: 60, block: false)
+        h.updateMain(apps: [11, 12])
+        h.blockAll()
+
+        h.passTime(to: h.at(12, 5))
+        lunch.selection = TokenFixtures.selection(apps: [11])
+        try h.save(lunch)
+        #expect(h.blocked == h.apps(11, 12))
+
+        h.wake(at: h.at(12, 0, dayOffset: 1))
+        #expect(h.blocked == h.apps(12))
+    }
+
+    @Test func unblockScheduleReselectedDuringATimerKeepsABlockMadeDuringIt() throws {
+        let h = BlockingHarness(mainApps: [1])
+        let lunch = try h.addSchedule([1], from: (12, 0), minutes: 60, block: false)
+        h.blockAll()
+        h.passTime(to: h.at(11, 55))
+        try h.unblockAllTimed(.fifteenMinutes)
+        h.updateMain(apps: [11])
+        h.passTime(to: h.at(12, 1))
+        h.blockGroup(h.group([11]))
+
+        h.passTime(to: h.at(12, 2))
+        lunch.selection = TokenFixtures.selection(apps: [11])
+        try h.save(lunch)
+        h.wake(at: h.at(12, 15))
+
+        #expect(h.blocked == h.apps(11))
+    }
+
+    @Test func outOfSyncScheduleHoldsItsBlockUntilAManualBlockReplacesIt() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        let work = try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 480, block: true)
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.updateMain(domains: [])
+        h.setCustomWebsites(false)
+        h.wake(at: h.at(9, 5))
+        h.setCustomWebsites(true)
+        #expect(h.scheduleService.isHoldingBlock(work))
+
+        h.blockAll()
+        #expect(!h.scheduleService.isHoldingBlock(work))
+    }
+
+    @Test func outOfSyncScheduleHoldsABlockThatAnUnblockScheduleWouldLift() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        let work = try h.addSchedule([1], domains: ["a.com"], from: (10, 0), minutes: 60, block: true)
+        try h.addSchedule([1], from: (9, 0), minutes: 180, block: false)
+        h.updateMain(domains: [])
+        h.setCustomWebsites(false)
+        h.blockAll()
+
+        h.wake(at: h.at(10, 5))
+        h.setCustomWebsites(true)
+        #expect(h.scheduleService.isHoldingBlock(work))
+    }
+
     @Test func returningUnblockScheduleNeverLiftsALiveWebsiteBlock() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["a.com", "b.com"])
         try h.addSchedule([], domains: ["a.com", "b.com"], from: (12, 0), minutes: 60, block: false)

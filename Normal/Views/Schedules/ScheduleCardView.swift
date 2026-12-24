@@ -13,7 +13,7 @@ struct ScheduleCardView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var allSettings: [Settings]
 
-    let schedule: BlockSchedule
+    @Bindable var schedule: BlockSchedule
 
     private var customDomains: [String] {
         (allSettings.first?.enableCustomDomains ?? false) ? schedule.customDomains : []
@@ -53,7 +53,7 @@ struct ScheduleCardView: View {
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
         .onTapGesture {
-            if needsSync, !isBlocked {
+            if needsSync, !isBlocked || !scheduleService.isHoldingBlock(schedule) {
                 isReselecting = true
             } else if !isLocked || isBlocked {
                 isEditing = true
@@ -76,7 +76,11 @@ struct ScheduleCardView: View {
             ScheduleFormSheet(existing: schedule)
         }
         .sheet(isPresented: $isReselecting) {
-            SelectAppsForGroupSheet(selection: reselectionBinding, customDomains: reselectionDomainsBinding)
+            SelectAppsForGroupSheet(
+                selection: $schedule.selection,
+                customDomains: $schedule.customDomains,
+                onDone: saveReselection
+            )
         }
         .alert(
             schedule.isEnabled ? "Disable Schedule?" : "Enable Schedule?",
@@ -221,38 +225,18 @@ struct ScheduleCardView: View {
             .foregroundStyle(.secondary)
     }
 
-    private var reselectionBinding: Binding<FamilyActivitySelection> {
-        Binding(
-            get: { schedule.selection },
-            set: { newValue in
-                schedule.selection = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
-            }
-        )
-    }
-
-    private var reselectionDomainsBinding: Binding<[String]> {
-        Binding(
-            get: { schedule.customDomains },
-            set: { newValue in
-                schedule.customDomains = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
-            }
-        )
-    }
-
     private var enabledBinding: Binding<Bool> {
         Binding(
             get: { schedule.isEnabled },
             set: { _ in showToggleConfirmation = true }
+        )
+    }
+
+    private func saveReselection() {
+        try? scheduleService.syncAndPersist(
+            schedule,
+            allSchedules: allSchedules,
+            screenTimeService: screenTimeService
         )
     }
 
