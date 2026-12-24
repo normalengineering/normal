@@ -30,16 +30,18 @@ python3 scripts/test.py ui BlockingUITests/testBlockAllThenPermanentUnblock Reco
   each checkout's isolated DerivedData and the selected simulator, disables coverage and
   index-store generation for faster builds, and fails if any filter executes zero passed
   tests. If simulator discovery fails inside a sandbox, re-run outside the sandbox.
-- Unit tests use Swift Testing (method filters require trailing `()`). Narrow filters are
-  fine during inner loops, but always run the full unit suite (`python3 scripts/test.py unit`)
-  before committing or opening a PR. Unit runs prefer the newest installed iOS runtime and
-  may spill onto the previous major runtime when busy; pass `--os <version>` to pin one.
+- Unit tests use Swift Testing (method filters require a parameter list, such as trailing `()`
+  or `(_:)` for parameterized tests). Narrow filters are fine during inner loops, but always
+  run the full unit suite (`python3 scripts/test.py unit`) before committing or opening a PR.
+  Unit runs prefer the newest installed iOS runtime and may spill onto the previous major
+  runtime when busy; pass `--os <version>` to pin one.
 - UI tests use XCTest and run strictly on the newest installed iOS runtime. Locally, pass
   only the affected test methods in a single batch instead of whole classes or the full
   suite. Run the full UI suite on your PR branch with `gh workflow run ui-tests.yml --ref <branch>`.
-  `ui-tests.yml` retries failures up to 3 times, so check the summary for retries. If GitHub
-  Actions reports "job was not acquired", treat the run as untested and re-dispatch or run
-  `python3 scripts/test.py ui --all` locally on the newest iOS runtime.
+  A failing test runs up to 3 times; a green run whose summary lists a failed test passed on a
+  retry. If the run was cancelled (60-minute limit) or GitHub reports "job was not acquired",
+  treat it as untested and re-dispatch or run `python3 scripts/test.py ui --all` locally on the
+  newest iOS runtime.
 - CI runs `NormalTests` with coverage enabled on every PR.
 - UI tests launch with `-uiTestMode -uiTestSkipOnboarding`, which stub Screen Time, NFC,
   the camera and location. Other seeds are in `Normal/App/UITestSupport.swift`.

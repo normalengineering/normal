@@ -72,6 +72,21 @@ def acquire_lock_with_wait(path: Path, label: str, deadline: float) -> int:
             return fd
 
 
+def derived_data_lock_path(dd_path: Path) -> Path:
+    digest = hashlib.sha256(os.path.realpath(dd_path).encode("utf-8")).hexdigest()[:12]
+    return LOCK_ROOT / f"dd-{digest}.lock"
+
+
+def path_is_missing(path: str) -> bool:
+    try:
+        os.stat(path)
+        return False
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+
+
 def sweep_stale_derived_data(current_dd: Path) -> None:
     if not DD_ROOT.exists():
         return
@@ -81,8 +96,7 @@ def sweep_stale_derived_data(current_dd: Path) -> None:
             continue
         if os.path.realpath(entry) == current_real:
             continue
-        lock_path = LOCK_ROOT / f"dd-{hashlib.sha256(os.path.realpath(entry).encode('utf-8')).hexdigest()[:12]}.lock"
-        fd = try_lock_file(lock_path)
+        fd = try_lock_file(derived_data_lock_path(entry))
         if fd is None:
             continue
         try:
@@ -95,11 +109,11 @@ def sweep_stale_derived_data(current_dd: Path) -> None:
                 raw_path = info.get("WorkspacePath")
                 if isinstance(raw_path, str) and raw_path:
                     workspace_path = raw_path
-            elif marker.exists():
+            if workspace_path is None and marker.exists():
                 raw_path = marker.read_text(encoding="utf-8", errors="replace").strip()
                 if raw_path:
                     workspace_path = raw_path
-            if workspace_path and not os.path.exists(workspace_path):
+            if workspace_path and path_is_missing(workspace_path):
                 shutil.rmtree(entry, ignore_errors=True)
         except Exception:
             pass
@@ -457,7 +471,7 @@ def run_xcodebuild(
 
         def forward_signal(signum: int, _frame: object) -> None:
             if proc.poll() is None:
-                proc.terminate()
+                proc.send_signal(signum)
 
         prev_int = signal.signal(signal.SIGINT, forward_signal)
         prev_term = signal.signal(signal.SIGTERM, forward_signal)
@@ -482,12 +496,29 @@ def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser.add_argument("--os", dest="os_filter")
     parser.add_argument("--destination")
     parser.add_argument("--derived-data", dest="derived_data")
-    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=600,
+        help="Seconds to wait for DerivedData and simulator locks (does not time out xcodebuild).",
+    )
     parser.add_argument("--no-build", action="store_true", dest="no_build")
     parser.add_argument("--coverage", action="store_true")
     parser.add_argument("--diagnostics", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_intermixed_args(list(argv))
+
+
+def print_failure_details(
+    passed_ids: Sequence[str],
+    failed_cases: Sequence[Tuple[str, List[str]]],
+    skipped_ids: Sequence[str],
+) -> None:
+    print(f"Results: {len(passed_ids)} passed, {len(failed_cases)} failed, {len(skipped_ids)} skipped")
+    for ident, messages in failed_cases:
+        print(f"  FAILED: {ident}")
+        for msg in messages:
+            print(f"    {msg}")
 
 
 def main(argv: Sequence[str]) -> int:
@@ -519,8 +550,6 @@ def main(argv: Sequence[str]) -> int:
     root = repo_root()
     try:
         ensure_dirs()
-        dd_path = Path(os.path.realpath(args.derived_data)) if args.derived_data else (DD_ROOT / slug_for(root, args.coverage))
-        dd_path.mkdir(parents=True, exist_ok=True)
     except PermissionError as exc:
         print(
             f"ERROR: Cannot access cache directory ({exc}). If running inside a sandbox, re-run outside the sandbox.",
@@ -528,17 +557,27 @@ def main(argv: Sequence[str]) -> int:
         )
         return 2
 
+    dd_path = Path(os.path.realpath(args.derived_data)) if args.derived_data else (DD_ROOT / slug_for(root, args.coverage))
+
     sweep_stale_derived_data(dd_path)
     prune_old_entries(LOG_ROOT, keep=30)
     prune_old_entries(RESULT_ROOT, keep=10)
 
     deadline = time.monotonic() + max(1, args.timeout)
-    dd_lock_path = LOCK_ROOT / f"dd-{hashlib.sha256(os.path.realpath(dd_path).encode('utf-8')).hexdigest()[:12]}.lock"
+    dd_lock_path = derived_data_lock_path(dd_path)
     dd_fd: Optional[int] = None
     sim_fd: Optional[int] = None
     try:
         dd_fd = acquire_lock_with_wait(dd_lock_path, f"DerivedData ({dd_path.name})", deadline)
-        (dd_path / ".workspace-path").write_text(str(root), encoding="utf-8")
+        try:
+            dd_path.mkdir(parents=True, exist_ok=True)
+            (dd_path / ".workspace-path").write_text(str(root), encoding="utf-8")
+        except PermissionError as exc:
+            print(
+                f"ERROR: Cannot access DerivedData directory ({exc}). If running inside a sandbox, re-run outside the sandbox.",
+                file=sys.stderr,
+            )
+            return 2
         sim, sim_fd = acquire_simulator_lock(candidates, deadline)
 
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -559,11 +598,7 @@ def main(argv: Sequence[str]) -> int:
             print(f"FAIL ({args.mode}) on {sim_desc} in {elapsed:.1f}s [exit {rc}]")
             if parsed is not None:
                 passed_ids, failed_cases, skipped_ids = parsed
-                print(f"Results: {len(passed_ids)} passed, {len(failed_cases)} failed, {len(skipped_ids)} skipped")
-                for ident, messages in failed_cases:
-                    print(f"  FAILED: {ident}")
-                    for msg in messages:
-                        print(f"    {msg}")
+                print_failure_details(passed_ids, failed_cases, skipped_ids)
             if parsed is None or not parsed[1]:
                 for line in extract_log_errors(log_path):
                     print(f"  {line}")
@@ -582,25 +617,24 @@ def main(argv: Sequence[str]) -> int:
 
         if failed_cases or unmatched or not passed_ids:
             print(f"FAIL ({args.mode}) on {sim_desc} in {elapsed:.1f}s")
-            print(f"Results: {len(passed_ids)} passed, {len(failed_cases)} failed, {len(skipped_ids)} skipped")
-            for ident, messages in failed_cases:
-                print(f"  FAILED: {ident}")
-                for msg in messages:
-                    print(f"    {msg}")
+            print_failure_details(passed_ids, failed_cases, skipped_ids)
             for f in unmatched:
                 hint = ""
                 if args.mode == "unit" and f.count("/") >= 2 and not f.endswith(")"):
-                    hint = " (Swift Testing method filters require trailing '()')"
+                    hint = " (Swift Testing method filters require a parameter list, e.g. '()' or '(_:)')"
                 print(f"  UNMATCHED FILTER (0 passed tests): {f}{hint}")
             print(f"Log: {log_path}")
             print(f"Result bundle: {result_path}")
             return 1
 
-        shutil.rmtree(result_path, ignore_errors=True)
+        if not args.coverage:
+            shutil.rmtree(result_path, ignore_errors=True)
         print(
             f"PASS ({args.mode}) on {sim_desc}: {len(passed_ids)} passed, {len(skipped_ids)} skipped in {elapsed:.1f}s"
         )
         print(f"Log: {log_path}")
+        if args.coverage and result_path.exists():
+            print(f"Result bundle: {result_path}")
         return 0
     except TimeoutError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
