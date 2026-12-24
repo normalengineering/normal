@@ -102,13 +102,14 @@ final class BlockSchedule: Identifiable {
     var isInSyncWithAppSelect: Bool {
         let main = try? modelContext?.fetch(FetchDescriptor<SelectedApps>()).first
         let settings = try? modelContext?.fetch(FetchDescriptor<Settings>()).first
-        return isInSync(with: main, customDomainsEnabled: settings?.enableCustomDomains ?? false)
+        return isInSync(with: main, settings: settings)
     }
 
-    func isInSync(with main: SelectedApps?, customDomainsEnabled: Bool) -> Bool {
+    func isInSync(with main: SelectedApps?, settings: Settings?) -> Bool {
         guard let main else { return true }
+        let checksWebsites = settings?.enableCustomDomains == true
         return selection.isSubset(of: main.selection)
-            && !(customDomainsEnabled && CustomDomains.needsResync(customDomains, main: main.customDomains))
+            && !(checksWebsites && CustomDomains.needsResync(customDomains, main: main.customDomains))
     }
 
     func isActive(at now: Date, calendar: Calendar = .current) -> Bool {

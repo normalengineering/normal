@@ -25,7 +25,7 @@ struct StatusDetailView: View {
 
     private var summary: ScheduleSummary {
         ScheduleSummary(schedules: schedules) {
-            $0.isInSync(with: mainSelection, customDomainsEnabled: allSettings.first?.enableCustomDomains ?? false)
+            $0.isInSync(with: mainSelection, settings: allSettings.first)
         }
     }
 

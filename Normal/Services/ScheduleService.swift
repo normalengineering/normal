@@ -124,7 +124,8 @@ final class ScheduleService {
         let enabled = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
         let blocks = enabled.filter(\.shouldBlock)
         let unblocks = enabled.filter { !$0.shouldBlock }
-        let plan = shieldPlanner(at: now)
+        let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
+        let plan = shieldPlanner(at: now, customDomainsEnabled: customDomainsEnabled)
 
         func isHolding(_ record: ScheduleDTO) -> Bool {
             let opposite = record.shouldBlock ? unblocks : blocks
@@ -148,7 +149,7 @@ final class ScheduleService {
                     record.isEnabled = schedule.isEnabled && start != nil && (isFinishing || isHolding(record))
                     record.weekdays = []
                     record.activatedAt = isWaiting ? nil : [start, record.activatedAt].compactMap { $0 }.max()
-                    if record.shouldBlock, !isFinishing, !sharedStore.isCustomDomainsEnabled() {
+                    if record.shouldBlock, !isFinishing, !customDomainsEnabled {
                         record.customDomains = []
                     }
                     return record
@@ -167,10 +168,9 @@ final class ScheduleService {
             })
     }
 
-    private func shieldPlanner(at date: Date) -> ([ScheduleDTO]) -> ShieldPlan {
+    private func shieldPlanner(at date: Date, customDomainsEnabled: Bool) -> ([ScheduleDTO]) -> ShieldPlan {
         let manual = sharedStore.loadManualBlockState() ?? ManualBlockState()
         let timedUnblocks = sharedStore.loadTimedUnblocks()
-        let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
         return { schedules in
             ShieldResolver.plan(
                 manual: manual,

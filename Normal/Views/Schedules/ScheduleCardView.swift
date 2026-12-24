@@ -34,10 +34,7 @@ struct ScheduleCardView: View {
     }
 
     private var needsSync: Bool {
-        !schedule.isInSync(
-            with: selectedApps.first,
-            customDomainsEnabled: allSettings.first?.enableCustomDomains ?? false
-        )
+        !schedule.isInSync(with: selectedApps.first, settings: allSettings.first)
     }
 
     private var isLocked: Bool {
