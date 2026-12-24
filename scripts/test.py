@@ -539,7 +539,8 @@ def main(argv: Sequence[str]) -> int:
 
     candidates = filter_candidates(devices, args.mode, args.os_filter, args.destination)
     if not candidates:
-        available = ", ".join(sorted({f"{d['name']} (iOS {d['version_str']})" for d in devices}))
+        eligible = filter_candidates(devices, "ui", None, None) if args.mode == "ui" else devices
+        available = ", ".join(sorted({f"{d['name']} (iOS {d['version_str']})" for d in eligible}))
         print(
             f"ERROR: No matching iPhone simulator found for mode={args.mode} os={args.os_filter} destination={args.destination}. "
             f"Available: {available}",
@@ -548,36 +549,21 @@ def main(argv: Sequence[str]) -> int:
         return 2
 
     root = repo_root()
-    try:
-        ensure_dirs()
-    except PermissionError as exc:
-        print(
-            f"ERROR: Cannot access cache directory ({exc}). If running inside a sandbox, re-run outside the sandbox.",
-            file=sys.stderr,
-        )
-        return 2
-
-    dd_path = Path(os.path.realpath(args.derived_data)) if args.derived_data else (DD_ROOT / slug_for(root, args.coverage))
-
-    sweep_stale_derived_data(dd_path)
-    prune_old_entries(LOG_ROOT, keep=30)
-    prune_old_entries(RESULT_ROOT, keep=10)
-
-    deadline = time.monotonic() + max(1, args.timeout)
-    dd_lock_path = derived_data_lock_path(dd_path)
     dd_fd: Optional[int] = None
     sim_fd: Optional[int] = None
     try:
+        ensure_dirs()
+        dd_path = Path(os.path.realpath(args.derived_data)) if args.derived_data else (DD_ROOT / slug_for(root, args.coverage))
+
+        sweep_stale_derived_data(dd_path)
+        prune_old_entries(LOG_ROOT, keep=30)
+        prune_old_entries(RESULT_ROOT, keep=10)
+
+        deadline = time.monotonic() + max(1, args.timeout)
+        dd_lock_path = derived_data_lock_path(dd_path)
         dd_fd = acquire_lock_with_wait(dd_lock_path, f"DerivedData ({dd_path.name})", deadline)
-        try:
-            dd_path.mkdir(parents=True, exist_ok=True)
-            (dd_path / ".workspace-path").write_text(str(root), encoding="utf-8")
-        except PermissionError as exc:
-            print(
-                f"ERROR: Cannot access DerivedData directory ({exc}). If running inside a sandbox, re-run outside the sandbox.",
-                file=sys.stderr,
-            )
-            return 2
+        dd_path.mkdir(parents=True, exist_ok=True)
+        (dd_path / ".workspace-path").write_text(str(root), encoding="utf-8")
         sim, sim_fd = acquire_simulator_lock(candidates, deadline)
 
         stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -636,6 +622,12 @@ def main(argv: Sequence[str]) -> int:
         if args.coverage and result_path.exists():
             print(f"Result bundle: {result_path}")
         return 0
+    except PermissionError as exc:
+        print(
+            f"ERROR: Cannot access cache or DerivedData directory ({exc}). If running inside a sandbox, re-run outside the sandbox.",
+            file=sys.stderr,
+        )
+        return 2
     except TimeoutError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 124
