@@ -43,7 +43,7 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let selectionData: Data
     let startHour: Int
     let startMinute: Int
-    let durationMinutes: Int
+    var durationMinutes: Int
     var weekdays: Set<Int>
     let shouldBlock: Bool
     let isTimed: Bool

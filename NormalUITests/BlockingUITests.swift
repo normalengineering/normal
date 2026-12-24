@@ -639,6 +639,9 @@ final class BlockingUITests: XCTestCase {
         app.buttons["Done"].tap()
 
         XCTAssertTrue(warning.waitForNonExistence(timeout: timeout), "The schedule should be back after re-selecting")
+        XCTAssertTrue(
+            app.descendants(matching: .any)["selectionIcons.row"].exists, "The card should show the re-selected website"
+        )
     }
 
     func testDimmedScheduleIsReadOnlyWhileBlocked() {

@@ -436,12 +436,35 @@ struct ShieldResolverTests {
         }
         var unblock = try schedule(apps: [1], start: (20, 0), minutes: 1440, block: false)
         var permanentBlock = try schedule(apps: [2], start: (20, 0), minutes: 1440, block: true, timed: false)
-        unblock.activatedAt = unblock.currentEnd(at: local(0), calendar: ny)
-        permanentBlock.activatedAt = permanentBlock.currentEnd(at: local(0), calendar: ny)
-        let state = manual(blocking: [1], at: local(0))
+        unblock.waitForNextStart(at: local(0), calendar: ny)
+        permanentBlock.waitForNextStart(at: local(0), calendar: ny)
+        var state = manual(blocking: [1], at: local(0))
 
         #expect(blockedApps(state, [unblock, permanentBlock], at: local(19, 59), calendar: ny) == apps(1))
         #expect(blockedApps(state, [unblock, permanentBlock], at: local(20), calendar: ny) == apps(2))
+
+        state.unblockAll(at: local(20, 5))
+        #expect(blockedApps(state, [unblock, permanentBlock], at: local(20, 5), calendar: ny).isEmpty)
+    }
+
+    @Test(arguments: ["America/Los_Angeles", "Europe/Berlin"])
+    func waitingPermanentScheduleStartsAtTheNextLocalStartAfterTravelling(to timeZone: String) throws {
+        let ny = newYork()
+        let monday = ny.date(from: DateComponents(year: 2024, month: 1, day: 8, hour: 11))!
+        var there = ny
+        there.timeZone = TimeZone(identifier: timeZone)!
+        func local(_ day: Int, _ hour: Int, _ minute: Int = 0) -> Date {
+            there.date(from: DateComponents(year: 2024, month: 1, day: day, hour: hour, minute: minute))!
+        }
+        var block = try schedule(apps: [1], start: (9, 0), minutes: 1440, block: true, timed: false)
+        block.waitForNextStart(at: monday, calendar: ny)
+        #expect(block.isWaitingForNextStart(at: local(8, 20), calendar: there))
+        #expect(blockedApps(ManualBlockState(), [block], at: local(9, 8, 59), calendar: there).isEmpty)
+        #expect(blockedApps(ManualBlockState(), [block], at: local(9, 9), calendar: there) == apps(1))
+
+        var state = ManualBlockState()
+        state.unblockAll(at: local(9, 9, 5))
+        #expect(blockedApps(state, [block], at: local(9, 9, 5), calendar: there).isEmpty)
     }
 
     @Test func outOfSyncPermanentBlockHoldsAcrossATimeZoneChange() throws {

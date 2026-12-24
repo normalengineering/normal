@@ -316,10 +316,24 @@ nonisolated extension ScheduleDTO {
         return start.flatMap { $0 <= activatedAt ? $0 : nil }
     }
 
-    func currentEnd(at date: Date, calendar: Calendar = .current) -> Date? {
-        guard let start = currentStart(at: date, calendar: calendar) else { return nil }
-        guard isTimed else { return start.addingTimeInterval(TimeInterval(durationMinutes * 60)) }
-        return ScheduleWindow.end(
+    func isWaitingForNextStart(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard let activatedAt, let start = currentStart(at: date, calendar: calendar) else { return false }
+        return isTimed ? activatedAt == windowEnd(of: start, calendar: calendar) : durationMinutes == 0 && start <= activatedAt
+    }
+
+    mutating func waitForNextStart(at date: Date, calendar: Calendar = .current) {
+        guard let start = currentStart(at: date, calendar: calendar) else { return }
+        if isTimed {
+            activatedAt = windowEnd(of: start, calendar: calendar)
+        } else {
+            let halfADay: TimeInterval = 12 * 60 * 60
+            activatedAt = start.addingTimeInterval(halfADay)
+            durationMinutes = 0
+        }
+    }
+
+    private func windowEnd(of start: Date, calendar: Calendar) -> Date? {
+        ScheduleWindow.end(
             of: start,
             startHour: startHour,
             startMinute: startMinute,

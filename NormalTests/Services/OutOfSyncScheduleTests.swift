@@ -359,6 +359,24 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test func permanentBlockUnblockedWhileOutOfSyncWaitsForItsNextStart() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 60, block: true, timed: false)
+        h.updateMain(domains: [])
+        h.setCustomWebsites(false)
+        h.passTime(to: h.at(9, 5))
+        h.setCustomWebsites(true)
+        h.passTime(to: h.at(10))
+        h.unblockAllPermanently()
+
+        h.passTime(to: h.at(10, 0, dayOffset: 1))
+        h.updateMain(domains: ["a.com"])
+        #expect(h.blocked.isEmpty)
+
+        h.wake(at: h.at(9, 5, dayOffset: 2))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test(arguments: [true, false])
     func openingTheAppDuringATimerKeepsARunningOutOfSyncSchedule(timed: Bool) throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])

@@ -39,9 +39,9 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 - **Groups:** Block/unblock subsets of main selection independently (with optional group keys, group timed unblocks, and per-group default duration/key). Implemented as selection shortcuts writing per-token manual entries; apps shared across groups are last-write-wins.
 - **Opaque tokens & `needsSync`:** Apple owns `FamilyActivityPicker` and issues opaque privacy tokens per edit (Normal never sees app names or bundle IDs). Main-selection edits can leave Groups/Schedules with stale tokens or removed websites; affected cards dim and lock actions until re-selected.
 - **Removing items from App Select:** You cannot remove a blocked item. After you remove an item, schedules and group timers must not block it (Max Daily Limits still can).
-  - **Out-of-sync schedules are disabled:** If a schedule lists anything that is no longer in App Select, its card dims and it does not run until you re-select its items or add them back. iOS can return new tokens after a picker edit, so one edit can disable every schedule.
+  - **Out-of-sync schedules are disabled:** If a schedule lists anything that is no longer in App Select, its card dims and it does not run until you re-select its items or add them back. Missing websites only count while Custom Websites is on. iOS can return new tokens after a picker edit, so one edit can disable every schedule.
   - **Going out of sync never changes what is blocked right now:** If a timed schedule is keeping something blocked or unblocked, it finishes its current window first. A permanent schedule holds until something else overrides it.
-  - **Coming back:** A schedule picks up where it left off, but a permanent schedule that was off at its start waits for the next one. An unblock schedule never lifts a live block when it comes back; it waits for its next window instead.
+  - **Coming back:** A timed schedule runs again right away if its window is open. A permanent schedule waits for its next start if it was off at its last one, or if you used Block All or a permanent Unblock All since. An unblock schedule never lifts a live block when it comes back; it waits for its next window instead.
   - **Known gap:** An item you remove while a group timer or an unblock schedule is keeping it open is still re-blocked when that ends.
 - **Custom Websites:** Blocklist-only (no allowlist), enforced by **Apple's `webContent.blockedByFilter`** (native browser restriction page, not `NormalShield`). Domains are normalized (lowercased, scheme/path/query/fragment/userinfo/port and one leading `www.` stripped, valid multi-label domain). Gated by `enableCustomDomains`; adding saves while blocked without blocking right away (takes effect on the next `Block All`, or when an active timed `Unblock All` ends), removing is blocked when `activeShieldCount() > 0`, and turning the toggle off is disabled while `hasActiveCustomDomainFilter()` is true.
 
@@ -167,7 +167,7 @@ Unless noted otherwise, all examples below use this shared setup:
   - **1:00 PM–5:00 PM:** Lunch ends, and Work resumes blocking YouTube.
 - **Timed vs. Permanent schedules:** Work (timed block) returns YouTube to its prior state at 5:00 PM, and Lunch (timed unblock) returns YouTube to its prior state at 1:00 PM. Bedtime (permanent block) keeps Social blocked after 9:00 PM until you unblock with a key or a later unblock schedule runs.
 - **Midnight wrap:** A Tuesday 22:00–02:00 block schedule stays active at Wednesday 01:00 because its start day is Tuesday.
-- **Daylight saving time:** An 8:00 PM–8:00 AM schedule lasts 11 hours on the night clocks go forward and 13 hours on the night they go back. It ends at 8:00 AM both times.
+- **Daylight saving time:** When clocks change by an hour, an 8:00 PM–8:00 AM schedule lasts 11 hours on the night they go forward and 13 hours on the night they go back. It ends at 8:00 AM both times.
 
 ### Groups, websites, and editing while blocked
 

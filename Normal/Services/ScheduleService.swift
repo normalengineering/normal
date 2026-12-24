@@ -125,7 +125,8 @@ final class ScheduleService {
         let blocks = enabled.filter(\.shouldBlock)
         let unblocks = enabled.filter { !$0.shouldBlock }
         let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
-        let plan = shieldPlanner(at: now, customDomainsEnabled: customDomainsEnabled)
+        let manual = sharedStore.loadManualBlockState() ?? ManualBlockState()
+        let plan = shieldPlanner(manual: manual, at: now, customDomainsEnabled: customDomainsEnabled)
 
         func isHolding(_ record: ScheduleDTO) -> Bool {
             let opposite = record.shouldBlock ? unblocks : blocks
@@ -141,7 +142,7 @@ final class ScheduleService {
             schedules.compactMap { schedule in
                 let previous = stored.first { $0.id == schedule.id }
                 let lastActive = previous?.activatedAt ?? .distantPast
-                let isWaiting = previous?.currentEnd(at: now) == lastActive
+                let isWaiting = previous?.isWaitingForNextStart(at: now) == true
                 guard schedule.isInSyncWithAppSelect else {
                     guard var record = previous ?? schedule.toDTO() else { return nil }
                     let start = record.currentStart(at: now)
@@ -159,17 +160,21 @@ final class ScheduleService {
                 if schedule.isEnabled, let previous, previous.weekdays.isEmpty || isWaiting,
                     let start = record.currentStart(at: now)
                 {
-                    let missedStart = isWaiting || (previous.isEnabled != true && start > lastActive)
+                    let wasOff = previous.isEnabled != true || manual.applications.baseline.date > lastActive
+                    let missedStart = isWaiting || (wasOff && start > lastActive)
                     if (!schedule.isTimed && missedStart) || (!schedule.shouldBlock && liftsLiveBlock(record)) {
-                        record.activatedAt = record.currentEnd(at: now)
+                        record.waitForNextStart(at: now)
                     }
                 }
                 return record
             })
     }
 
-    private func shieldPlanner(at date: Date, customDomainsEnabled: Bool) -> ([ScheduleDTO]) -> ShieldPlan {
-        let manual = sharedStore.loadManualBlockState() ?? ManualBlockState()
+    private func shieldPlanner(
+        manual: ManualBlockState,
+        at date: Date,
+        customDomainsEnabled: Bool
+    ) -> ([ScheduleDTO]) -> ShieldPlan {
         let timedUnblocks = sharedStore.loadTimedUnblocks()
         return { schedules in
             ShieldResolver.plan(
