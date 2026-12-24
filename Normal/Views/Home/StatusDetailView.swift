@@ -106,12 +106,13 @@ struct StatusDetailView: View {
                         Label(domain, systemImage: "globe")
                             .labelStyle(.titleAndIcon)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                        let status: BlockStatus = overallStatus == .none ? .none : .all
+                        let status = screenTimeService.blockStatus(selection: FamilyActivitySelection(), customDomains: [domain])
                         StatusBadge(
                             title: LocalizedStringKey(status.shortLabel),
                             systemImage: status.icon,
                             tint: status.color
                         )
+                        .accessibilityIdentifier("status.customDomain.\(domain)")
                     }
                 }
             }
