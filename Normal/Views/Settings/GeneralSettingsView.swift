@@ -55,7 +55,11 @@ struct GeneralSettingsView: View {
                     timedUnblockService: timedUnblockService,
                     scheduleService: scheduleService
                 ) {
-                    unblockAlert = .updateFailed
+                    if !enabled, isBlocked {
+                        screenTimeService.notifyUpdate()
+                    } else {
+                        unblockAlert = .updateFailed
+                    }
                 }
             }
         )

@@ -41,14 +41,6 @@ struct ContentView: View {
         .onChange(of: onboardingService.isOnboardingActive, onOnboardingCompleted)
         .onChange(of: usageLimits.count) { _, _ in reregisterUsageLimits() }
         .onChange(of: settings?.usageLimitConfig) { _, _ in reregisterUsageLimits() }
-        .onChange(of: settings?.enableCustomDomains ?? false) { _, enabled in
-            scheduleService.mirrorCustomDomainsEnabled(enabled)
-            if settings?.hasCompletedOnboarding == true {
-                reregisterSchedules()
-            } else {
-                screenTimeService.reconcile()
-            }
-        }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 Task { await screenTimeService.checkAuthorizationStatus() }

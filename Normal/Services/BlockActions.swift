@@ -164,6 +164,9 @@ enum BlockActions {
     ) -> Bool {
         guard let mainSelection, !mainSelection.customDomains.isEmpty else {
             let applied = timedUnblockService.withLock {
+                if !enabled, screenTimeService.activeShieldCount() > 0 {
+                    return false
+                }
                 scheduleService.mirrorCustomDomainsEnabled(enabled)
                 return screenTimeService.reconcile()
             }
@@ -181,7 +184,8 @@ enum BlockActions {
                 schedules: schedules,
                 screenTimeService: screenTimeService,
                 timedUnblockService: timedUnblockService,
-                scheduleService: scheduleService
+                scheduleService: scheduleService,
+                requireNoActiveShields: !enabled
             )
         else { return false }
         settings.enableCustomDomains = enabled
@@ -194,7 +198,8 @@ enum BlockActions {
         schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
-        scheduleService: ScheduleService
+        scheduleService: ScheduleService,
+        requireNoActiveShields: Bool = false
     ) -> Bool {
         guard let newSelectionData = try? newConstraint.selection.toData() else { return false }
         let confirmedRemovals = oldConstraint.selection.confirmedRemovals(movingTo: newConstraint.selection)
@@ -203,6 +208,9 @@ enum BlockActions {
 
         let stoppedActivities: [String]? =
             timedUnblockService.withLock { () -> [String]? in
+                if requireNoActiveShields, screenTimeService.activeShieldCount() > 0 {
+                    return nil
+                }
                 let schedulePlan = scheduleService.prepareConstrainedSync(
                     schedules,
                     constrainedTo: newConstraint,

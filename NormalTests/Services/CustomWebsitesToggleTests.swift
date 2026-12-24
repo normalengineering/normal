@@ -375,7 +375,33 @@ struct CustomWebsitesToggleTests {
         let h = BlockingHarness(mainApps: [])
         h.blockGroup(h.group([1]))
         h.passTime(to: h.at(9, 0))
-        h.setCustomDomainsEnabled(true)
+        #expect(h.setCustomDomainsEnabled(true))
+        #expect(h.settings.enableCustomDomains)
+        #expect(h.store.isCustomDomainsEnabled())
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func disablingCustomDomainsIsRejectedWhenShieldsAreActive(hasCustomDomains: Bool) {
+        let domains = hasCustomDomains ? ["reddit.com"] : []
+        let h = BlockingHarness(mainApps: [1], customDomains: domains, startingAt: 9)
+        h.settings.enableCustomDomains = true
+        h.store.setCustomDomainsEnabled(true)
+        h.blockAll()
+
+        let disabled = BlockActions.setCustomDomainsEnabled(
+            false,
+            settings: h.settings,
+            schedules: h.schedules,
+            mainSelection: h.main,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock,
+            scheduleService: h.scheduleService
+        )
+        #expect(!disabled)
+        #expect(h.settings.enableCustomDomains)
+        #expect(h.store.isCustomDomainsEnabled())
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains == Set(domains))
     }
 }
