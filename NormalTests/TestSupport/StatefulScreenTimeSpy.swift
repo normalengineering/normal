@@ -103,6 +103,16 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
     }
 
     @discardableResult
+    func preserveSchedule(
+        _: ScheduleDTO?,
+        clearingUnblocksFor _: FamilyActivitySelection,
+        customDomains _: [String],
+        at _: Date
+    ) -> Bool {
+        true
+    }
+
+    @discardableResult
     func reconcile(at _: Date?) -> Bool {
         checkInvariant()
         return true

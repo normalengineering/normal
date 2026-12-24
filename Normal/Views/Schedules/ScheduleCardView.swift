@@ -269,14 +269,17 @@ struct ScheduleCardView: View {
             screenTimeService.notifyUpdate()
             return .blocked
         }
-        schedule.selection = newSelection
-        schedule.customDomains = newDomains
         do {
-            try scheduleService.syncAndPersist(
+            try scheduleService.update(
                 schedule,
                 allSchedules: allSchedules,
                 screenTimeService: screenTimeService
-            )
+            ) {
+                $0.selection = newSelection
+                $0.customDomains = newDomains
+            }
+        } catch ScheduleRegistrationError.storageUnavailable {
+            return .failed(ScheduleRegistrationError.storageUnavailable.localizedDescription)
         } catch {
             pendingReselectionError = error
         }
@@ -319,7 +322,11 @@ struct ScheduleCardView: View {
             return
         }
         let remaining = allSchedules.filter { $0.id != schedule.id }
-        scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
-        modelContext.delete(schedule)
+        do {
+            try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
+            modelContext.delete(schedule)
+        } catch {
+            self.error = error
+        }
     }
 }

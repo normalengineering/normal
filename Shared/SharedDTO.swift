@@ -109,6 +109,16 @@ nonisolated extension ScheduleDTO {
             calendar: calendar
         )
     }
+
+    func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
+        ScheduleWindow.latestStart(
+            atOrBefore: date,
+            startHour: startHour,
+            startMinute: startMinute,
+            weekdays: weekdays,
+            calendar: calendar
+        )
+    }
 }
 
 nonisolated extension FamilyActivitySelection {
@@ -164,6 +174,25 @@ nonisolated enum ScheduleWindow {
             if weekdays.contains(calendar.component(.weekday, from: start)),
                 date >= start, date < end
             {
+                return start
+            }
+        }
+        return nil
+    }
+
+    static func latestStart(
+        atOrBefore date: Date,
+        startHour: Int,
+        startMinute: Int,
+        weekdays: Set<Int>,
+        calendar: Calendar = .current
+    ) -> Date? {
+        let startOfToday = calendar.startOfDay(for: date)
+        for dayOffset in 0...7 {
+            guard let day = calendar.date(byAdding: .day, value: -dayOffset, to: startOfToday),
+                let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: day)
+            else { continue }
+            if start <= date, weekdays.contains(calendar.component(.weekday, from: start)) {
                 return start
             }
         }

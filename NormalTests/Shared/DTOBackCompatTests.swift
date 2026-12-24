@@ -120,6 +120,37 @@ struct DTOBackCompatTests {
         #expect(decoded.customDomains == [], "Absent key decodes to an empty list")
     }
 
+    private struct LegacyManualLayer<Token: Codable>: Codable {
+        struct StoredEntry: Codable {
+            let token: Token
+            let entry: ManualEntry
+        }
+
+        let baseline: ManualEntry
+        let entries: [StoredEntry]
+    }
+
+    @Test func manualLayerDecodesLegacyBlobWithoutScheduleEntriesAndRoundTripsPopulatedEntries() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualLayer(
+            baseline: ManualEntry(isBlocked: false, date: .distantPast),
+            entries: [.init(token: "reddit.com", entry: ManualEntry(isBlocked: true, date: date))]
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        let decoded = try PropertyListDecoder().decode(ManualLayer<String>.self, from: blob)
+        #expect(decoded.entries == ["reddit.com": ManualEntry(isBlocked: true, date: date)])
+        #expect(decoded.scheduleEntries.isEmpty)
+
+        var populated = decoded
+        populated.setScheduleIfNewer(["news.com"], blocked: false, at: date.addingTimeInterval(60))
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualLayer<String>.self,
+            from: PropertyListEncoder().encode(populated)
+        )
+        #expect(roundTripped == populated)
+    }
+
     @Test func roundTripPreservesCustomDomains() throws {
         let dto = ScheduleDTO(
             id: UUID(),

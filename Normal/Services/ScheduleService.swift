@@ -72,11 +72,41 @@ final class ScheduleService {
         _ schedule: BlockSchedule,
         remaining: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
-    ) {
+    ) throws {
+        let now = clock()
+        let monitored = activityCenter.monitoredActivityNames
+        if let previous = sharedStore.loadSchedules().first(where: { $0.id == schedule.id }),
+            !previous.isTimed,
+            previous.isEffectivelyEnabled(monitoredActivities: monitored)
+        {
+            guard screenTimeService.preserveSchedule(previous, at: now) else {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+        }
         activityCenter.stopMonitoring([activityName(for: schedule)])
         syncAllToSharedStore(remaining)
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
+        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
         screenTimeService.reconcile()
+    }
+
+    func update(
+        _ schedule: BlockSchedule,
+        allSchedules: [BlockSchedule],
+        screenTimeService: any ScreenTimeProviding,
+        edit: (BlockSchedule) -> Void
+    ) throws {
+        let snapshot = BlockSchedule.Snapshot(schedule)
+        edit(schedule)
+        do {
+            try syncAndPersist(
+                schedule,
+                allSchedules: allSchedules,
+                screenTimeService: screenTimeService
+            )
+        } catch ScheduleRegistrationError.storageUnavailable {
+            snapshot.restore(to: schedule)
+            throw ScheduleRegistrationError.storageUnavailable
+        }
     }
 
     func toggleEnabled(
@@ -84,8 +114,9 @@ final class ScheduleService {
         allSchedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
     ) throws {
-        schedule.isEnabled.toggle()
-        try syncAndPersist(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService)
+        try update(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService) {
+            $0.isEnabled.toggle()
+        }
     }
 
     func disableAll(
@@ -111,14 +142,19 @@ final class ScheduleService {
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
     }
 
-    func syncAllToSharedStore(_ schedules: [BlockSchedule], activating activatedID: UUID? = nil) {
+    func syncAllToSharedStore(
+        _ schedules: [BlockSchedule],
+        activating activatedID: UUID? = nil,
+        activatedAt activationDate: Date? = nil
+    ) {
         var previous: [UUID: Date] = [:]
         for dto in sharedStore.loadSchedules() {
             previous[dto.id] = dto.activatedAt
         }
+        let resolvedActivation = activationDate ?? clock()
         sharedStore.saveSchedules(
             schedules.compactMap { schedule in
-                schedule.toDTO(activatedAt: schedule.id == activatedID ? clock() : previous[schedule.id])
+                schedule.toDTO(activatedAt: schedule.id == activatedID ? resolvedActivation : previous[schedule.id])
             })
     }
 
@@ -130,11 +166,112 @@ final class ScheduleService {
         let previous = sharedStore.loadSchedules().first { $0.id == schedule.id }
         let wasEnabled = previous?.isEffectivelyEnabled(monitoredActivities: activityCenter.monitoredActivityNames) == true
         let rulesChanged = previous.map { !schedule.hasSameRules(as: $0) } ?? true
-        let activates = schedule.isEnabled && (!wasEnabled || (schedule.isTimed && rulesChanged))
-        syncAllToSharedStore(allSchedules, activating: activates ? schedule.id : nil)
+        let activates = schedule.isEnabled && (!wasEnabled || rulesChanged)
+        let now = clock()
+        let preserves =
+            if let previous,
+                wasEnabled,
+                !schedule.isEnabled || rulesChanged,
+                keepsAppliedState(of: previous, after: schedule, at: now)
+            {
+                true
+            } else {
+                false
+            }
+        let scheduleToPreserve: ScheduleDTO? =
+            if preserves, let previous {
+                preservedDTO(for: previous, after: schedule)
+            } else {
+                nil
+            }
+        let clearsPreservedUnblocks =
+            activates && schedule.isTimed && !schedule.shouldBlock && schedule.isActive(at: now)
+        let removedFromTimedUnblock =
+            preserves && previous?.isTimed == true && previous?.shouldBlock == false
+        var clearSelection = clearsPreservedUnblocks ? schedule.selection : FamilyActivitySelection()
+        var clearDomains = clearsPreservedUnblocks ? schedule.customDomains : []
+        if removedFromTimedUnblock, let previous {
+            if let previousSelection = try? FamilyActivitySelection.fromData(previous.selectionData) {
+                clearSelection = clearSelection.union(previousSelection.subtracting(schedule.selection))
+            }
+            let keptNormalized = Set(schedule.customDomains.compactMap(DomainNormalizer.normalize))
+            clearDomains += previous.customDomains.filter {
+                guard let normalized = DomainNormalizer.normalize($0) else { return false }
+                return !keptNormalized.contains(normalized)
+            }
+        }
+        if scheduleToPreserve != nil || !clearSelection.isEmpty || !clearDomains.isEmpty {
+            guard
+                screenTimeService.preserveSchedule(
+                    scheduleToPreserve,
+                    clearingUnblocksFor: clearSelection,
+                    customDomains: clearDomains,
+                    at: now
+                )
+            else {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+        }
+        let activationDate =
+            activates
+            ? permanentActivationDate(for: schedule, previous: previous, wasEnabled: wasEnabled, now: now)
+            : nil
+        syncAllToSharedStore(
+            allSchedules,
+            activating: activates ? schedule.id : nil,
+            activatedAt: activationDate
+        )
         screenTimeService.reconcile()
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
+        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
         try sync(schedule)
+    }
+
+    private func preservedDTO(for previous: ScheduleDTO, after schedule: BlockSchedule) -> ScheduleDTO? {
+        guard previous.isTimed else { return previous }
+        guard let previousSelection = try? FamilyActivitySelection.fromData(previous.selectionData) else {
+            return nil
+        }
+        let keptSelection = previousSelection.intersection(schedule.selection)
+        let scheduleDomains = Set(schedule.customDomains.compactMap(DomainNormalizer.normalize))
+        let keptDomains = previous.customDomains.filter {
+            guard let normalized = DomainNormalizer.normalize($0) else { return false }
+            return scheduleDomains.contains(normalized)
+        }
+        guard !keptSelection.isEmpty || !keptDomains.isEmpty,
+            let data = try? keptSelection.toData()
+        else { return nil }
+        return ScheduleDTO(
+            id: previous.id,
+            name: previous.name,
+            selectionData: data,
+            startHour: previous.startHour,
+            startMinute: previous.startMinute,
+            durationMinutes: previous.durationMinutes,
+            weekdays: previous.weekdays,
+            shouldBlock: previous.shouldBlock,
+            isTimed: previous.isTimed,
+            customDomains: keptDomains,
+            isEnabled: previous.isEnabled,
+            activatedAt: previous.activatedAt
+        )
+    }
+
+    private func keepsAppliedState(of previous: ScheduleDTO, after schedule: BlockSchedule, at now: Date) -> Bool {
+        if previous.isTimed {
+            return schedule.isEnabled && !schedule.isTimed && schedule.shouldBlock == previous.shouldBlock
+        }
+        let windowEndsUnblock = schedule.isTimed && !schedule.shouldBlock && schedule.isActive(at: now)
+        return previous.shouldBlock || !windowEndsUnblock
+    }
+
+    private func permanentActivationDate(
+        for schedule: BlockSchedule,
+        previous: ScheduleDTO?,
+        wasEnabled: Bool,
+        now: Date
+    ) -> Date {
+        guard !schedule.isTimed, wasEnabled, previous?.isTimed == false else { return now }
+        return schedule.nextActivation(after: now)
     }
 
     private func activityName(for schedule: BlockSchedule) -> DeviceActivityName {
@@ -159,13 +296,22 @@ final class ScheduleService {
     }
 }
 
-enum ScheduleRegistrationError: LocalizedError {
+enum ScheduleRegistrationError: LocalizedError, Equatable {
     case tooManyActivities
+    case storageUnavailable
 
     var errorDescription: String? {
-        String(
-            localized:
-                "Saved, but iOS only tracks 20 schedules and timers at once, so this schedule may start or end up to 30 minutes late. Turn off another schedule to make it exact."
-        )
+        switch self {
+        case .tooManyActivities:
+            String(
+                localized:
+                    "Saved, but iOS only tracks 20 schedules and timers at once, so this schedule may start or end up to 30 minutes late. Turn off another schedule to make it exact."
+            )
+        case .storageUnavailable:
+            String(
+                localized:
+                    "Couldn't update this schedule right now. Try again."
+            )
+        }
     }
 }

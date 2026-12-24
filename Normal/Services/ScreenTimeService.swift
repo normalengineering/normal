@@ -158,6 +158,23 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
+    @discardableResult
+    func preserveSchedule(
+        _ previous: ScheduleDTO?,
+        clearingUnblocksFor selection: FamilyActivitySelection,
+        customDomains: [String],
+        at date: Date
+    ) -> Bool {
+        reconcile(at: date) { state in
+            if let previous {
+                ShieldResolver.materializeSchedule(previous, into: &state, at: date)
+            }
+            if !selection.isEmpty || !customDomains.isEmpty {
+                state.clearScheduleUnblocks(selection, customDomains: customDomains)
+            }
+        }
+    }
+
     func removeAllRestrictions() -> Bool {
         let cleared =
             SharedFileLock.withLock(at: sharedStore.lockURL) {
