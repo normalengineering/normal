@@ -10,8 +10,13 @@ struct SchedulesView: View {
     private var schedules: [BlockSchedule]
     @Query private var selectedApps: [SelectedApps]
     @Query private var keys: [Key]
+    @Query private var allSettings: [Settings]
 
     @State private var isShowingSheet = false
+
+    private var mainSelectionConstraint: SelectionConstraint? {
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains)
+    }
 
     private var hasAppSelection: Bool {
         selectedApps.first?.selection.isEmpty == false
@@ -73,7 +78,7 @@ struct SchedulesView: View {
 
     private func move(from source: IndexSet, to destination: Int) {
         let reordered = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
-        scheduleService.syncAllToSharedStore(reordered)
+        scheduleService.syncAllToSharedStore(reordered, constrainedTo: mainSelectionConstraint)
     }
 
     @ViewBuilder

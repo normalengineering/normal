@@ -114,7 +114,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
             if blockAllPreventsAppDelete {
-                state.setAppDeletionBlocked(true, at: now)
+                state.setAppDeletionBlocked(true, ownedByBlockAll: true, at: now)
             }
         }
     }
@@ -138,23 +138,78 @@ final class ScreenTimeService: ScreenTimeProviding {
     }
 
     func updateMainList(
-        from old: FamilyActivitySelection,
-        customDomains oldDomains: [String],
-        to new: FamilyActivitySelection,
-        customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
+        from old: SelectionConstraint,
+        to new: SelectionConstraint,
+        mainUnblockStart: Date?,
+        liftsAppDeletion: Bool,
+        preservingSchedules preservedSchedules: [ScheduleDTO] = [],
+        at date: Date? = nil
     ) -> Bool {
-        reconcile { state in
-            state.unblock(
-                old.subtracting(new),
-                customDomains: oldDomains.filter { !newDomains.contains($0) },
-                at: clock()
-            )
-            state.block(
-                new.subtracting(old),
-                customDomains: newDomains.filter { !oldDomains.contains($0) },
-                at: addedDate
-            )
+        let oldSelection = old.selection
+        let newSelection = new.selection
+        let oldNormalized = Set(old.effectiveCustomDomains.compactMap(DomainNormalizer.normalize))
+        let newNormalized = Set(new.effectiveCustomDomains.compactMap(DomainNormalizer.normalize))
+        let confirmed = oldSelection.confirmedRemovals(movingTo: newSelection)
+        let unconfirmed = oldSelection.subtracting(newSelection).subtracting(confirmed)
+        let removedDomains = Array(oldNormalized.subtracting(newNormalized))
+        let addedSelection = newSelection.subtracting(oldSelection)
+        let addedDomains = Array(newNormalized.subtracting(oldNormalized))
+        let emptied = newSelection.isEmpty && newNormalized.isEmpty
+        let clearAllApps = newSelection.applicationTokens.isEmpty && (!oldSelection.applicationTokens.isEmpty || emptied)
+        let clearAllWebDomains =
+            newSelection.webDomainTokens.isEmpty && (!oldSelection.webDomainTokens.isEmpty || emptied)
+        let clearAllCategories =
+            newSelection.categoryTokens.isEmpty && (!oldSelection.categoryTokens.isEmpty || emptied)
+        let hasMainTimerWork =
+            mainUnblockStart != nil && (!unconfirmed.isEmpty || !addedSelection.isEmpty || !addedDomains.isEmpty)
+        guard
+            !confirmed.isEmpty
+                || !removedDomains.isEmpty
+                || clearAllApps
+                || clearAllWebDomains
+                || clearAllCategories
+                || liftsAppDeletion
+                || !preservedSchedules.isEmpty
+                || hasMainTimerWork
+        else { return true }
+        let effectiveDate = date ?? clock()
+        return reconcile(at: effectiveDate) { state in
+            for previous in preservedSchedules {
+                ShieldResolver.materializeSchedule(previous, into: &state, at: effectiveDate)
+            }
+            if clearAllApps {
+                state.applications.clearBlocked()
+            } else {
+                state.applications.clearBlocked(confirmed.applicationTokens)
+            }
+            if clearAllWebDomains {
+                state.webDomains.clearBlocked()
+            } else {
+                state.webDomains.clearBlocked(confirmed.webDomainTokens)
+            }
+            if clearAllCategories {
+                state.categories.clearBlocked()
+            } else {
+                state.categories.clearBlocked(confirmed.categoryTokens)
+            }
+            state.customDomains.clearBlocked(removedDomains)
+            if let mainUnblockStart {
+                if !unconfirmed.isEmpty {
+                    state.applications.clearBlocked(unconfirmed.applicationTokens, before: mainUnblockStart)
+                    state.webDomains.clearBlocked(unconfirmed.webDomainTokens, before: mainUnblockStart)
+                    state.categories.clearBlocked(unconfirmed.categoryTokens, before: mainUnblockStart)
+                }
+                if !addedSelection.isEmpty || !addedDomains.isEmpty {
+                    state.block(
+                        addedSelection,
+                        customDomains: addedDomains,
+                        at: mainUnblockStart.addingTimeInterval(-1)
+                    )
+                }
+            }
+            if liftsAppDeletion {
+                state.clearBlockAllOwnedAppDeletion(at: effectiveDate)
+            }
         }
     }
 

@@ -171,20 +171,42 @@ final class BlockSchedule: Identifiable {
         }
     }
 
-    func hasSameRules(as dto: ScheduleDTO) -> Bool {
+    func hasSameTimingAndMode(as dto: ScheduleDTO) -> Bool {
         startHour == dto.startHour
             && startMinute == dto.startMinute
             && effectiveDurationMinutes == dto.durationMinutes
             && weekdays == dto.weekdays
             && shouldBlock == dto.shouldBlock
             && isTimed == dto.isTimed
-            && Set(customDomains.compactMap(DomainNormalizer.normalize))
-                == Set(dto.customDomains.compactMap(DomainNormalizer.normalize))
-            && (try? FamilyActivitySelection.fromData(dto.selectionData)) == selection
     }
 
-    func toDTO(activatedAt: Date? = nil) -> ScheduleDTO? {
-        guard let data = try? selection.toData() else { return nil }
+    func hasSameRules(
+        as dto: ScheduleDTO,
+        constrainedTo main: SelectionConstraint? = nil
+    ) -> Bool {
+        let previousSelection = try? FamilyActivitySelection.fromData(dto.selectionData)
+        let effectiveSelection = main?.constrain(selection, previous: previousSelection) ?? selection
+        let effectiveDomains = main?.intersect(customDomains) ?? customDomains
+        return hasSameTimingAndMode(as: dto)
+            && Set(effectiveDomains.compactMap(DomainNormalizer.normalize))
+                == Set(dto.customDomains.compactMap(DomainNormalizer.normalize))
+            && previousSelection == effectiveSelection
+    }
+
+    func toDTO(
+        activatedAt: Date? = nil,
+        constrainedTo main: SelectionConstraint? = nil,
+        previousSelection: FamilyActivitySelection? = nil,
+        confirmedRemovals: FamilyActivitySelection? = nil
+    ) -> ScheduleDTO? {
+        let effectiveSelection =
+            main?.constrain(
+                selection,
+                previous: previousSelection,
+                confirmedRemovals: confirmedRemovals
+            ) ?? selection
+        let effectiveDomains = main?.intersect(customDomains) ?? customDomains
+        guard let data = try? effectiveSelection.toData() else { return nil }
         return ScheduleDTO(
             id: id,
             name: name,
@@ -195,7 +217,7 @@ final class BlockSchedule: Identifiable {
             weekdays: weekdays,
             shouldBlock: shouldBlock,
             isTimed: isTimed,
-            customDomains: customDomains,
+            customDomains: effectiveDomains,
             isEnabled: isEnabled,
             activatedAt: activatedAt
         )

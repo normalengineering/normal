@@ -50,6 +50,10 @@ struct ScheduleFormSheet: View {
         allSettings.first?.enableCustomDomains ?? false
     }
 
+    private var mainSelectionConstraint: SelectionConstraint? {
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: customDomainsEnabled)
+    }
+
     private var availableDomains: [String] {
         selectedApps.first?.customDomains ?? []
     }
@@ -318,7 +322,12 @@ struct ScheduleFormSheet: View {
         }
         let remaining = allSchedules.filter { $0.id != existing.id }
         do {
-            try scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
+            try scheduleService.remove(
+                existing,
+                remaining: remaining,
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
+            )
             modelContext.delete(existing)
             dismiss()
         } catch {
@@ -347,7 +356,8 @@ struct ScheduleFormSheet: View {
                 try scheduleService.update(
                     target,
                     allSchedules: schedules,
-                    screenTimeService: screenTimeService
+                    screenTimeService: screenTimeService,
+                    constrainedTo: mainSelectionConstraint
                 ) { schedule in
                     schedule.name = trimmed
                     schedule.selection = selection
@@ -380,7 +390,8 @@ struct ScheduleFormSheet: View {
                 try scheduleService.syncAndPersist(
                     schedule,
                     allSchedules: allSchedules + [schedule],
-                    screenTimeService: screenTimeService
+                    screenTimeService: screenTimeService,
+                    constrainedTo: mainSelectionConstraint
                 )
             }
             dismiss()

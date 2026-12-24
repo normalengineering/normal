@@ -78,6 +78,21 @@ extension FamilyActivitySelection {
             && webDomainTokens.isSubset(of: other.webDomainTokens)
             && categoryTokens.isSubset(of: other.categoryTokens)
     }
+
+    func confirmedRemovals(movingTo next: FamilyActivitySelection) -> FamilyActivitySelection {
+        var result = FamilyActivitySelection()
+        result.applicationTokens = applicationTokens.confirmedRemovals(movingTo: next.applicationTokens)
+        result.webDomainTokens = webDomainTokens.confirmedRemovals(movingTo: next.webDomainTokens)
+        result.categoryTokens = categoryTokens.confirmedRemovals(movingTo: next.categoryTokens)
+        return result
+    }
+}
+
+extension Set {
+    fileprivate func confirmedRemovals(movingTo next: Self) -> Self {
+        guard next.isEmpty || next.isSubset(of: self) else { return [] }
+        return subtracting(next)
+    }
 }
 
 enum SelectedTokenKind: Hashable {

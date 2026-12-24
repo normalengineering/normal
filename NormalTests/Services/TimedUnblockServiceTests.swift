@@ -170,7 +170,10 @@ struct TimedUnblockServiceTests {
     }
 
     @Test func updatingSelectionKeepsOriginalStartDate() throws {
-        let (service, _, store) = makeService()
+        let (service, activity, store) = makeService()
+        let scheduleService = ScheduleService(activityCenter: activity, sharedStore: store)
+        let settings = Settings()
+        settings.enableCustomDomains = true
         let groupId = UUID()
         try service.startMain(
             duration: .oneHour,
@@ -179,7 +182,19 @@ struct TimedUnblockServiceTests {
         )
         let mainStart = try #require(store.timedUnblocks.first?.startDate)
 
-        _ = service.updateMainSelection(FamilyActivitySelection(), customDomains: ["x.com"], screenTimeService: FakeScreenTimeService())
+        #expect(
+            BlockActions.updateMainSelection(
+                from: FamilyActivitySelection(),
+                oldCustomDomains: [],
+                to: FamilyActivitySelection(),
+                newCustomDomains: ["x.com"],
+                schedules: [],
+                settings: settings,
+                screenTimeService: FakeScreenTimeService(),
+                timedUnblockService: service,
+                scheduleService: scheduleService
+            )
+        )
 
         let updated = try #require(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
         #expect(updated.startDate == mainStart)
@@ -327,17 +342,31 @@ struct TimedUnblockServiceTests {
     }
 
     @Test func updateMainSelectionPreservesEndDate() throws {
-        let (service, _, store) = makeService()
+        let (service, activity, store) = makeService()
+        let scheduleService = ScheduleService(activityCenter: activity, sharedStore: store)
         let screenTime = FakeScreenTimeService()
+        let initial = TokenFixtures.selection(apps: [1])
 
         try service.startMain(
             duration: .oneHour,
-            selection: FamilyActivitySelection(),
+            selection: initial,
             screenTimeService: screenTime
         )
         let originalEnd = store.timedUnblocks.first?.endDate
 
-        _ = service.updateMainSelection(FamilyActivitySelection(), screenTimeService: FakeScreenTimeService())
+        #expect(
+            BlockActions.updateMainSelection(
+                from: initial,
+                oldCustomDomains: [],
+                to: TokenFixtures.selection(apps: [1, 2]),
+                newCustomDomains: [],
+                schedules: [],
+                settings: Settings(),
+                screenTimeService: screenTime,
+                timedUnblockService: service,
+                scheduleService: scheduleService
+            )
+        )
 
         #expect(store.timedUnblocks.first?.endDate == originalEnd)
     }

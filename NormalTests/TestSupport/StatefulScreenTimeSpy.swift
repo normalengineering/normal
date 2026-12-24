@@ -93,11 +93,12 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
     }
 
     func updateMainList(
-        from _: FamilyActivitySelection,
-        customDomains _: [String],
-        to _: FamilyActivitySelection,
-        customDomains _: [String],
-        addedBlockedAsOf _: Date
+        from _: SelectionConstraint,
+        to _: SelectionConstraint,
+        mainUnblockStart _: Date?,
+        liftsAppDeletion _: Bool,
+        preservingSchedules _: [ScheduleDTO],
+        at _: Date?
     ) -> Bool {
         true
     }

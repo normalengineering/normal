@@ -44,9 +44,10 @@ final class ScheduleService {
 
     func registerAll(
         _ schedules: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint? = nil
     ) {
-        syncAllToSharedStore(schedules)
+        syncAllToSharedStore(schedules, constrainedTo: main)
         let wanted = Set(schedules.filter(\.isEnabled).map { activityName(for: $0).rawValue })
         let stale = activityCenter.monitoredActivityNames.filter { $0.hasPrefix("schedule_") && !wanted.contains($0) }
         if !stale.isEmpty {
@@ -71,7 +72,8 @@ final class ScheduleService {
     func remove(
         _ schedule: BlockSchedule,
         remaining: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint? = nil
     ) throws {
         let now = clock()
         let monitored = activityCenter.monitoredActivityNames
@@ -84,7 +86,7 @@ final class ScheduleService {
             }
         }
         activityCenter.stopMonitoring([activityName(for: schedule)])
-        syncAllToSharedStore(remaining)
+        syncAllToSharedStore(remaining, constrainedTo: main)
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
         screenTimeService.reconcile()
     }
@@ -93,6 +95,7 @@ final class ScheduleService {
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint? = nil,
         edit: (BlockSchedule) -> Void
     ) throws {
         let snapshot = BlockSchedule.Snapshot(schedule)
@@ -101,7 +104,8 @@ final class ScheduleService {
             try syncAndPersist(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                constrainedTo: main
             )
         } catch ScheduleRegistrationError.storageUnavailable {
             snapshot.restore(to: schedule)
@@ -112,9 +116,15 @@ final class ScheduleService {
     func toggleEnabled(
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint? = nil
     ) throws {
-        try update(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService) {
+        try update(
+            schedule,
+            allSchedules: allSchedules,
+            screenTimeService: screenTimeService,
+            constrainedTo: main
+        ) {
             $0.isEnabled.toggle()
         }
     }
@@ -144,28 +154,92 @@ final class ScheduleService {
 
     func syncAllToSharedStore(
         _ schedules: [BlockSchedule],
-        activating activatedID: UUID? = nil,
-        activatedAt activationDate: Date? = nil
+        constrainedTo main: SelectionConstraint? = nil
     ) {
-        var previous: [UUID: Date] = [:]
-        for dto in sharedStore.loadSchedules() {
-            previous[dto.id] = dto.activatedAt
+        persistSchedules(
+            schedules,
+            previousByID: loadPreviousByID(),
+            constrainedTo: main
+        )
+    }
+
+    struct ConstrainedSyncPlan {
+        fileprivate let nextDTOs: [ScheduleDTO]
+        let now: Date
+        let schedulesToPreserve: [ScheduleDTO]
+        let hasChanges: Bool
+    }
+
+    func prepareConstrainedSync(
+        _ schedules: [BlockSchedule],
+        constrainedTo main: SelectionConstraint?,
+        confirmedRemovals: FamilyActivitySelection? = nil
+    ) -> ConstrainedSyncPlan {
+        let previousDTOs = sharedStore.loadSchedules()
+        let previousByID = Dictionary(previousDTOs.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        let now = clock()
+        guard !schedules.isEmpty || !previousDTOs.isEmpty else {
+            return ConstrainedSyncPlan(
+                nextDTOs: [],
+                now: now,
+                schedulesToPreserve: [],
+                hasChanges: false
+            )
         }
-        let resolvedActivation = activationDate ?? clock()
-        sharedStore.saveSchedules(
-            schedules.compactMap { schedule in
-                schedule.toDTO(activatedAt: schedule.id == activatedID ? resolvedActivation : previous[schedule.id])
-            })
+        let monitored = activityCenter.monitoredActivityNames
+        var schedulesToPreserve: [ScheduleDTO] = []
+        var reactivated: [UUID: Date] = [:]
+        for schedule in schedules {
+            guard let previous = previousByID[schedule.id],
+                !previous.isTimed,
+                previous.isEffectivelyEnabled(monitoredActivities: monitored),
+                scopeChangedBeyondMain(
+                    schedule: schedule,
+                    previous: previous,
+                    constrainedTo: main,
+                    confirmedRemovals: confirmedRemovals
+                )
+            else { continue }
+            schedulesToPreserve.append(previous)
+            if schedule.isEnabled {
+                reactivated[schedule.id] = permanentActivationDate(
+                    for: schedule,
+                    previous: previous,
+                    wasEnabled: true,
+                    now: now
+                )
+            }
+        }
+        let nextDTOs = buildDTOs(
+            schedules,
+            previousByID: previousByID,
+            reactivated: reactivated,
+            constrainedTo: main,
+            confirmedRemovals: confirmedRemovals
+        )
+        return ConstrainedSyncPlan(
+            nextDTOs: nextDTOs,
+            now: now,
+            schedulesToPreserve: schedulesToPreserve,
+            hasChanges: nextDTOs != previousDTOs
+        )
+    }
+
+    func commitConstrainedSync(_ plan: ConstrainedSyncPlan) {
+        guard plan.hasChanges else { return }
+        sharedStore.saveSchedules(plan.nextDTOs)
     }
 
     func syncAndPersist(
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint? = nil
     ) throws {
-        let previous = sharedStore.loadSchedules().first { $0.id == schedule.id }
+        let previousByID = loadPreviousByID()
+        let previous = previousByID[schedule.id]
         let wasEnabled = previous?.isEffectivelyEnabled(monitoredActivities: activityCenter.monitoredActivityNames) == true
-        let rulesChanged = previous.map { !schedule.hasSameRules(as: $0) } ?? true
+        let rulesChanged = previous.map { !schedule.hasSameRules(as: $0, constrainedTo: main) } ?? true
         let activates = schedule.isEnabled && (!wasEnabled || rulesChanged)
         let now = clock()
         let preserves =
@@ -216,10 +290,12 @@ final class ScheduleService {
             activates
             ? permanentActivationDate(for: schedule, previous: previous, wasEnabled: wasEnabled, now: now)
             : nil
-        syncAllToSharedStore(
+        persistSchedules(
             allSchedules,
+            previousByID: previousByID,
             activating: activates ? schedule.id : nil,
-            activatedAt: activationDate
+            activatedAt: activationDate,
+            constrainedTo: main
         )
         screenTimeService.reconcile()
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
@@ -254,6 +330,90 @@ final class ScheduleService {
             isEnabled: previous.isEnabled,
             activatedAt: previous.activatedAt
         )
+    }
+
+    private func loadPreviousByID() -> [UUID: ScheduleDTO] {
+        var previousByID: [UUID: ScheduleDTO] = [:]
+        for dto in sharedStore.loadSchedules() {
+            previousByID[dto.id] = dto
+        }
+        return previousByID
+    }
+
+    private func buildDTOs(
+        _ schedules: [BlockSchedule],
+        previousByID: [UUID: ScheduleDTO],
+        activating activatedID: UUID? = nil,
+        activatedAt activationDate: Date? = nil,
+        reactivated: [UUID: Date] = [:],
+        constrainedTo main: SelectionConstraint? = nil,
+        confirmedRemovals: FamilyActivitySelection? = nil
+    ) -> [ScheduleDTO] {
+        let resolvedActivation = activationDate ?? clock()
+        return schedules.compactMap { schedule -> ScheduleDTO? in
+            let previous = previousByID[schedule.id]
+            let previousSelection = previous.flatMap { try? FamilyActivitySelection.fromData($0.selectionData) }
+            let nextActivatedAt =
+                reactivated[schedule.id]
+                ?? (schedule.id == activatedID ? resolvedActivation : previous?.activatedAt)
+            return schedule.toDTO(
+                activatedAt: nextActivatedAt,
+                constrainedTo: main,
+                previousSelection: previousSelection,
+                confirmedRemovals: confirmedRemovals
+            )
+        }
+    }
+
+    private func persistSchedules(
+        _ schedules: [BlockSchedule],
+        previousByID: [UUID: ScheduleDTO],
+        activating activatedID: UUID? = nil,
+        activatedAt activationDate: Date? = nil,
+        reactivated: [UUID: Date] = [:],
+        constrainedTo main: SelectionConstraint? = nil,
+        confirmedRemovals: FamilyActivitySelection? = nil
+    ) {
+        let saved = buildDTOs(
+            schedules,
+            previousByID: previousByID,
+            activating: activatedID,
+            activatedAt: activationDate,
+            reactivated: reactivated,
+            constrainedTo: main,
+            confirmedRemovals: confirmedRemovals
+        )
+        sharedStore.saveSchedules(saved)
+    }
+
+    private func normalizedDomains(_ domains: [String], constrainedTo main: SelectionConstraint?) -> Set<String> {
+        Set((main?.intersect(domains) ?? domains).compactMap(DomainNormalizer.normalize))
+    }
+
+    private func scopeChangedBeyondMain(
+        schedule: BlockSchedule,
+        previous: ScheduleDTO,
+        constrainedTo main: SelectionConstraint?,
+        confirmedRemovals: FamilyActivitySelection?
+    ) -> Bool {
+        guard schedule.isEnabled, schedule.hasSameTimingAndMode(as: previous) else { return true }
+        let newDomains = normalizedDomains(schedule.customDomains, constrainedTo: main)
+        let constrainedOldDomains = normalizedDomains(previous.customDomains, constrainedTo: main)
+        guard newDomains == constrainedOldDomains else { return true }
+        guard let oldSelection = try? FamilyActivitySelection.fromData(previous.selectionData) else { return false }
+        let newSelection =
+            main?.constrain(
+                schedule.selection,
+                previous: oldSelection,
+                confirmedRemovals: confirmedRemovals
+            ) ?? schedule.selection
+        let constrainedOldSelection =
+            main?.constrain(
+                oldSelection,
+                previous: oldSelection,
+                confirmedRemovals: confirmedRemovals
+            ) ?? oldSelection
+        return newSelection != constrainedOldSelection
     }
 
     private func keepsAppliedState(of previous: ScheduleDTO, after schedule: BlockSchedule, at now: Date) -> Bool {

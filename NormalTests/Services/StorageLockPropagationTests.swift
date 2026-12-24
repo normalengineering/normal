@@ -317,10 +317,25 @@ struct StorageLockPropagationTests {
         var now = base
         let s = try makeStack(now: { now })
         defer { s.defaults.removePersistentDomain(forName: s.suiteName) }
+        let scheduleService = ScheduleService(activityCenter: s.activity, sharedStore: s.store, clock: { now })
+        let settings = Settings()
+        settings.enableCustomDomains = true
         let originalSelection = TokenFixtures.selection(apps: [1])
         let updatedSelection = TokenFixtures.selection(apps: [1, 2])
 
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        #expect(
+            BlockActions.updateMainSelection(
+                from: originalSelection,
+                oldCustomDomains: [],
+                to: updatedSelection,
+                newCustomDomains: [],
+                schedules: [],
+                settings: settings,
+                screenTimeService: s.screenTime,
+                timedUnblockService: s.timedUnblock,
+                scheduleService: scheduleService
+            )
+        )
         #expect(s.screenTime.blockAll(selection: originalSelection, customDomains: [], blockAllPreventsAppDelete: false))
         now = base.addingTimeInterval(60)
         try s.timedUnblock.startMain(
@@ -334,10 +349,16 @@ struct StorageLockPropagationTests {
 
         s.store.lockURL = makeMissingLockURL()
         #expect(
-            !s.timedUnblock.updateMainSelection(
-                updatedSelection,
-                customDomains: ["b.com"],
-                screenTimeService: s.screenTime
+            !BlockActions.updateMainSelection(
+                from: originalSelection,
+                oldCustomDomains: ["a.com"],
+                to: updatedSelection,
+                newCustomDomains: ["b.com"],
+                schedules: [],
+                settings: settings,
+                screenTimeService: s.screenTime,
+                timedUnblockService: s.timedUnblock,
+                scheduleService: scheduleService
             )
         )
         #expect(s.store.loadManualBlockState() == originalManual)
@@ -345,7 +366,19 @@ struct StorageLockPropagationTests {
 
         s.store.lockURL = nil
         now = originalMainDTO.endDate.addingTimeInterval(1)
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        #expect(
+            BlockActions.updateMainSelection(
+                from: originalSelection,
+                oldCustomDomains: ["a.com"],
+                to: updatedSelection,
+                newCustomDomains: ["b.com"],
+                schedules: [],
+                settings: settings,
+                screenTimeService: s.screenTime,
+                timedUnblockService: s.timedUnblock,
+                scheduleService: scheduleService
+            )
+        )
     }
 
     @Test func updateGroupSelectionFailsClosedWhenLockUnavailableAndSucceedsOnceExpired() throws {

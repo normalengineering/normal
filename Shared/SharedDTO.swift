@@ -22,6 +22,12 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
 
     let startDate: Date?
 
+    private static let maxDuration: TimeInterval = 24 * 60 * 60
+
+    var effectiveStartDate: Date {
+        startDate ?? endDate.addingTimeInterval(-Self.maxDuration)
+    }
+
     init(
         id: String,
         selectionData: Data,
@@ -43,7 +49,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
+nonisolated struct ScheduleDTO: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     let name: String
     let selectionData: Data

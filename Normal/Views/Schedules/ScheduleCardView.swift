@@ -38,17 +38,12 @@ struct ScheduleCardView: View {
         Key.hasGlobalKey(in: keys)
     }
 
+    private var mainSelectionConstraint: SelectionConstraint? {
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: settings.enableCustomDomains)
+    }
+
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !schedule.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if settings.enableCustomDomains,
-            CustomDomains.needsResync(schedule.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        mainSelectionConstraint?.needsSync(selection: schedule.selection, customDomains: schedule.customDomains) ?? false
     }
 
     private var blockedMessage: LocalizedStringKey? {
@@ -273,7 +268,8 @@ struct ScheduleCardView: View {
             try scheduleService.update(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
             ) {
                 $0.selection = newSelection
                 $0.customDomains = newDomains
@@ -295,7 +291,8 @@ struct ScheduleCardView: View {
             try scheduleService.toggleEnabled(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
             )
         } catch {
             self.error = error
@@ -312,7 +309,7 @@ struct ScheduleCardView: View {
         withAnimation {
             modelContext.insert(copy)
             let reordered = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-            scheduleService.syncAllToSharedStore(reordered)
+            scheduleService.syncAllToSharedStore(reordered, constrainedTo: mainSelectionConstraint)
         }
     }
 
@@ -323,7 +320,12 @@ struct ScheduleCardView: View {
         }
         let remaining = allSchedules.filter { $0.id != schedule.id }
         do {
-            try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
+            try scheduleService.remove(
+                schedule,
+                remaining: remaining,
+                screenTimeService: screenTimeService,
+                constrainedTo: mainSelectionConstraint
+            )
             modelContext.delete(schedule)
         } catch {
             self.error = error

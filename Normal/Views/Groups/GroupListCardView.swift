@@ -60,16 +60,8 @@ struct GroupListCardView: View {
     }
 
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !appGroup.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if settings.enableCustomDomains,
-            CustomDomains.needsResync(appGroup.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        selectedApps.first?.effectiveConstraint(customDomainsEnabled: settings.enableCustomDomains)
+            .needsSync(selection: appGroup.selection, customDomains: appGroup.customDomains) ?? false
     }
 
     var body: some View {

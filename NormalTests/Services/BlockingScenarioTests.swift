@@ -213,7 +213,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func deletingABlockScheduleMidWindowKeepsManualBlocks() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         h.blockGroup(h.group([1]))
         let work = try h.addSchedule([1, 4], from: (9, 0), minutes: 480, block: true)
         h.wake(at: h.at(10))
@@ -288,7 +288,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func timedUnblockAllAtTheActivityLimitReblocksAtTheNextHeartbeat() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         try h.addSchedule([4], from: (20, 0), minutes: 60, block: true)
         h.blockAll()
         h.activity.activityLimit = h.activity.monitoredActivityNames.count
@@ -304,7 +304,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func timedUnblockAllAtTheActivityLimitWithoutAHeartbeatStaysBlocked() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         for minute in 0..<20 {
             try h.addSchedule([4], from: (20, minute), minutes: 60, block: true)
         }
@@ -363,7 +363,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func timedUnblockAllSuppressesBlockWindowsUntilItExpires() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         h.blockAll()
         try h.addSchedule([4], from: (10, 20), minutes: 40, block: true)
         h.passTime(to: h.at(10))
@@ -413,7 +413,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func emergencyUnblockClearsEverythingAndKeepsSchedulesOff() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         h.blockAll()
         try h.addSchedule([4], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(8, 30))
@@ -476,7 +476,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func everyActionAndWakeUpWritesTheSameResultTwice() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(constrainSchedules: false)
         h.blockAll()
         try h.addSchedule([1], from: (12, 0), minutes: 180, block: false)
         try h.addSchedule([4], from: (13, 0), minutes: 60, block: true)
@@ -497,7 +497,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 4]), screenTimeService: h.screenTime)
+        #expect(h.updateMain(apps: [1, 2, 4]))
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(10, 30))
@@ -512,7 +512,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 3, 4]), screenTimeService: h.screenTime)
+        #expect(h.updateMain(apps: [1, 2, 3, 4]))
 
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 4))

@@ -5,6 +5,7 @@ import SwiftUI
 struct AppSelectView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Environment(ScheduleService.self) private var scheduleService
     @Environment(\.modelContext) private var modelContext
 
     @Query private var selectedApps: [SelectedApps]
@@ -13,17 +14,21 @@ struct AppSelectView: View {
     @Query private var allSettings: [Settings]
 
     @State private var showSelectionChangeAlert = false
+    @State private var showSaveErrorAlert = false
     @State private var isFamilyActivityPickerPresented = false
     @State private var selection = FamilyActivitySelection()
     @State private var customDomains: [String] = []
-    @State private var unblockAlert: UnblockAlert?
+
+    private var settings: Settings {
+        allSettings.unwrapped
+    }
 
     private var mainSelection: SelectedApps? {
         selectedApps.first
     }
 
     private var customDomainsEnabled: Bool {
-        allSettings.first?.enableCustomDomains ?? false
+        settings.enableCustomDomains
     }
 
     private var effectiveCustomDomains: [String] {
@@ -95,12 +100,21 @@ struct AppSelectView: View {
             .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
+                    guard !isBlocked else {
+                        screenTimeService.notifyUpdate()
+                        return
+                    }
                     isFamilyActivityPickerPresented = true
                 }
             } message: {
                 if let selectionChangeWarning {
                     Text(selectionChangeWarning.message)
                 }
+            }
+            .alert("Couldn't Save Selection", isPresented: $showSaveErrorAlert) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Couldn't update your selection right now. Please try again.")
             }
             .familyActivityPicker(isPresented: $isFamilyActivityPickerPresented, selection: $selection)
             .onAppear {
@@ -112,11 +126,18 @@ struct AppSelectView: View {
             .onChange(of: selection, persistSelection)
             .onChange(of: customDomains, persistCustomDomains)
         }
-        .unblockAlert($unblockAlert)
     }
 
     private func onUpdateSelectionButton() {
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         screenTimeService.ifAuthorized {
+            guard !isBlocked else {
+                screenTimeService.notifyUpdate()
+                return
+            }
             if selectionChangeWarning == nil {
                 isFamilyActivityPickerPresented = true
             } else {
@@ -126,46 +147,62 @@ struct AppSelectView: View {
     }
 
     private func persistSelection(_: FamilyActivitySelection, _ new: FamilyActivitySelection) {
-        let savedSelection = mainSelection?.selection ?? FamilyActivitySelection()
-        guard new != savedSelection else { return }
-        guard
-            timedUnblockService.updateMainSelection(
-                new,
-                customDomains: effectiveCustomDomains,
-                screenTimeService: screenTimeService
-            )
-        else {
-            selection = savedSelection
-            unblockAlert = .updateFailed
+        let storedSelection = mainSelection?.selection ?? FamilyActivitySelection()
+        guard new != storedSelection else { return }
+        guard !isBlocked else {
+            selection = storedSelection
+            screenTimeService.notifyUpdate()
             return
         }
-        if let existing = mainSelection {
-            existing.selection = new
-            existing.lastUpdated = .now
-        } else {
-            modelContext.insert(SelectedApps(selection: new, customDomains: customDomains))
-        }
+        commitMainSelection(
+            selection: new,
+            customDomains: mainSelection?.customDomains ?? customDomains
+        )
     }
 
     private func persistCustomDomains(_: [String], _ new: [String]) {
-        let savedDomains = mainSelection?.customDomains ?? []
-        guard new != savedDomains else { return }
+        let storedDomains = mainSelection?.customDomains ?? []
+        guard new != storedDomains else { return }
+        if isBlocked {
+            guard !CustomDomains.needsResync(storedDomains, main: new) else {
+                customDomains = storedDomains
+                screenTimeService.notifyUpdate()
+                return
+            }
+        }
+        commitMainSelection(
+            selection: mainSelection?.selection ?? selection,
+            customDomains: new
+        )
+    }
+
+    private func commitMainSelection(selection nextSelection: FamilyActivitySelection, customDomains nextDomains: [String]) {
+        let storedSelection = mainSelection?.selection ?? FamilyActivitySelection()
+        let storedDomains = mainSelection?.customDomains ?? []
         guard
-            timedUnblockService.updateMainSelection(
-                selection,
-                customDomains: customDomainsEnabled ? new : [],
-                screenTimeService: screenTimeService
+            BlockActions.updateMainSelection(
+                from: storedSelection,
+                oldCustomDomains: storedDomains,
+                to: nextSelection,
+                newCustomDomains: nextDomains,
+                schedules: schedules,
+                settings: settings,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService,
+                scheduleService: scheduleService
             )
         else {
-            customDomains = savedDomains
-            unblockAlert = .updateFailed
+            selection = storedSelection
+            customDomains = storedDomains
+            showSaveErrorAlert = true
             return
         }
         if let existing = mainSelection {
-            existing.customDomains = new
+            existing.selection = nextSelection
+            existing.customDomains = nextDomains
             existing.lastUpdated = .now
         } else {
-            modelContext.insert(SelectedApps(selection: selection, customDomains: new))
+            modelContext.insert(SelectedApps(selection: nextSelection, customDomains: nextDomains))
         }
     }
 }

@@ -1,3 +1,4 @@
+import FamilyControls
 import Foundation
 import SwiftData
 import UIKit
@@ -123,6 +124,85 @@ enum BlockActions {
         playHaptic()
     }
 
+    static func updateMainSelection(
+        from oldSelection: FamilyActivitySelection,
+        oldCustomDomains: [String],
+        to newSelection: FamilyActivitySelection,
+        newCustomDomains: [String],
+        schedules: [BlockSchedule],
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService,
+        scheduleService: ScheduleService
+    ) -> Bool {
+        let oldConstraint = SelectionConstraint(
+            selection: oldSelection,
+            customDomains: oldCustomDomains,
+            customDomainsEnabled: settings.enableCustomDomains
+        )
+        let newConstraint = SelectionConstraint(
+            selection: newSelection,
+            customDomains: newCustomDomains,
+            customDomainsEnabled: settings.enableCustomDomains
+        )
+        guard let newSelectionData = try? newSelection.toData() else { return false }
+        let confirmedRemovals = oldSelection.confirmedRemovals(movingTo: newSelection)
+        let becameEmpty = newSelection.isEmpty && newConstraint.effectiveCustomDomains.isEmpty
+
+        let stoppedActivities: [String]? =
+            timedUnblockService.withLock { () -> [String]? in
+                let schedulePlan = scheduleService.prepareConstrainedSync(
+                    schedules,
+                    constrainedTo: newConstraint,
+                    confirmedRemovals: confirmedRemovals
+                )
+                let activeMainTimer = timedUnblockService.activeStoredMainTimer(at: schedulePlan.now)
+                guard
+                    screenTimeService.updateMainList(
+                        from: oldConstraint,
+                        to: newConstraint,
+                        mainUnblockStart: activeMainTimer?.effectiveStartDate,
+                        liftsAppDeletion: becameEmpty && activeMainTimer != nil,
+                        preservingSchedules: schedulePlan.schedulesToPreserve,
+                        at: schedulePlan.now
+                    )
+                else { return nil }
+
+                scheduleService.commitConstrainedSync(schedulePlan)
+
+                let stopped: [String]
+                let changedTimers: Bool
+                if becameEmpty {
+                    stopped = timedUnblockService.clearStoredTimers()
+                    changedTimers = !stopped.isEmpty
+                } else {
+                    if let activeMainTimer {
+                        timedUnblockService.persistMainSelection(
+                            selectionData: newSelectionData,
+                            customDomains: newConstraint.effectiveCustomDomains,
+                            matching: activeMainTimer
+                        )
+                    }
+                    let prune = timedUnblockService.pruneStoredGroupUnblocks(
+                        removing: confirmedRemovals,
+                        constrainedTo: newConstraint,
+                        at: schedulePlan.now
+                    )
+                    stopped = prune.stoppedActivities
+                    changedTimers = prune.changed
+                }
+
+                if changedTimers || schedulePlan.hasChanges {
+                    _ = screenTimeService.reconcile(at: schedulePlan.now)
+                }
+                return stopped
+            } ?? nil
+        guard let stoppedActivities else { return false }
+        if !stoppedActivities.isEmpty {
+            timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
+        }
+        return true
+    }
     static func emergencyUnblock(
         schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
