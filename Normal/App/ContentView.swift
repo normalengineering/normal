@@ -57,6 +57,7 @@ struct ContentView: View {
     private func onAppear() {
         if let settings {
             emergencyUnblockService.reconcile(into: settings)
+            scheduleService.mirrorCustomDomainsEnabled(settings.enableCustomDomains)
         }
 
         timedUnblockService.reconcile(screenTimeService: screenTimeService)

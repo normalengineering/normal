@@ -713,4 +713,15 @@ final class BlockingUITests: XCTestCase {
         require(toggle, "Settings should expose the linked toggle")
         XCTAssertEqual(toggle.value as? String, "1", "Ticking the box should turn the setting on")
     }
+
+    func testCustomWebsitesCannotBeTurnedOffWhileOnlyAppsAreBlocked() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestStartBlocked"])
+        app.buttons["nav.settings"].tap()
+        require(app.switches["Prevent App Deletion on Block All"], "Settings should open")
+        let toggle = app.switches["Enable Custom Websites"]
+        for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+        require(toggle, "Settings should show the Custom Websites toggle")
+        XCTAssertEqual(toggle.value as? String, "1", "Starts on")
+        XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
+    }
 }

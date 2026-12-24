@@ -3,6 +3,11 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
+    @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Query private var schedules: [BlockSchedule]
+    @Query private var selectedApps: [SelectedApps]
+    @State private var unblockAlert: UnblockAlert?
     let settings: Settings
     let availableKeyTypes: [KeyType]
 
@@ -22,23 +27,51 @@ struct GeneralSettingsView: View {
                 }
             #endif
         }
+        .unblockAlert($unblockAlert)
     }
 
-    private var hasActiveFilter: Bool {
-        screenTimeService.hasActiveCustomDomainFilter()
+    private var isBlocked: Bool {
+        screenTimeService.activeShieldCount() > 0
+    }
+
+    private var cannotDisableCustomDomains: Bool {
+        settings.enableCustomDomains && isBlocked
+    }
+
+    private var customDomainsBinding: Binding<Bool> {
+        Binding(
+            get: { settings.enableCustomDomains },
+            set: { enabled in
+                if !enabled, isBlocked {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                if !BlockActions.setCustomDomainsEnabled(
+                    enabled,
+                    settings: settings,
+                    schedules: schedules,
+                    mainSelection: selectedApps.first,
+                    screenTimeService: screenTimeService,
+                    timedUnblockService: timedUnblockService,
+                    scheduleService: scheduleService
+                ) {
+                    unblockAlert = .updateFailed
+                }
+            }
+        )
     }
 
     private var websitesSection: some View {
         Section {
             Toggle(
                 "Enable Custom Websites",
-                isOn: Bindable(settings).enableCustomDomains
+                isOn: customDomainsBinding
             )
-            .disabled(hasActiveFilter)
+            .disabled(cannotDisableCustomDomains)
         } header: {
             Text("Websites")
         } footer: {
-            if hasActiveFilter {
+            if cannotDisableCustomDomains {
                 Text("Unblock all apps to turn this off.")
             }
         }

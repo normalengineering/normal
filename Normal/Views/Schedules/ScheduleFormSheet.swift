@@ -119,6 +119,12 @@ struct ScheduleFormSheet: View {
                             isEditable: !isReadOnly
                         )
                     }
+                } else if selection.isEmpty, !customDomains.isEmpty {
+                    Section {
+                        Text("Turn on Custom Websites in Settings to use this schedule.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 modeSection.disabled(isReadOnly)
                 timingSection.disabled(isReadOnly)

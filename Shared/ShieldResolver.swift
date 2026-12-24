@@ -340,6 +340,7 @@ nonisolated enum ShieldResolver {
     static func materializeSchedule(
         _ schedule: ScheduleDTO,
         into manual: inout ManualBlockState,
+        customDomainsEnabled: Bool = true,
         at date: Date,
         calendar: Calendar = .current
     ) {
@@ -360,11 +361,13 @@ nonisolated enum ShieldResolver {
             blocked: activeClaim.isBlocked,
             at: activeClaim.date
         )
-        manual.customDomains.setScheduleIfNewer(
-            activeClaim.customDomains,
-            blocked: activeClaim.isBlocked,
-            at: activeClaim.date
-        )
+        if customDomainsEnabled {
+            manual.customDomains.setScheduleIfNewer(
+                activeClaim.customDomains,
+                blocked: activeClaim.isBlocked,
+                at: activeClaim.date
+            )
+        }
     }
 
     private static func claim(

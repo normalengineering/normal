@@ -147,6 +147,20 @@ final class BlockingHarness {
         return true
     }
 
+    @discardableResult
+    func setCustomDomainsEnabled(_ enabled: Bool) -> Bool {
+        #expect(enabled || screenTime.activeShieldCount() == 0)
+        return BlockActions.setCustomDomainsEnabled(
+            enabled,
+            settings: settings,
+            schedules: schedules,
+            mainSelection: main,
+            screenTimeService: screenTime,
+            timedUnblockService: timedUnblock,
+            scheduleService: scheduleService
+        )
+    }
+
     func blockAll() {
         _ = BlockActions.blockAll(
             mainSelection: main,

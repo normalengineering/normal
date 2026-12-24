@@ -46,6 +46,10 @@ struct ScheduleCardView: View {
         mainSelectionConstraint?.needsSync(selection: schedule.selection, customDomains: schedule.customDomains) ?? false
     }
 
+    private var needsCustomWebsites: Bool {
+        !settings.enableCustomDomains && schedule.selection.isEmpty && !schedule.customDomains.isEmpty
+    }
+
     private var blockedMessage: LocalizedStringKey? {
         BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
     }
@@ -62,9 +66,13 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
+            } else if needsCustomWebsites {
+                Text("Turn on Custom Websites in Settings to use this schedule.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
             }
         }
-        .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
+        .opacity((schedule.isEnabled && !isLocked && !needsCustomWebsites) ? 1 : DS.Opacity.dim)
         .onTapGesture(perform: openCard)
         .editDeleteContextMenu(
             isDisabled: blockedMessage != nil,

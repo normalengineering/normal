@@ -173,9 +173,15 @@ final class ScreenTimeService: ScreenTimeProviding {
                 || hasMainTimerWork
         else { return true }
         let effectiveDate = date ?? clock()
+        let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
         return reconcile(at: effectiveDate) { state in
             for previous in preservedSchedules {
-                ShieldResolver.materializeSchedule(previous, into: &state, at: effectiveDate)
+                ShieldResolver.materializeSchedule(
+                    previous,
+                    into: &state,
+                    customDomainsEnabled: customDomainsEnabled,
+                    at: effectiveDate
+                )
             }
             if clearAllApps {
                 state.applications.clearBlocked()
@@ -220,9 +226,15 @@ final class ScreenTimeService: ScreenTimeProviding {
         customDomains: [String],
         at date: Date
     ) -> Bool {
-        reconcile(at: date) { state in
+        let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
+        return reconcile(at: date) { state in
             if let previous {
-                ShieldResolver.materializeSchedule(previous, into: &state, at: date)
+                ShieldResolver.materializeSchedule(
+                    previous,
+                    into: &state,
+                    customDomainsEnabled: customDomainsEnabled,
+                    at: date
+                )
             }
             if !selection.isEmpty || !customDomains.isEmpty {
                 state.clearScheduleUnblocks(selection, customDomains: customDomains)
@@ -322,10 +334,5 @@ final class ScreenTimeService: ScreenTimeProviding {
     func isShielded(_ token: SelectedTokenKind) -> Bool {
         _ = lastUpdate
         return shield.isShielded(token)
-    }
-
-    func hasActiveCustomDomainFilter() -> Bool {
-        _ = lastUpdate
-        return shield.hasActiveCustomDomainFilter()
     }
 }
