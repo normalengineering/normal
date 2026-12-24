@@ -69,6 +69,21 @@ final class ScheduleService {
         sharedStore.setCustomDomainsEnabled(enabled)
     }
 
+    func syncCustomDomainsToggle(
+        _ enabled: Bool,
+        schedules: [BlockSchedule],
+        hasCompletedOnboarding: Bool,
+        screenTimeService: any ScreenTimeProviding,
+        constrainedTo main: SelectionConstraint?
+    ) {
+        mirrorCustomDomainsEnabled(enabled)
+        if enabled, hasCompletedOnboarding {
+            registerAll(schedules, screenTimeService: screenTimeService, constrainedTo: main)
+        } else {
+            screenTimeService.reconcile()
+        }
+    }
+
     func remove(
         _ schedule: BlockSchedule,
         remaining: [BlockSchedule],

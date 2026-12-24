@@ -591,12 +591,20 @@ struct MainSelectionEditTests {
         #expect(h.blockedDomains == ["example.com"])
     }
 
-    @Test func reEnablingCustomDomainsAndReregisteringRestoresActiveTimedScheduleWebsites() throws {
+    @Test func togglingCustomDomainsRestoresActiveTimedScheduleWebsitesWithoutStrippingOnDisable() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"], startingAt: 8)
         let schedule = try h.addSchedule([1], domains: ["reddit.com"], from: (9, 0), minutes: 60, block: true)
 
         h.settings.enableCustomDomains = false
-        h.scheduleService.mirrorCustomDomainsEnabled(false)
+        h.scheduleService.syncCustomDomainsToggle(
+            false,
+            schedules: [schedule],
+            hasCompletedOnboarding: true,
+            screenTimeService: h.screenTime,
+            constrainedTo: h.mainConstraint
+        )
+        #expect(h.store.schedules.first?.customDomains == ["reddit.com"])
+
         h.openApp(at: h.at(8, 30))
         #expect(h.store.schedules.first?.customDomains.isEmpty == true)
 
@@ -605,9 +613,10 @@ struct MainSelectionEditTests {
         #expect(h.blockedDomains.isEmpty)
 
         h.settings.enableCustomDomains = true
-        h.scheduleService.mirrorCustomDomainsEnabled(true)
-        h.scheduleService.registerAll(
-            [schedule],
+        h.scheduleService.syncCustomDomainsToggle(
+            true,
+            schedules: [schedule],
+            hasCompletedOnboarding: true,
             screenTimeService: h.screenTime,
             constrainedTo: h.mainConstraint
         )
