@@ -114,7 +114,7 @@ struct AppSelectView: View {
             .alert("Couldn't Save Selection", isPresented: $showSaveErrorAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("Couldn't update your selection right now. Please try again.")
+                Text("Couldn't update your selection right now. Try again.")
             }
             .familyActivityPicker(isPresented: $isFamilyActivityPickerPresented, selection: $selection)
             .onAppear {
