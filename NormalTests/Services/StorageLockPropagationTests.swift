@@ -356,7 +356,13 @@ struct StorageLockPropagationTests {
         let updatedSelection = TokenFixtures.selection(apps: [1, 2])
         let groupID = UUID()
 
-        #expect(s.timedUnblock.updateGroupSelection(groupId: groupID, selection: updatedSelection))
+        #expect(
+            s.timedUnblock.updateGroupSelection(
+                groupId: groupID,
+                selection: updatedSelection,
+                screenTimeService: s.screenTime
+            )
+        )
         try s.timedUnblock.startGroup(
             duration: .fifteenMinutes,
             groupId: groupID,
@@ -371,7 +377,8 @@ struct StorageLockPropagationTests {
             !s.timedUnblock.updateGroupSelection(
                 groupId: groupID,
                 selection: updatedSelection,
-                customDomains: ["b.com"]
+                customDomains: ["b.com"],
+                screenTimeService: s.screenTime
             )
         )
         #expect(s.store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
@@ -382,7 +389,8 @@ struct StorageLockPropagationTests {
             s.timedUnblock.updateGroupSelection(
                 groupId: groupID,
                 selection: updatedSelection,
-                customDomains: ["b.com"]
+                customDomains: ["b.com"],
+                screenTimeService: s.screenTime
             )
         )
     }

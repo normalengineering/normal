@@ -4,6 +4,7 @@ enum UnblockAlert {
     case failed(any Error)
     case blockFailed
     case updateFailed
+    case deleteFailed
     case emergencyUnblockFailed
     case mayEndLate
 
@@ -17,6 +18,7 @@ enum UnblockAlert {
         case .failed, .emergencyUnblockFailed: "Couldn't Unblock"
         case .blockFailed: "Couldn't Block"
         case .updateFailed: "Couldn't Save"
+        case .deleteFailed: "Couldn't Delete"
         case .mayEndLate: "Unblocked"
         }
     }
@@ -27,6 +29,8 @@ enum UnblockAlert {
             Text(error.localizedDescription)
         case .blockFailed, .updateFailed:
             Text("Couldn't update your block. Try again.")
+        case .deleteFailed:
+            Text("Couldn't delete this group right now. Try again.")
         case .emergencyUnblockFailed:
             Text("Couldn't remove your blocks right now. Try again.")
         case .mayEndLate:

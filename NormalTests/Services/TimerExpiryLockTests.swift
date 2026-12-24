@@ -86,7 +86,7 @@ struct TimerExpiryLockTests {
             selection: TokenFixtures.selection(apps: [1, 2]),
             screenTimeService: screenTime
         )
-        service.cancelGroup(groupId: groupID)
+        #expect(service.cancelGroup(groupId: groupID, screenTimeService: screenTime))
         service.clearAll()
 
         #expect(!startLockStates.isEmpty)

@@ -188,11 +188,17 @@ struct TimedUnblockServiceTests {
         try service.startGroup(
             duration: .oneHour,
             groupId: groupId,
-            selection: FamilyActivitySelection(),
+            selection: TokenFixtures.selection(apps: [1, 2]),
             screenTimeService: FakeScreenTimeService()
         )
         let groupStart = try #require(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate)
-        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection())
+        #expect(
+            service.updateGroupSelection(
+                groupId: groupId,
+                selection: TokenFixtures.selection(apps: [1]),
+                screenTimeService: FakeScreenTimeService()
+            )
+        )
         #expect(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate == groupStart)
     }
 
@@ -224,7 +230,7 @@ struct TimedUnblockServiceTests {
             selection: FamilyActivitySelection(),
             screenTimeService: screenTime
         )
-        service.cancelGroup(groupId: groupId)
+        #expect(service.cancelGroup(groupId: groupId, screenTimeService: screenTime))
 
         #expect(store.timedUnblocks.isEmpty)
         #expect(!service.isGroupUnblockActive(groupId: groupId))
@@ -572,7 +578,7 @@ struct TimedUnblockServiceTests {
 
         try startGroup(service, screenTime, groupA)
         try startGroup(service, screenTime, groupB)
-        service.cancelGroup(groupId: groupA)
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
 
         #expect(!service.isGroupUnblockActive(groupId: groupA))
         #expect(service.isGroupUnblockActive(groupId: groupB))
@@ -656,7 +662,7 @@ struct TimedUnblockServiceTests {
         try startGroup(service, screenTime, groupB)
         let endBBefore = try #require(service.groupUnblockEndDate(groupId: groupB))
 
-        service.cancelGroup(groupId: groupA)
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
 
         #expect(service.groupUnblockEndDate(groupId: groupB) == endBBefore)
     }
@@ -731,19 +737,25 @@ struct TimedUnblockServiceTests {
         let (service, _, store) = makeService()
         let screenTime = FakeScreenTimeService()
         let groupId = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
 
-        // Group timed-unblock starts while the group blocks reddit.com.
         try service.startGroup(
             duration: .fifteenMinutes,
             groupId: groupId,
-            selection: FamilyActivitySelection(),
+            selection: selection,
             customDomains: ["reddit.com"],
             screenTimeService: screenTime
         )
         let endDate = service.groupUnblockEndDate(groupId: groupId)
 
-        // User edits the group mid-unblock and removes the domain.
-        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection(), customDomains: [])
+        #expect(
+            service.updateGroupSelection(
+                groupId: groupId,
+                selection: selection,
+                customDomains: [],
+                screenTimeService: screenTime
+            )
+        )
 
         let dto = store.timedUnblocks.first { $0.id == groupId.uuidString }
         #expect(dto?.customDomains == [], "Reblock payload reflects the removed domain")
