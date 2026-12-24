@@ -234,6 +234,8 @@ enum BlockActions {
                             customDomains: newConstraint.effectiveCustomDomains,
                             matching: activeMainTimer
                         )
+                    } else if timedUnblockService.isMainUnblockActive {
+                        timedUnblockService.clearStaleMainTimer()
                     }
                     let prune = timedUnblockService.pruneStoredGroupUnblocks(
                         removing: confirmedRemovals,
