@@ -23,26 +23,19 @@ ManagedSettings and DeviceActivity. It has no third-party dependencies.
 ## Build and test
 ```sh
 python3 scripts/test.py unit
-python3 scripts/test.py unit KeyTests 'KeyTests/storesNameAndType()'
-python3 scripts/test.py ui BlockingUITests/testBlockAllThenPermanentUnblock RecoveryUITests/testEmergencyUnblockRescuesNoKeyBlockedUser
+python3 scripts/test.py unit KeyMigrationTests 'KeyTests/storesNameAndType()'
+python3 scripts/test.py ui BlockingUITests/testBlockAllThenPermanentUnblock
 ```
-- Always use `scripts/test.py` instead of raw `xcodebuild test` locally. The script locks
-  each checkout's isolated DerivedData and the selected simulator, disables coverage and
-  index-store generation for faster builds, and fails if any filter executes zero passed
-  tests. If simulator discovery fails inside a sandbox, re-run outside the sandbox.
-- Unit tests use Swift Testing (method filters require a parameter list, such as trailing `()`
-  or `(_:)` for parameterized tests). Narrow filters are fine during inner loops, but always
-  run the full unit suite (`python3 scripts/test.py unit`) before committing or opening a PR.
-  Unit runs prefer the newest installed iOS runtime and may spill onto the previous major
-  runtime when busy; pass `--os <version>` to pin one.
-- UI tests use XCTest and run strictly on the newest installed iOS runtime. Locally, pass
-  only the affected test methods in a single batch instead of whole classes or the full
-  suite. Run the full UI suite on your PR branch with `gh workflow run ui-tests.yml --ref <branch>`.
-  A failing test runs up to 3 times; a green run whose summary lists a failed test passed on a
-  retry. If the run was cancelled (60-minute limit) or GitHub reports "job was not acquired",
-  treat it as untested and re-dispatch or run `python3 scripts/test.py ui --all` locally on the
-  newest iOS runtime.
-- CI runs `NormalTests` with coverage enabled on every PR.
+- Use `scripts/test.py` for local tests instead of plain `xcodebuild test`. It takes a free
+  simulator (or the one you pass with `--simulator <UDID>`), builds into `.build/`, and fails
+  if a name doesn't match any test. It doesn't work in a sandbox.
+- Unit tests use Swift Testing. To run a single one, write its full name with the parentheses
+  and argument labels, such as `'BackgroundLocationVerifierTests/rejectsInaccurateFix(_:)'`.
+  Run the whole unit suite before opening a PR. CI runs it on every PR.
+- UI tests use XCTest and run on the newest installed iOS. Run only the ones your change
+  affects, and the whole suite on CI: `gh workflow run ui-tests.yml --ref <branch>`. It runs a
+  failing test up to 3 times, so read the summary even if the run is green. A cancelled run or
+  "job was not acquired" doesn't count as tested.
 - UI tests launch with `-uiTestMode -uiTestSkipOnboarding`, which stub Screen Time, NFC,
   the camera and location. Other seeds are in `Normal/App/UITestSupport.swift`.
 - Screen Time, NFC and real location don't work in the simulator. Say what you couldn't test.

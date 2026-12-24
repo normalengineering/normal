@@ -5,6 +5,7 @@ Breakpoints_v2.xcbkptlist
 
 
 build/
+.build/
 DerivedData/
 
 
