@@ -217,19 +217,18 @@ struct OutOfSyncScheduleTests {
 
     @Test func waitingUnblockScheduleMadePermanentRunsAtItsNewStart() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
-        let lunch = try h.addSchedule([1], domains: ["a.com"], from: (12, 0), minutes: 60, block: false)
+        let lunch = try h.addSchedule([1], domains: ["a.com"], from: (12, 0), minutes: 120, block: false)
         h.updateMain(domains: [])
         h.blockAll()
         h.passTime(to: h.at(12, 5))
         h.updateMain(domains: ["a.com"])
 
-        h.passTime(to: h.at(13, 5))
         h.unblockAllPermanently()
         lunch.isTimed = false
-        lunch.startHour = 14
+        lunch.startHour = 13
         try h.save(lunch)
         h.blockAll()
-        h.wake(at: h.at(14, 5))
+        h.wake(at: h.at(13, 5))
 
         #expect(h.blocked.isEmpty)
     }
@@ -318,6 +317,19 @@ struct OutOfSyncScheduleTests {
             h.wake(at: h.at(10, 5, dayOffset: day))
             #expect(h.blocked.isEmpty)
         }
+    }
+
+    @Test func turningOnCustomWebsitesKeepsABlockThatWaitedForItsStart() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 60, block: true, timed: false)
+        h.updateMain(domains: [])
+        h.passTime(to: h.at(9, 5))
+        h.setCustomWebsites(false)
+        #expect(h.blocked.isEmpty)
+
+        h.passTime(to: h.at(9, 5, dayOffset: 1))
+        h.setCustomWebsites(true)
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func turningOnCustomWebsitesKeepsABlockThatStartedAfterAnUnblock() throws {

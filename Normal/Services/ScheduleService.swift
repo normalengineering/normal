@@ -149,6 +149,7 @@ final class ScheduleService {
                     let isFinishing = record.weekdays.isEmpty && record.isEnabled == true
                     record.isEnabled = schedule.isEnabled && start != nil && (isFinishing || isHolding(record))
                     record.weekdays = []
+                    record.durationMinutes = max(record.durationMinutes, BlockSchedule.minimumDurationMinutes)
                     record.activatedAt = isWaiting ? nil : [start, record.activatedAt].compactMap { $0 }.max()
                     if record.shouldBlock, !isFinishing, !customDomainsEnabled {
                         record.customDomains = []
