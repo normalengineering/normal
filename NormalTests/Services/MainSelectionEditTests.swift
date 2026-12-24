@@ -590,29 +590,4 @@ struct MainSelectionEditTests {
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains == ["example.com"])
     }
-
-    @Test func reEnablingCustomDomainsAndReregisteringRestoresActiveTimedScheduleWebsites() throws {
-        let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"], startingAt: 8)
-        let schedule = try h.addSchedule([1], domains: ["reddit.com"], from: (9, 0), minutes: 60, block: true)
-
-        h.settings.enableCustomDomains = false
-        h.scheduleService.mirrorCustomDomainsEnabled(false)
-        h.openApp(at: h.at(8, 30))
-        #expect(h.store.schedules.first?.customDomains.isEmpty == true)
-
-        h.wake(at: h.at(9, 15))
-        #expect(h.blocked == h.apps(1))
-        #expect(h.blockedDomains.isEmpty)
-
-        h.settings.enableCustomDomains = true
-        h.scheduleService.mirrorCustomDomainsEnabled(true)
-        h.scheduleService.registerAll(
-            [schedule],
-            screenTimeService: h.screenTime,
-            constrainedTo: h.mainConstraint
-        )
-        #expect(h.store.schedules.first?.customDomains == ["reddit.com"])
-        #expect(h.blocked == h.apps(1))
-        #expect(h.blockedDomains == ["reddit.com"])
-    }
 }

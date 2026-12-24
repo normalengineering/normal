@@ -79,21 +79,16 @@ struct ContentView: View {
         selectedApps.first?.effectiveConstraint(customDomainsEnabled: settings?.enableCustomDomains ?? false)
     }
 
-    private func reregisterSchedules() {
+    /// Re-registers every `DeviceActivity` we depend on. Usage limits ride along
+    /// with schedules: their threshold events use `includesPastActivity`, so
+    /// re-registering mid-day cannot hand back an allowance already spent.
+    private func reregisterActivities() {
         guard settings?.hasCompletedOnboarding == true else { return }
         scheduleService.registerAll(
             schedules,
             screenTimeService: screenTimeService,
             constrainedTo: mainSelectionConstraint
         )
-    }
-
-    /// Re-registers every `DeviceActivity` we depend on. Usage limits ride along
-    /// with schedules: their threshold events use `includesPastActivity`, so
-    /// re-registering mid-day cannot hand back an allowance already spent.
-    private func reregisterActivities() {
-        guard settings?.hasCompletedOnboarding == true else { return }
-        reregisterSchedules()
         reregisterUsageLimits()
     }
 
