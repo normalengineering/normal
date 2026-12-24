@@ -42,13 +42,13 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
   - **Out-of-sync schedules are disabled:** If a schedule lists anything that is no longer in App Select, its card dims and it does not run until you re-select its items or add them back. iOS can return new tokens after a picker edit, so one edit can disable every schedule.
   - **Going out of sync never changes what is blocked right now:** If a timed schedule is keeping something blocked or unblocked, it finishes its current window first. A permanent schedule holds until something else overrides it.
   - **Coming back:** A schedule picks up where it left off, but a permanent schedule that was off at its start waits for the next one. An unblock schedule never lifts a live block when it comes back; it waits for its next window instead.
-  - **Group timers (known gap):** After new tokens, Normal cannot tell which apps you removed, so a running group timer still re-blocks its old items when it ends.
+  - **Known gap:** An item you remove while a group timer or an unblock schedule is keeping it open is still re-blocked when that ends.
 - **Custom Websites:** Blocklist-only (no allowlist), enforced by **Apple's `webContent.blockedByFilter`** (native browser restriction page, not `NormalShield`). Domains are normalized (lowercased, scheme/path/query/fragment/userinfo/port and one leading `www.` stripped, valid multi-label domain). Gated by `enableCustomDomains`; adding saves while blocked without blocking right away (takes effect on the next `Block All`, or when an active timed `Unblock All` ends), removing is blocked when `activeShieldCount() > 0`, and turning the toggle off is disabled while `hasActiveCustomDomainFilter()` is true.
 
 ## Editing while blocked
 
 When `activeShieldCount() > 0` in the default store:
-- **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules, and Keys open read-only.
+- **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules (even dimmed ones), and Keys open read-only.
 - **Allowed:** Adding Custom Websites in App Select (not in Groups or Schedules), changing a group's `Default Duration`/`Default Key`, and non-weakening Settings (Unblock Durations, app defaults, Hide Blocked Apps, Prevent App Deletion on Block All, Skip Block Without Key Confirmation, Live Activity, Appearance).
 - **Separate gates:** `Block Adult Websites` and `Prevent App Deletion` use `KeyProtectedToggle` (global key to disable); Max Daily Limits use the time-locked policy below.
 

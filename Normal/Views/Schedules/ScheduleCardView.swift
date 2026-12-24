@@ -53,14 +53,14 @@ struct ScheduleCardView: View {
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
         .onTapGesture {
-            if needsSync {
+            if needsSync, !isBlocked {
                 isReselecting = true
             } else if !isLocked || isBlocked {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isLocked && !needsSync,
+            isDisabled: isBlocked || !hasGlobalKey,
             isDuplicateDisabled: needsSync,
             onEdit: {
                 if needsSync {

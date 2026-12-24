@@ -617,6 +617,45 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
+    private func launchWithDimmedSchedule(_ extra: [String] = []) -> (app: XCUIApplication, warning: XCUIElement) {
+        let app = launch(
+            ["-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestCrowdedSelections"] + extra
+        )
+        app.mainTab("Schedules").tap()
+        let warning = app.staticTexts[
+            "Your selection changed. This schedule won't run until you re-select its apps or domains."
+        ]
+        require(warning, "A schedule with websites that are not in App Select should say it won't run")
+        return (app, warning)
+    }
+
+    func testDimmedScheduleComesBackAfterReselectingItsItems() {
+        let (app, warning) = launchWithDimmedSchedule()
+        warning.tap()
+
+        let website = app.buttons["customDomains.row.example.com"]
+        require(website, "Tapping the card should offer the websites in App Select")
+        website.tap()
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(warning.waitForNonExistence(timeout: timeout), "The schedule should be back after re-selecting")
+    }
+
+    func testDimmedScheduleIsReadOnlyWhileBlocked() {
+        let (app, warning) = launchWithDimmedSchedule(["-uiTestStartBlocked"])
+        warning.tap()
+
+        require(app.navigationBars["Schedule"], "The card should open the read-only form while something is blocked")
+        app.buttons["Done"].tap()
+
+        XCTAssertTrue(app.navigationBars["Schedule"].waitForNonExistence(timeout: timeout))
+        warning.press(forDuration: 1)
+        let delete = app.buttons["Delete"]
+        require(delete, "Schedule context menu should list Delete")
+        XCTAssertFalse(delete.isEnabled, "Deleting could end a running block without a key")
+        XCTAssertFalse(app.buttons["Edit"].isEnabled, "Editing could end a running block without a key")
+    }
+
     func testDuplicateScheduleAddsDisabledCopy() {
         let app = launch(["-uiTestSeedSchedule"])
 
