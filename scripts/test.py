@@ -107,11 +107,44 @@ def sweep_stale_derived_data(current_dd: Path) -> None:
             os.close(fd)
 
 
-def prune_old_entries(directory: Path, keep: int) -> None:
+def pid_is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def entry_owner_pid(name: str) -> Optional[int]:
+    match = re.match(r"^(?:unit|ui)-\d{8}-\d{6}-(\d+)-", name)
+    if not match:
+        return None
+    try:
+        return int(match.group(1))
+    except ValueError:
+        return None
+
+
+def prune_old_entries(directory: Path, keep: int, min_age_seconds: float = 3600.0) -> None:
     if not directory.exists():
         return
-    entries = sorted(directory.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in entries[keep:]:
+    now = time.time()
+    stamped: List[Tuple[float, Path]] = []
+    for entry in directory.iterdir():
+        try:
+            mtime = entry.stat().st_mtime
+        except OSError:
+            continue
+        stamped.append((mtime, entry))
+    stamped.sort(key=lambda item: item[0], reverse=True)
+    for mtime, old in stamped[keep:]:
+        if now - mtime < min_age_seconds:
+            continue
+        pid = entry_owner_pid(old.name)
+        if pid is not None and pid_is_alive(pid):
+            continue
         if old.is_dir():
             shutil.rmtree(old, ignore_errors=True)
         else:
@@ -193,27 +226,31 @@ def filter_candidates(
         booted_rank = 0 if dev["state"] == "Booted" else 1
         return (neg_ver, booted_rank, str(dev["name"]), str(dev["udid"]))
 
+    versions = sorted({d["version"] for d in devices}, reverse=True)
+    newest = versions[0]
+    assert isinstance(newest, tuple)
+    pool = [d for d in devices if d["version"] == newest] if mode == "ui" else devices
+
     if destination:
-        exact_udid = [d for d in devices if str(d["udid"]).lower() == destination.lower()]
+        exact_udid = [d for d in pool if str(d["udid"]).lower() == destination.lower()]
+        if os_filter:
+            exact_udid = [d for d in exact_udid if matches_os_filter(str(d["version_str"]), os_filter)]
         if exact_udid:
             return exact_udid
-        by_name = [d for d in devices if str(d["name"]) == destination]
+        by_name = [d for d in pool if str(d["name"]) == destination]
         if os_filter:
             by_name = [d for d in by_name if matches_os_filter(str(d["version_str"]), os_filter)]
         return sorted(by_name, key=sort_key)
 
     if os_filter:
-        matched = [d for d in devices if matches_os_filter(str(d["version_str"]), os_filter)]
+        matched = [d for d in pool if matches_os_filter(str(d["version_str"]), os_filter)]
         return sorted(matched, key=sort_key)
 
-    versions = sorted({d["version"] for d in devices}, reverse=True)
-    newest = versions[0]
-    assert isinstance(newest, tuple)
     if mode == "ui":
-        allowed = [d for d in devices if d["version"] == newest]
+        allowed = pool
     else:
         min_major = newest[0] - 1
-        allowed = [d for d in devices if isinstance(d["version"], tuple) and d["version"][0] >= min_major]
+        allowed = [d for d in pool if isinstance(d["version"], tuple) and d["version"][0] >= min_major]
     return sorted(allowed, key=sort_key)
 
 
