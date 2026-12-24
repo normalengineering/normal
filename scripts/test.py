@@ -183,27 +183,54 @@ def version_label(version: Tuple[int, ...]) -> str:
     return ".".join(str(p) for p in version)
 
 
-def list_available_iphones() -> List[Dict[str, object]]:
+def run_simctl_json(args: Sequence[str]) -> Optional[Dict[str, object]]:
     proc = subprocess.run(
-        ["xcrun", "simctl", "list", "devices", "available", "-j"],
+        ["xcrun", "simctl", *args, "-j"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
     )
     if proc.returncode != 0:
-        return []
+        return None
     try:
         payload = json.loads(proc.stdout)
     except json.JSONDecodeError:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def list_available_ios_runtimes() -> List[Tuple[int, ...]]:
+    payload = run_simctl_json(["list", "runtimes", "available"])
+    if not payload:
+        return []
+    raw_runtimes = payload.get("runtimes", [])
+    if not isinstance(raw_runtimes, list):
+        return []
+    versions: List[Tuple[int, ...]] = []
+    for item in raw_runtimes:
+        if not isinstance(item, dict) or not item.get("isAvailable", False):
+            continue
+        version = parse_ios_version(str(item.get("identifier", "")))
+        if version is not None:
+            versions.append(version)
+    return sorted(set(versions), reverse=True)
+
+
+def list_available_iphones() -> List[Dict[str, object]]:
+    payload = run_simctl_json(["list", "devices", "available"])
+    if not payload:
+        return []
+    raw_devices = payload.get("devices", {})
+    if not isinstance(raw_devices, dict):
         return []
 
     devices: List[Dict[str, object]] = []
-    for runtime_id, entries in payload.get("devices", {}).items():
+    for runtime_id, entries in raw_devices.items():
         version = parse_ios_version(runtime_id)
-        if version is None:
+        if version is None or not isinstance(entries, list):
             continue
         for item in entries:
-            if not item.get("isAvailable", False):
+            if not isinstance(item, dict) or not item.get("isAvailable", False):
                 continue
             name = str(item.get("name", ""))
             device_type = str(item.get("deviceTypeIdentifier", ""))
@@ -229,6 +256,7 @@ def filter_candidates(
     mode: str,
     os_filter: Optional[str],
     destination: Optional[str],
+    runtimes: Optional[Sequence[Tuple[int, ...]]] = None,
 ) -> List[Dict[str, object]]:
     if not devices:
         return []
@@ -240,9 +268,8 @@ def filter_candidates(
         booted_rank = 0 if dev["state"] == "Booted" else 1
         return (neg_ver, booted_rank, str(dev["name"]), str(dev["udid"]))
 
-    versions = sorted({d["version"] for d in devices}, reverse=True)
-    newest = versions[0]
-    assert isinstance(newest, tuple)
+    all_versions = set(runtimes or ()) | {d["version"] for d in devices if isinstance(d["version"], tuple)}
+    newest = max(all_versions)
     pool = [d for d in devices if d["version"] == newest] if mode == "ui" else devices
 
     if destination:
@@ -529,6 +556,7 @@ def main(argv: Sequence[str]) -> int:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 
+    runtimes = list_available_ios_runtimes()
     devices = list_available_iphones()
     if not devices:
         print(
@@ -537,10 +565,15 @@ def main(argv: Sequence[str]) -> int:
         )
         return 2
 
-    candidates = filter_candidates(devices, args.mode, args.os_filter, args.destination)
+    candidates = filter_candidates(devices, args.mode, args.os_filter, args.destination, runtimes)
     if not candidates:
-        eligible = filter_candidates(devices, "ui", None, None) if args.mode == "ui" else devices
-        available = ", ".join(sorted({f"{d['name']} (iOS {d['version_str']})" for d in eligible}))
+        eligible = filter_candidates(devices, "ui", None, None, runtimes) if args.mode == "ui" else devices
+        if eligible:
+            available = ", ".join(sorted({f"{d['name']} (iOS {d['version_str']})" for d in eligible}))
+        elif args.mode == "ui" and runtimes:
+            available = f"none on newest installed runtime (iOS {version_label(runtimes[0])})"
+        else:
+            available = "none"
         print(
             f"ERROR: No matching iPhone simulator found for mode={args.mode} os={args.os_filter} destination={args.destination}. "
             f"Available: {available}",
