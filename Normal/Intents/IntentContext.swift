@@ -63,7 +63,7 @@ struct IntentContext {
     func syncExternalSurfaces(
         settings: Settings,
         widgetStore: WidgetSharedStore = WidgetSharedStore(),
-        reloadTimelines: () -> Void = WidgetSync.reloadTimelines
+        reloadTimelines: @MainActor () -> Void = { WidgetSync.reloadTimelines() }
     ) -> Bool {
         let groups = (try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
         let keys = (try? keys()) ?? []
