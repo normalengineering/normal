@@ -2,6 +2,7 @@ import DeviceActivity
 import FamilyControls
 import Foundation
 import ManagedSettings
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -28,6 +29,7 @@ final class BlockingHarness {
     let settings = Settings()
     let main: SelectedApps
     private(set) var schedules: [BlockSchedule] = []
+    private let container = try! InMemoryModelContainer.make()
 
     init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8) {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
@@ -61,6 +63,8 @@ final class BlockingHarness {
             settings.enableCustomDomains = true
             store.setCustomDomainsEnabled(true)
         }
+        container.mainContext.insert(settings)
+        container.mainContext.insert(main)
     }
 
     func at(_ hour: Int, _ minute: Int = 0, dayOffset: Int = 0) -> Date {
@@ -164,6 +168,22 @@ final class BlockingHarness {
         )
     }
 
+    func updateMain(apps: [UInt8]? = nil, domains: [String]? = nil) {
+        main.selection = apps.map { TokenFixtures.selection(apps: $0) } ?? main.selection
+        main.customDomains = domains ?? main.customDomains
+        timedUnblock.updateMainSelection(
+            main.selection,
+            customDomains: settings.enableCustomDomains ? main.customDomains : [],
+            screenTimeService: screenTime
+        )
+        scheduleService.registerAll(schedules, screenTimeService: screenTime)
+    }
+
+    func setCustomWebsites(_ enabled: Bool) {
+        settings.enableCustomDomains = enabled
+        scheduleService.setCustomDomainsEnabled(enabled, schedules: schedules, screenTimeService: screenTime)
+    }
+
     func group(_ apps: [UInt8], domains: [String] = []) -> AppGroup {
         AppGroup(name: "G", selection: TokenFixtures.selection(apps: apps), customDomains: domains)
     }
@@ -190,6 +210,7 @@ final class BlockingHarness {
             isEnabled: true,
             customDomains: domains
         )
+        container.mainContext.insert(schedule)
         schedules.append(schedule)
         try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
         return schedule

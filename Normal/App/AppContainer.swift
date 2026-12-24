@@ -3,6 +3,7 @@ import SwiftUI
 
 struct AppContainer: View {
     @Query private var allSettings: [Settings]
+    @Query private var schedules: [BlockSchedule]
     @State private var screenTimeService: ScreenTimeService
     @State private var timedUnblockService: TimedUnblockService
     @State private var nfcService = NFCService.shared
@@ -42,8 +43,8 @@ struct AppContainer: View {
             .environment(unlockInbox)
             .task { mirrorCustomDomainsEnabled() }
             .onChange(of: allSettings.first?.enableCustomDomains ?? false) { _, enabled in
-                scheduleService.mirrorCustomDomainsEnabled(enabled)
-                screenTimeService.reconcile()
+                scheduleService.setCustomDomainsEnabled(
+                    enabled, schedules: schedules, screenTimeService: screenTimeService)
             }
     }
 

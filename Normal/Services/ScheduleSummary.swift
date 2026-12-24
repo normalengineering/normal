@@ -9,9 +9,10 @@ struct ScheduleSummary: Equatable {
         total - enabled
     }
 
-    init(schedules: [BlockSchedule], now: Date = .now) {
+    init(schedules: [BlockSchedule], now: Date = .now, isInSync: (BlockSchedule) -> Bool = { _ in true }) {
+        let running = schedules.filter { $0.isEnabled && isInSync($0) }
         total = schedules.count
-        enabled = schedules.filter(\.isEnabled).count
-        activeNow = schedules.filter { $0.isActive(at: now) }.count
+        enabled = running.count
+        activeNow = running.filter { $0.isActive(at: now) }.count
     }
 }

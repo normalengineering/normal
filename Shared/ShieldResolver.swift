@@ -243,12 +243,10 @@ nonisolated enum ShieldResolver {
         at date: Date,
         calendar: Calendar
     ) -> Claim? {
-        let start =
-            schedule.isTimed
-            ? schedule.activeWindowStart(at: date, calendar: calendar)
-            : schedule.latestStart(atOrBefore: date, calendar: calendar)
+        let start = schedule.currentStart(at: date, calendar: calendar)
         let activation = schedule.activatedAt ?? (schedule.isTimed ? nil : migratedAt) ?? .distantPast
         guard let start,
+            schedule.shouldBlock || activation <= date,
             schedule.isTimed || start.addingTimeInterval(TimeInterval(schedule.durationMinutes * 60)) > activation,
             let selection = try? FamilyActivitySelection.fromData(schedule.selectionData)
         else { return nil }
@@ -300,6 +298,28 @@ nonisolated enum ShieldResolver {
 }
 
 nonisolated extension ScheduleDTO {
+    func currentStart(at date: Date, calendar: Calendar = .current) -> Date? {
+        guard weekdays.isEmpty else {
+            return isTimed
+                ? activeWindowStart(at: date, calendar: calendar)
+                : latestStart(atOrBefore: date, calendar: calendar)
+        }
+        guard let activatedAt, isTimed else { return activatedAt }
+        let start = ScheduleWindow.start(
+            containing: date,
+            startHour: startHour,
+            startMinute: startMinute,
+            durationMinutes: durationMinutes,
+            weekdays: Set(1...7),
+            calendar: calendar
+        )
+        return start.flatMap { $0 <= activatedAt ? $0 : nil }
+    }
+
+    func currentEnd(at date: Date) -> Date? {
+        currentStart(at: date)?.addingTimeInterval(TimeInterval(durationMinutes * 60))
+    }
+
     func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
         let startOfToday = calendar.startOfDay(for: date)
         for dayOffset in 0...7 {

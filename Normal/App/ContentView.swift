@@ -10,6 +10,7 @@ struct ContentView: View {
     @Environment(UsageLimitService.self) private var usageLimitService
     @Environment(\.scenePhase) private var scenePhase
     @Query private var allSettings: [Settings]
+    @Query private var selectedApps: [SelectedApps]
     @Query private var schedules: [BlockSchedule]
     @Query private var usageLimits: [UsageLimit]
 
@@ -39,6 +40,7 @@ struct ContentView: View {
         }
         .onChange(of: onboardingService.isOnboardingActive, onOnboardingCompleted)
         .onChange(of: usageLimits.count) { _, _ in reregisterUsageLimits() }
+        .onChange(of: selectedApps.first?.lastUpdated) { _, _ in reregisterActivities() }
         .onChange(of: settings?.usageLimitConfig) { _, _ in reregisterUsageLimits() }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {

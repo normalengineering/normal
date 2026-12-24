@@ -213,7 +213,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func deletingABlockScheduleMidWindowKeepsManualBlocks() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(mainApps: [1, 2, 3, 4])
         h.blockGroup(h.group([1]))
         let work = try h.addSchedule([1, 4], from: (9, 0), minutes: 480, block: true)
         h.wake(at: h.at(10))
@@ -289,7 +289,7 @@ struct BlockingScenarioTests {
 
     @Test func timedUnblockAllAtTheActivityLimitReblocksAtTheNextHeartbeat() throws {
         let h = BlockingHarness()
-        try h.addSchedule([4], from: (20, 0), minutes: 60, block: true)
+        try h.addSchedule([3], from: (20, 0), minutes: 60, block: true)
         h.blockAll()
         h.activity.activityLimit = h.activity.monitoredActivityNames.count
         h.passTime(to: h.at(10, 1))
@@ -306,7 +306,7 @@ struct BlockingScenarioTests {
     @Test func timedUnblockAllAtTheActivityLimitWithoutAHeartbeatStaysBlocked() throws {
         let h = BlockingHarness()
         for minute in 0..<20 {
-            try h.addSchedule([4], from: (20, minute), minutes: 60, block: true)
+            try h.addSchedule([3], from: (20, minute), minutes: 60, block: true)
         }
         let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
         h.activity.stopMonitoring([heartbeat])
@@ -363,8 +363,8 @@ struct BlockingScenarioTests {
     }
 
     @Test func timedUnblockAllSuppressesBlockWindowsUntilItExpires() throws {
-        let h = BlockingHarness()
-        h.blockAll()
+        let h = BlockingHarness(mainApps: [1, 2, 3, 4])
+        h.blockGroup(h.group([1, 2, 3]))
         try h.addSchedule([4], from: (10, 20), minutes: 40, block: true)
         h.passTime(to: h.at(10))
         try h.unblockAllTimed(.thirtyMinutes)
@@ -413,7 +413,7 @@ struct BlockingScenarioTests {
     }
 
     @Test func emergencyUnblockClearsEverythingAndKeepsSchedulesOff() throws {
-        let h = BlockingHarness()
+        let h = BlockingHarness(mainApps: [1, 2, 3, 4])
         h.blockAll()
         try h.addSchedule([4], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(8, 30))
@@ -476,8 +476,8 @@ struct BlockingScenarioTests {
     }
 
     @Test func everyActionAndWakeUpWritesTheSameResultTwice() throws {
-        let h = BlockingHarness()
-        h.blockAll()
+        let h = BlockingHarness(mainApps: [1, 2, 3, 4])
+        h.blockGroup(h.group([1, 2, 3]))
         try h.addSchedule([1], from: (12, 0), minutes: 180, block: false)
         try h.addSchedule([4], from: (13, 0), minutes: 60, block: true)
 

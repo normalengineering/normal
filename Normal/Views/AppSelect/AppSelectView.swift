@@ -179,9 +179,9 @@ enum SelectionChangeWarning: Equatable {
         case .groups:
             "Groups that use apps you remove will need updating. Until then, their cards are locked."
         case .schedules:
-            "Schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "Your schedules may stop running until you re-select their apps."
         case .groupsAndSchedules:
-            "Groups and schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "Your groups may lock and your schedules may stop running until you re-select their apps."
         }
     }
 }

@@ -65,4 +65,11 @@ struct ScheduleSummaryTests {
         let schedules = [schedule(enabled: false, startHour: 11, durationMinutes: 120, weekdays: [today])]
         #expect(ScheduleSummary(schedules: schedules, now: now).activeNow == 0)
     }
+
+    @Test func outOfSyncScheduleCountsAsOff() {
+        let schedules = [schedule(enabled: true, startHour: 11, durationMinutes: 120, weekdays: [today])]
+        let summary = ScheduleSummary(schedules: schedules, now: now) { _ in false }
+        #expect(summary.disabled == 1)
+        #expect(summary.activeNow == 0)
+    }
 }

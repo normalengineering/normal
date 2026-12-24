@@ -34,16 +34,10 @@ struct ScheduleCardView: View {
     }
 
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !schedule.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if allSettings.first?.enableCustomDomains ?? false,
-            CustomDomains.needsResync(schedule.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        !schedule.isInSync(
+            with: selectedApps.first,
+            customDomainsEnabled: allSettings.first?.enableCustomDomains ?? false
+        )
     }
 
     private var isLocked: Bool {
@@ -225,7 +219,7 @@ struct ScheduleCardView: View {
     }
 
     private var syncWarningText: some View {
-        Text("Your selection changed. Please re-select apps or domains in this schedule.")
+        Text("Your selection changed. This schedule won't run until you re-select its apps or domains.")
             .font(.subheadline)
             .foregroundStyle(.secondary)
     }

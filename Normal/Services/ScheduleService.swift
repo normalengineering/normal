@@ -47,13 +47,15 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding
     ) {
         syncAllToSharedStore(schedules)
-        let wanted = Set(schedules.filter(\.isEnabled).map { activityName(for: $0).rawValue })
+        let enabledIDs = Set(sharedStore.loadSchedules().filter { $0.isEnabled == true }.map(\.id))
+        let running = schedules.filter { enabledIDs.contains($0.id) }
+        let wanted = Set(running.map { activityName(for: $0).rawValue })
         let stale = activityCenter.monitoredActivityNames.filter { $0.hasPrefix("schedule_") && !wanted.contains($0) }
         if !stale.isEmpty {
             activityCenter.stopMonitoring(stale.map { DeviceActivityName($0) })
         }
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
-        for schedule in schedules where schedule.isEnabled && !isRegistered(schedule) {
+        for schedule in running where !isRegistered(schedule) {
             try? sync(schedule)
         }
         screenTimeService.reconcile()
@@ -66,6 +68,18 @@ final class ScheduleService {
 
     func mirrorCustomDomainsEnabled(_ enabled: Bool) {
         sharedStore.setCustomDomainsEnabled(enabled)
+    }
+
+    func setCustomDomainsEnabled(
+        _ enabled: Bool,
+        schedules: [BlockSchedule],
+        screenTimeService: any ScreenTimeProviding
+    ) {
+        if enabled {
+            syncAllToSharedStore(schedules)
+        }
+        mirrorCustomDomainsEnabled(enabled)
+        registerAll(schedules, screenTimeService: screenTimeService)
     }
 
     func remove(
@@ -104,14 +118,65 @@ final class ScheduleService {
     }
 
     func syncAllToSharedStore(_ schedules: [BlockSchedule], activating activatedID: UUID? = nil) {
-        var previous: [UUID: Date] = [:]
-        for dto in sharedStore.loadSchedules() {
-            previous[dto.id] = dto.activatedAt
+        let now = clock()
+        let stored = sharedStore.loadSchedules()
+        let monitored = activityCenter.monitoredActivityNames
+        let enabled = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
+        let blocks = enabled.filter(\.shouldBlock)
+        let unblocks = enabled.filter { !$0.shouldBlock }
+        let plan = shieldPlanner(at: now)
+
+        func isHolding(_ record: ScheduleDTO) -> Bool {
+            let opposite = record.shouldBlock ? unblocks : blocks
+            return enabled.contains { $0.id == record.id } && plan(opposite + [record]) != plan(opposite)
         }
+
+        func liftsLiveBlock(_ record: ScheduleDTO) -> Bool {
+            let current = enabled.filter { $0.id == record.id }
+            return ([[]] + blocks.map { [$0] }).contains { plan($0 + [record]).lifts(plan($0 + current)) }
+        }
+
         sharedStore.saveSchedules(
             schedules.compactMap { schedule in
-                schedule.toDTO(activatedAt: schedule.id == activatedID ? clock() : previous[schedule.id])
+                let previous = stored.first { $0.id == schedule.id }
+                let lastActive = previous?.activatedAt ?? .distantPast
+                let isWaiting = previous?.currentEnd(at: now) == lastActive
+                guard schedule.isInSyncWithAppSelect else {
+                    guard var record = previous ?? schedule.toDTO() else { return nil }
+                    let start = record.currentStart(at: now)
+                    let isFinishing = record.weekdays.isEmpty && record.isEnabled == true
+                    record.isEnabled = schedule.isEnabled && start != nil && (isFinishing || isHolding(record))
+                    record.weekdays = []
+                    record.activatedAt = isWaiting ? nil : [start, record.activatedAt].compactMap { $0 }.max()
+                    return record
+                }
+                guard var record = schedule.toDTO(activatedAt: schedule.id == activatedID ? now : previous?.activatedAt)
+                else { return nil }
+                if schedule.isEnabled, let previous, previous.weekdays.isEmpty || isWaiting,
+                    let start = record.currentStart(at: now)
+                {
+                    let missedStart = isWaiting || (previous.isEnabled != true && start > lastActive)
+                    if (!schedule.isTimed && missedStart) || (!schedule.shouldBlock && liftsLiveBlock(record)) {
+                        record.activatedAt = record.currentEnd(at: now)
+                    }
+                }
+                return record
             })
+    }
+
+    private func shieldPlanner(at date: Date) -> ([ScheduleDTO]) -> ShieldPlan {
+        let manual = sharedStore.loadManualBlockState() ?? ManualBlockState()
+        let timedUnblocks = sharedStore.loadTimedUnblocks()
+        let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
+        return { schedules in
+            ShieldResolver.plan(
+                manual: manual,
+                enabledSchedules: schedules,
+                timedUnblocks: timedUnblocks,
+                customDomainsEnabled: customDomainsEnabled,
+                at: date
+            )
+        }
     }
 
     func syncAndPersist(
@@ -120,7 +185,8 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding
     ) throws {
         let previous = sharedStore.loadSchedules().first { $0.id == schedule.id }
-        let wasEnabled = previous?.isEffectivelyEnabled(monitoredActivities: activityCenter.monitoredActivityNames) == true
+        let monitored = activityCenter.monitoredActivityNames
+        let wasEnabled = previous.map { $0.weekdays.isEmpty || $0.isEffectivelyEnabled(monitoredActivities: monitored) } ?? false
         let rulesChanged = previous.map { !schedule.hasSameRules(as: $0) } ?? true
         let activates = schedule.isEnabled && (!wasEnabled || (schedule.isTimed && rulesChanged))
         syncAllToSharedStore(allSchedules, activating: activates ? schedule.id : nil)
@@ -148,6 +214,12 @@ final class ScheduleService {
         end.second = endSeconds % 60
 
         return DeviceActivitySchedule(intervalStart: start, intervalEnd: end, repeats: true)
+    }
+}
+
+extension ShieldPlan {
+    fileprivate func lifts(_ current: ShieldPlan) -> Bool {
+        !current.selection.isSubset(of: selection) || !current.customDomains.isSubset(of: customDomains)
     }
 }
 

@@ -44,11 +44,11 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let startHour: Int
     let startMinute: Int
     let durationMinutes: Int
-    let weekdays: Set<Int>
+    var weekdays: Set<Int>
     let shouldBlock: Bool
     let isTimed: Bool
-    let isEnabled: Bool?
-    let activatedAt: Date?
+    var isEnabled: Bool?
+    var activatedAt: Date?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
