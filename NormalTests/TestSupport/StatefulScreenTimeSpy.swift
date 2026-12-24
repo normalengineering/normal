@@ -40,49 +40,56 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         true
     }
 
-    func enablePreventAppDelete() {
+    func enablePreventAppDelete() -> Bool {
         appDeleteDisabled = true
         checkInvariant()
+        return true
     }
 
-    func disablePreventAppDelete(_: KeyProof) {
+    func disablePreventAppDelete(_: KeyProof) -> Bool {
         appDeleteDisabled = false
         checkInvariant()
+        return true
     }
 
     func blockAll(
         selection _: FamilyActivitySelection,
         customDomains _: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
         shieldActive = true
         if blockAllPreventsAppDelete {
             appDeleteDisabled = true
         }
         checkInvariant()
+        return true
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         shieldActive = false
         if blockAllPreventsAppDelete {
             appDeleteDisabled = false
         }
         checkInvariant()
+        return true
     }
 
-    func removeAllRestrictions() {
+    func removeAllRestrictions() -> Bool {
         shieldActive = false
         appDeleteDisabled = false
         checkInvariant()
+        return true
     }
 
-    func block(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    func block(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         shieldActive = true
         checkInvariant()
+        return true
     }
 
-    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) {
+    func unblock(selection _: FamilyActivitySelection, customDomains _: [String] = []) -> Bool {
         checkInvariant()
+        return true
     }
 
     func updateMainList(
@@ -91,7 +98,9 @@ final class StatefulScreenTimeSpy: ScreenTimeProviding {
         to _: FamilyActivitySelection,
         customDomains _: [String],
         addedBlockedAsOf _: Date
-    ) {}
+    ) -> Bool {
+        true
+    }
 
     @discardableResult
     func reconcile(at _: Date?) -> Bool {

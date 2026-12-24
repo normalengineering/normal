@@ -43,8 +43,8 @@ struct SafetyInvariantTests {
         let spy = StatefulScreenTimeSpy()
         let selection = FamilyActivitySelection()
 
-        spy.blockAll(selection: selection, blockAllPreventsAppDelete: true)
-        spy.unblockAll(blockAllPreventsAppDelete: false)
+        _ = spy.blockAll(selection: selection, blockAllPreventsAppDelete: true)
+        _ = spy.unblockAll(blockAllPreventsAppDelete: false)
 
         #expect(spy.invariantViolated)
     }

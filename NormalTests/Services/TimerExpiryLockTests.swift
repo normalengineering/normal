@@ -298,7 +298,7 @@ struct TimerExpiryLockTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
 
-        screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
+        _ = screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
         now = base.addingTimeInterval(60)
         try service.startMain(duration: .fifteenMinutes, selection: selection, screenTimeService: screenTime)
         let expectedEnd = try #require(service.mainUnblockEndDate)
@@ -344,7 +344,7 @@ struct TimerExpiryLockTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
 
-        screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
+        _ = screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
         try service.startMain(duration: .fifteenMinutes, selection: selection, screenTimeService: screenTime)
         let endDate = try #require(service.mainUnblockEndDate)
 

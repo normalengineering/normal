@@ -14,6 +14,7 @@ struct SettingsView: View {
 
     @State private var showConfirmation = false
     @State private var showSuccessAlert = false
+    @State private var unblockAlert: UnblockAlert?
     @State private var selectedTab: SettingsTab
 
     init(initialTab: SettingsTab = .general) {
@@ -57,6 +58,7 @@ struct SettingsView: View {
                         "All app blocks have been removed. You have \(settings.emergencyUnblocksAvailable) emergency unblock\(settings.emergencyUnblocksAvailable == 1 ? "" : "s") remaining."
                     )
                 }
+                .unblockAlert($unblockAlert)
         }
     }
 
@@ -124,14 +126,19 @@ struct SettingsView: View {
     }
 
     private func performEmergencyUnblock() {
-        emergencyUnblockService.record(into: settings)
-        BlockActions.emergencyUnblock(
-            schedules: schedules,
-            screenTimeService: screenTimeService,
-            timedUnblockService: timedUnblockService,
-            scheduleService: scheduleService,
-            usageLimitService: usageLimitService
-        )
+        guard
+            BlockActions.emergencyUnblock(
+                schedules: schedules,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService,
+                scheduleService: scheduleService,
+                usageLimitService: usageLimitService,
+                recordUse: { emergencyUnblockService.record(into: settings) }
+            )
+        else {
+            unblockAlert = .emergencyUnblockFailed
+            return
+        }
         showSuccessAlert = true
     }
 }
