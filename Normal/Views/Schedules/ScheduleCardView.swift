@@ -287,7 +287,7 @@ struct ScheduleCardView: View {
         withAnimation {
             modelContext.insert(copy)
             let reordered = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-            scheduleService.syncAllToSharedStore(reordered)
+            scheduleService.syncAllToSharedStore(reordered, screenTimeService: screenTimeService)
         }
     }
 

@@ -105,7 +105,7 @@ struct ScheduleServiceTests {
 
     @Test func syncAllToSharedStorePersistsDTOs() {
         let (service, _, store) = makeService()
-        service.syncAllToSharedStore([makeSchedule()])
+        service.syncAllToSharedStore([makeSchedule()], screenTimeService: FakeScreenTimeService())
         #expect(store.schedules.count == 1)
         #expect(store.schedules.first?.startHour == 9)
         #expect(store.schedules.first?.isEnabled == true)
@@ -121,7 +121,7 @@ struct ScheduleServiceTests {
 
         clock.now = clock.now.addingTimeInterval(3600)
         try service.syncAndPersist(second, allSchedules: [first, second], screenTimeService: FakeScreenTimeService())
-        service.syncAllToSharedStore([second, first])
+        service.syncAllToSharedStore([second, first], screenTimeService: FakeScreenTimeService())
 
         let saved = Dictionary(uniqueKeysWithValues: store.schedules.map { ($0.id, $0.activatedAt) })
         #expect(saved[first.id] == firstSaved)

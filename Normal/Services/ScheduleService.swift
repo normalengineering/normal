@@ -46,7 +46,7 @@ final class ScheduleService {
         _ schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
     ) {
-        syncAllToSharedStore(schedules)
+        syncAllToSharedStore(schedules, screenTimeService: screenTimeService)
         let enabledIDs = Set(sharedStore.loadSchedules().filter { $0.isEnabled == true }.map(\.id))
         let running = schedules.filter { enabledIDs.contains($0.id) }
         let wanted = Set(running.map { activityName(for: $0).rawValue })
@@ -76,7 +76,7 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding
     ) {
         if enabled {
-            syncAllToSharedStore(schedules)
+            syncAllToSharedStore(schedules, screenTimeService: screenTimeService)
         }
         mirrorCustomDomainsEnabled(enabled)
         registerAll(schedules, screenTimeService: screenTimeService)
@@ -88,7 +88,7 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding
     ) {
         activityCenter.stopMonitoring([activityName(for: schedule)])
-        syncAllToSharedStore(remaining)
+        syncAllToSharedStore(remaining, screenTimeService: screenTimeService)
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
         screenTimeService.reconcile()
     }
@@ -134,7 +134,7 @@ final class ScheduleService {
         for schedule in schedules {
             try? sync(schedule)
         }
-        syncAllToSharedStore(schedules)
+        syncAllToSharedStore(schedules, screenTimeService: screenTimeService)
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
         screenTimeService.reconcile()
     }
@@ -154,8 +154,13 @@ final class ScheduleService {
         }
     }
 
-    func syncAllToSharedStore(_ schedules: [BlockSchedule], activating activatedID: UUID? = nil) {
+    func syncAllToSharedStore(
+        _ schedules: [BlockSchedule],
+        activating activatedID: UUID? = nil,
+        screenTimeService: any ScreenTimeProviding
+    ) {
         let now = clock()
+        let isBlocked = screenTimeService.activeShieldCount() > 0
         let stored = sharedStore.loadSchedules()
         let monitored = activityCenter.monitoredActivityNames
         let enabled = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
@@ -174,7 +179,8 @@ final class ScheduleService {
 
         func liftsLiveBlock(_ record: ScheduleDTO) -> Bool {
             let current = enabled.filter { $0.id == record.id }
-            return ([[]] + blocks.map { [$0] }).contains { planWithoutTimers($0 + [record]).lifts(plan($0 + current)) }
+            let currentPlan = isBlocked ? planWithoutTimers : plan
+            return ([[]] + blocks.map { [$0] }).contains { planWithoutTimers($0 + [record]).lifts(currentPlan($0 + current)) }
         }
 
         sharedStore.saveSchedules(
@@ -248,7 +254,8 @@ final class ScheduleService {
         allSchedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
     ) throws {
-        syncAllToSharedStore(allSchedules, activating: activates ? schedule.id : nil)
+        syncAllToSharedStore(
+            allSchedules, activating: activates ? schedule.id : nil, screenTimeService: screenTimeService)
         screenTimeService.reconcile()
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
         try sync(schedule)

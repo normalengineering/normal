@@ -269,6 +269,22 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked == (wasEnabled ? h.apps(12) : h.apps(11, 12)))
     }
 
+    @Test(arguments: [true, false])
+    func unblockScheduleReselectedDuringATimerOutlastsItOnlyIfNothingIsBlocked(somethingIsBlocked: Bool) throws {
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["a.com"])
+        let lunch = try h.addSchedule([1], domains: ["a.com"], from: (12, 0), minutes: 60, block: false)
+        h.updateMain(domains: [])
+        h.blockAll()
+        h.passTime(to: h.at(11, 55))
+        try h.unblockGroupTimed(h.group(somethingIsBlocked ? [1] : [1, 2]), .fifteenMinutes)
+
+        h.passTime(to: h.at(12, 5))
+        try h.reselect(lunch, apps: [1], enable: true)
+        h.wake(at: h.at(12, 11))
+
+        #expect(h.blocked == (somethingIsBlocked ? h.apps(1, 2) : h.apps(2)))
+    }
+
     @Test func unblockScheduleReselectedDuringATimerKeepsABlockMadeDuringIt() throws {
         let h = BlockingHarness(mainApps: [1])
         let lunch = try h.addSchedule([1], from: (12, 0), minutes: 60, block: false)

@@ -70,7 +70,7 @@ struct SchedulesView: View {
 
     private func move(from source: IndexSet, to destination: Int) {
         let reordered = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
-        scheduleService.syncAllToSharedStore(reordered)
+        scheduleService.syncAllToSharedStore(reordered, screenTimeService: screenTimeService)
     }
 
     private var bottomMessage: LocalizedStringKey? {
