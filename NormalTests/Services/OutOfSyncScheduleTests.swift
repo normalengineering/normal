@@ -40,13 +40,63 @@ struct OutOfSyncScheduleTests {
         h.updateMain(apps: [11, 12])
 
         h.passTime(to: h.at(9, 5))
-        schedule.selection = TokenFixtures.selection(apps: [11])
-        try h.save(schedule)
+        try h.reselect(schedule, apps: [11], enable: true)
         #expect(h.blocked == h.apps(11))
 
         h.passTime(to: h.at(9, 10))
         h.unblockAllPermanently()
         #expect(h.blocked.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func reselectedScheduleStaysOffUntilYouTurnItOn(wasEnabled: Bool) throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let work = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: true)
+        if !wasEnabled {
+            try h.toggle(work)
+        }
+        h.updateMain(apps: [11, 12])
+
+        h.passTime(to: h.at(9, 5))
+        try h.reselect(work, apps: [11], enable: false)
+        #expect(h.blocked.isEmpty)
+
+        h.wake(at: h.at(9, 5, dayOffset: 1))
+        #expect(h.blocked.isEmpty)
+
+        try h.toggle(work)
+        #expect(h.blocked == h.apps(11))
+    }
+
+    @Test(arguments: [true, false], [30, 120])
+    func reselectedPermanentScheduleStartsLikeWithItsSwitch(wasEnabled: Bool, minutesLate: Int) throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let work = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: true, timed: false)
+        if !wasEnabled {
+            try h.toggle(work)
+            h.passTime(to: h.at(9, 20))
+        }
+        h.updateMain(apps: [1])
+
+        h.passTime(to: h.at(9).addingTimeInterval(.minutes(minutesLate)))
+        try h.reselect(work, apps: [1], enable: true)
+        #expect(h.blocked == (minutesLate < 60 ? h.apps(1) : []))
+
+        h.wake(at: h.at(9, 5, dayOffset: 1))
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func reenabledScheduleBlocksAppsYouUnblockedDuringItsWindow() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let work = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: true, timed: false)
+        h.wake(at: h.at(9, 5))
+        h.unblockGroupPermanently(h.group([1, 2]))
+        h.updateMain(apps: [1, 3])
+
+        h.passTime(to: h.at(9, 10))
+        try h.reselect(work, apps: [1, 3], enable: true)
+
+        #expect(h.blocked == h.apps(1, 3))
     }
 
     @Test func permanentScheduleWaitsForItsNextStartAfterItsAppsReturn() throws {
@@ -66,14 +116,13 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked == h.apps(1, 2))
     }
 
-    @Test func reselectedPermanentScheduleRunsAtItsNextStart() throws {
+    @Test func returningPermanentScheduleRunsAtItsNextStart() throws {
         let h = BlockingHarness(mainApps: [1, 2])
         let work = try h.addSchedule([1, 2], from: (9, 0), minutes: 480, block: true, timed: false)
         h.updateMain(apps: [1])
 
         h.passTime(to: h.at(11))
-        work.selection = TokenFixtures.selection(apps: [1])
-        try h.save(work)
+        h.updateMain(apps: [1, 2])
         #expect(h.blocked.isEmpty)
 
         for hour in [10, 14] {
@@ -83,7 +132,7 @@ struct OutOfSyncScheduleTests {
         }
 
         h.wake(at: h.at(14, 5))
-        #expect(h.blocked == h.apps(1))
+        #expect(h.blocked == h.apps(1, 2))
     }
 
     @Test func returningItemsKeepANewerPermanentUnblock() throws {
@@ -123,8 +172,7 @@ struct OutOfSyncScheduleTests {
 
         h.passTime(to: h.at(10, 5))
         h.updateMain(apps: [1])
-        work.selection = TokenFixtures.selection(apps: [1])
-        try h.save(work)
+        try h.reselect(work, apps: [1], enable: true)
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(10, 35))
@@ -203,19 +251,22 @@ struct OutOfSyncScheduleTests {
         #expect(h.blocked.isEmpty)
     }
 
-    @Test func unblockScheduleReselectedWhileBlockedWaitsForItsNextWindow() throws {
+    @Test(arguments: [true, false])
+    func unblockScheduleReselectedWhileBlockedOpensAppsLaterOnlyIfItWasOn(wasEnabled: Bool) throws {
         let h = BlockingHarness(mainApps: [1, 2])
         let lunch = try h.addSchedule([1], from: (12, 0), minutes: 60, block: false)
+        if !wasEnabled {
+            try h.toggle(lunch)
+        }
         h.updateMain(apps: [11, 12])
         h.blockAll()
 
         h.passTime(to: h.at(12, 5))
-        lunch.selection = TokenFixtures.selection(apps: [11])
-        try h.save(lunch)
+        try h.reselect(lunch, apps: [11], enable: true)
         #expect(h.blocked == h.apps(11, 12))
 
         h.wake(at: h.at(12, 0, dayOffset: 1))
-        #expect(h.blocked == h.apps(12))
+        #expect(h.blocked == (wasEnabled ? h.apps(12) : h.apps(11, 12)))
     }
 
     @Test func unblockScheduleReselectedDuringATimerKeepsABlockMadeDuringIt() throws {
@@ -229,8 +280,7 @@ struct OutOfSyncScheduleTests {
         h.blockGroup(h.group([11]))
 
         h.passTime(to: h.at(12, 2))
-        lunch.selection = TokenFixtures.selection(apps: [11])
-        try h.save(lunch)
+        try h.reselect(lunch, apps: [11], enable: true)
         h.wake(at: h.at(12, 15))
 
         #expect(h.blocked == h.apps(11))
@@ -248,6 +298,19 @@ struct OutOfSyncScheduleTests {
 
         h.blockAll()
         #expect(!h.scheduleService.isHoldingBlock(work))
+    }
+
+    @Test func scheduleThatStillHoldsABlockCannotBeReselected() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["a.com"])
+        let work = try h.addSchedule([1], domains: ["a.com"], from: (9, 0), minutes: 480, block: true)
+        h.updateMain(domains: [])
+        h.setCustomWebsites(false)
+        h.wake(at: h.at(9, 5))
+        h.setCustomWebsites(true)
+
+        try h.reselect(work, apps: [1], enable: false)
+
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func outOfSyncScheduleHoldsABlockThatAnUnblockScheduleWouldLift() throws {
@@ -315,9 +378,7 @@ struct OutOfSyncScheduleTests {
         h.passTime(to: h.at(12, 5))
         h.updateMain(domains: [])
 
-        lunch.selection = TokenFixtures.selection(apps: [2])
-        lunch.customDomains = []
-        try h.save(lunch)
+        try h.reselect(lunch, apps: [2], enable: true)
 
         #expect(h.blocked == h.apps(1))
     }

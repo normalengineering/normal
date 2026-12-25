@@ -102,6 +102,28 @@ final class ScheduleService {
         try syncAndPersist(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService)
     }
 
+    func reselect(
+        _ schedule: BlockSchedule,
+        selection: FamilyActivitySelection,
+        customDomains: [String],
+        isEnabled: Bool,
+        allSchedules: [BlockSchedule],
+        screenTimeService: any ScreenTimeProviding
+    ) throws {
+        let isBlocked = screenTimeService.activeShieldCount() > 0
+        guard !isBlocked || !isHoldingBlock(schedule) else { return }
+        let wasEnabled = schedule.isEnabled
+        schedule.selection = selection
+        schedule.customDomains = customDomains
+        schedule.isEnabled = isEnabled && (wasEnabled || !isBlocked)
+        try persist(
+            schedule,
+            activates: schedule.isEnabled && (!wasEnabled || schedule.isActive(at: clock())),
+            allSchedules: allSchedules,
+            screenTimeService: screenTimeService
+        )
+    }
+
     func disableAll(
         _ schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
@@ -173,14 +195,16 @@ final class ScheduleService {
                     }
                     return record
                 }
-                guard var record = schedule.toDTO(activatedAt: schedule.id == activatedID ? now : previous?.activatedAt)
-                else { return nil }
+                let activates = schedule.id == activatedID
+                guard var record = schedule.toDTO(activatedAt: activates ? now : previous?.activatedAt) else { return nil }
                 if schedule.isEnabled, let previous, previous.weekdays.isEmpty || isWaiting,
                     let start = record.currentStart(at: now)
                 {
                     let wasOff = previous.isEnabled != true || manual.applications.baseline.date > lastActive
                     let missedStart = isWaiting || (wasOff && start > lastActive)
-                    if (!schedule.isTimed && missedStart) || (!schedule.shouldBlock && liftsLiveBlock(record)) {
+                    if (!schedule.isTimed && missedStart && !activates)
+                        || (!schedule.shouldBlock && liftsLiveBlock(record))
+                    {
                         record.waitForNextStart(at: now)
                     }
                 }
@@ -212,10 +236,18 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding
     ) throws {
         let previous = sharedStore.loadSchedules().first { $0.id == schedule.id }
-        let monitored = activityCenter.monitoredActivityNames
-        let wasEnabled = previous.map { $0.weekdays.isEmpty || $0.isEffectivelyEnabled(monitoredActivities: monitored) } ?? false
+        let wasEnabled = previous?.isEffectivelyEnabled(monitoredActivities: activityCenter.monitoredActivityNames) == true
         let rulesChanged = previous.map { !schedule.hasSameRules(as: $0) } ?? true
         let activates = schedule.isEnabled && (!wasEnabled || (schedule.isTimed && rulesChanged))
+        try persist(schedule, activates: activates, allSchedules: allSchedules, screenTimeService: screenTimeService)
+    }
+
+    private func persist(
+        _ schedule: BlockSchedule,
+        activates: Bool,
+        allSchedules: [BlockSchedule],
+        screenTimeService: any ScreenTimeProviding
+    ) throws {
         syncAllToSharedStore(allSchedules, activating: activates ? schedule.id : nil)
         screenTimeService.reconcile()
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())

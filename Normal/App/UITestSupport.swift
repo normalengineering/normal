@@ -15,6 +15,8 @@ enum UITestSupport {
 
     static let seedSchedule = arguments.contains("-uiTestSeedSchedule")
 
+    static let scheduleOff = arguments.contains("-uiTestScheduleOff")
+
     static let noKeys = arguments.contains("-uiTestNoKeys")
 
     static let startBlocked = arguments.contains("-uiTestStartBlocked")

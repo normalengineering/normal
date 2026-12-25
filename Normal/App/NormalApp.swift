@@ -78,7 +78,7 @@ struct NormalApp: App {
                         weekdays: [2, 3, 4, 5, 6],
                         shouldBlock: true,
                         isTimed: false,
-                        isEnabled: true,
+                        isEnabled: !UITestSupport.scheduleOff,
                         customDomains: UITestSupport.crowdedSelections ? UITestSupport.crowdedDomains : []
                     ))
             }

@@ -617,11 +617,10 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
-    private func launchBlockedWithDimmedSchedule() -> (app: XCUIApplication, warning: XCUIElement) {
-        let app = launch([
-            "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestCrowdedSelections",
-            "-uiTestStartBlocked",
-        ])
+    private func launchWithDimmedSchedule(_ arguments: String...) -> (app: XCUIApplication, warning: XCUIElement) {
+        let app = launch(
+            ["-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestCrowdedSelections"] + arguments
+        )
         app.mainTab("Schedules").tap()
         let warning = app.staticTexts[
             "Your selection changed. This schedule won't run until you re-select its apps or domains."
@@ -630,23 +629,51 @@ final class BlockingUITests: XCTestCase {
         return (app, warning)
     }
 
-    func testDimmedScheduleCanBeReselectedWhileBlocked() {
-        let (app, warning) = launchBlockedWithDimmedSchedule()
+    private func reselectWebsite(from warning: XCUIElement, in app: XCUIApplication) {
         warning.tap()
-
         let website = app.buttons["customDomains.row.example.com"]
         require(website, "Tapping the card should offer the websites in App Select")
         website.tap()
         app.buttons["Done"].tap()
+    }
+
+    func testDimmedScheduleCanBeReselectedWhileBlocked() {
+        let (app, warning) = launchWithDimmedSchedule("-uiTestStartBlocked")
+        reselectWebsite(from: warning, in: app)
+        let question = app.alerts["Do you want to enable this schedule?"]
+        require(question.buttons["Re-enable"], "A schedule that was on should ask before it runs again")
+        question.buttons["Disable"].tap()
 
         XCTAssertTrue(warning.waitForNonExistence(timeout: timeout), "The schedule should be back after re-selecting")
         XCTAssertTrue(
             app.descendants(matching: .any)["selectionIcons.row"].exists, "The card should show the re-selected website"
         )
+        XCTAssertEqual(app.switches["schedule.enabledToggle"].value as? String, "0", "Disable should turn it off")
+    }
+
+    func testReselectingAScheduleThatWasOffAsksBeforeTurningItOn() {
+        let (app, warning) = launchWithDimmedSchedule("-uiTestScheduleOff")
+        reselectWebsite(from: warning, in: app)
+        let question = app.alerts["Do you want to enable this schedule?"]
+        require(question, "The app should ask before the schedule can run")
+        let enable = question.buttons["Enable"]
+        XCTAssertLessThan(question.buttons["Keep Disabled"].frame.maxX, enable.frame.minX, "Enable is on the right")
+        enable.tap()
+
+        XCTAssertTrue(warning.waitForNonExistence(timeout: timeout), "The schedule should be back after re-selecting")
+        XCTAssertEqual(app.switches["schedule.enabledToggle"].value as? String, "1", "Enable should turn it on")
+    }
+
+    func testReselectingAScheduleThatWasOffKeepsItOffWhileBlocked() {
+        let (app, warning) = launchWithDimmedSchedule("-uiTestScheduleOff", "-uiTestStartBlocked")
+        reselectWebsite(from: warning, in: app)
+
+        XCTAssertTrue(warning.waitForNonExistence(timeout: timeout), "The schedule should be back after re-selecting")
+        XCTAssertEqual(app.switches["schedule.enabledToggle"].value as? String, "0", "The schedule should stay off")
     }
 
     func testDimmedScheduleMenuIsDisabledWhileBlocked() {
-        let (app, warning) = launchBlockedWithDimmedSchedule()
+        let (app, warning) = launchWithDimmedSchedule("-uiTestStartBlocked")
         warning.press(forDuration: 1)
         let delete = app.buttons["Delete"]
         require(delete, "Schedule context menu should list Delete")

@@ -226,6 +226,17 @@ final class BlockingHarness {
         try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime)
     }
 
+    func reselect(_ schedule: BlockSchedule, apps: [UInt8], enable: Bool) throws {
+        try scheduleService.reselect(
+            schedule,
+            selection: TokenFixtures.selection(apps: apps),
+            customDomains: [],
+            isEnabled: enable,
+            allSchedules: schedules,
+            screenTimeService: screenTime
+        )
+    }
+
     func delete(_ schedule: BlockSchedule) {
         schedules.removeAll { $0.id == schedule.id }
         scheduleService.remove(schedule, remaining: schedules, screenTimeService: screenTime)

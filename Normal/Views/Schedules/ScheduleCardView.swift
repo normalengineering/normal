@@ -13,7 +13,7 @@ struct ScheduleCardView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var allSettings: [Settings]
 
-    @Bindable var schedule: BlockSchedule
+    let schedule: BlockSchedule
 
     private var customDomains: [String] {
         (allSettings.first?.enableCustomDomains ?? false) ? schedule.customDomains : []
@@ -21,6 +21,9 @@ struct ScheduleCardView: View {
 
     @State private var isEditing = false
     @State private var isReselecting = false
+    @State private var newSelection = FamilyActivitySelection()
+    @State private var newCustomDomains: [String] = []
+    @State private var showEnableQuestion = false
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
     @State private var error: Error?
@@ -37,8 +40,12 @@ struct ScheduleCardView: View {
         !schedule.isInSync(with: selectedApps.first, settings: allSettings.first)
     }
 
+    private var isReadOnly: Bool {
+        isBlocked || !hasGlobalKey
+    }
+
     private var isLocked: Bool {
-        isBlocked || !hasGlobalKey || needsSync
+        isReadOnly || needsSync
     }
 
     var body: some View {
@@ -54,17 +61,17 @@ struct ScheduleCardView: View {
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
         .onTapGesture {
             if needsSync, !isBlocked || !scheduleService.isHoldingBlock(schedule) {
-                isReselecting = true
+                startReselecting()
             } else if !isLocked || isBlocked {
                 isEditing = true
             }
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked || !hasGlobalKey,
+            isDisabled: isReadOnly,
             isDuplicateDisabled: needsSync,
             onEdit: {
                 if needsSync {
-                    isReselecting = true
+                    startReselecting()
                 } else {
                     isEditing = true
                 }
@@ -77,10 +84,14 @@ struct ScheduleCardView: View {
         }
         .sheet(isPresented: $isReselecting) {
             SelectAppsForGroupSheet(
-                selection: $schedule.selection,
-                customDomains: $schedule.customDomains,
-                onDone: saveReselection
+                selection: $newSelection,
+                customDomains: $newCustomDomains,
+                onDone: askToEnable
             )
+            .alert("Do you want to enable this schedule?", isPresented: $showEnableQuestion) {
+                Button(schedule.isEnabled ? "Disable" : "Keep Disabled") { finishReselecting(isEnabled: false) }
+                Button(schedule.isEnabled ? "Re-enable" : "Enable") { finishReselecting(isEnabled: true) }
+            }
         }
         .alert(
             schedule.isEnabled ? "Disable Schedule?" : "Enable Schedule?",
@@ -232,12 +243,30 @@ struct ScheduleCardView: View {
         )
     }
 
-    private func saveReselection() {
-        try? scheduleService.syncAndPersist(
+    private func startReselecting() {
+        newSelection = schedule.selection
+        newCustomDomains = schedule.customDomains
+        isReselecting = true
+    }
+
+    private func askToEnable() {
+        if schedule.isEnabled || !isReadOnly {
+            showEnableQuestion = true
+        } else {
+            finishReselecting(isEnabled: false)
+        }
+    }
+
+    private func finishReselecting(isEnabled: Bool) {
+        try? scheduleService.reselect(
             schedule,
+            selection: newSelection,
+            customDomains: newCustomDomains,
+            isEnabled: isEnabled,
             allSchedules: allSchedules,
             screenTimeService: screenTimeService
         )
+        isReselecting = false
     }
 
     private func toggleEnabled() {
