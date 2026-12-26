@@ -11,6 +11,7 @@ struct GroupsView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
+    @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
 
     @State private var authAction: ProtectedAction?
@@ -75,7 +76,8 @@ struct GroupsView: View {
                         authAction: $authAction,
                         pendingGroupID: $pendingGroupID,
                         durationGrant: $durationGrant,
-                        unblockAlert: $unblockAlert
+                        unblockAlert: $unblockAlert,
+                        failedRepair: $failedRepairs[group.id]
                     )
                 }, onMove: move
             )

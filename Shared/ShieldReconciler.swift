@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import notify
 
 nonisolated protocol ShieldApplying: AnyObject {
     func currentShields() -> ShieldPlan
@@ -8,6 +9,19 @@ nonisolated protocol ShieldApplying: AnyObject {
 }
 
 nonisolated enum ShieldReconciler {
+    static let monitorDidReconcile = SharedConstants.appGroupID + ".monitorDidReconcile"
+
+    static func reconcileFromMonitor(
+        sharedStore: some SharedStoreProviding,
+        shields: some ShieldApplying,
+        monitoredActivities: Set<String>,
+        at now: @autoclosure () -> Date = .now
+    ) -> ShieldPlan? {
+        let plan = reconcile(sharedStore: sharedStore, shields: shields, monitoredActivities: monitoredActivities, at: now())
+        if plan != nil { notify_post(monitorDidReconcile) }
+        return plan
+    }
+
     @discardableResult
     static func reconcile(
         sharedStore: some SharedStoreProviding,

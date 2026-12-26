@@ -12,6 +12,7 @@ struct SchedulesView: View {
     @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
 
+    @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
 
     private var hasItemsToBlock: Bool {
@@ -62,7 +63,7 @@ struct SchedulesView: View {
             ReorderableListView(
                 items: schedules,
                 rowContent: { schedule in
-                    ScheduleCardView(schedule: schedule)
+                    ScheduleCardView(schedule: schedule, failedRepair: $failedRepairs[schedule.id])
                 }, onMove: move
             )
         }
