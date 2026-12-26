@@ -1,0 +1,234 @@
+import Foundation
+import Testing
+import UIKit
+
+@testable import Normal
+
+@MainActor
+struct EditSessionServiceTests {
+    private final class Clock {
+        var now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    }
+
+    private final class Sleeper {
+        private var pending: [UUID: CheckedContinuation<Void, Error>] = [:]
+        private var waitingForSleep: CheckedContinuation<Duration, Never>?
+        private var unconsumed: [Duration] = []
+
+        func sleep(_ duration: Duration) async throws {
+            let token = UUID()
+            if let waiter = waitingForSleep {
+                waitingForSleep = nil
+                waiter.resume(returning: duration)
+            } else {
+                unconsumed.append(duration)
+            }
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    if Task.isCancelled {
+                        continuation.resume(throwing: CancellationError())
+                    } else {
+                        pending[token] = continuation
+                    }
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.pending.removeValue(forKey: token)?.resume(throwing: CancellationError())
+                }
+            }
+        }
+
+        func nextSleepDuration() async -> Duration {
+            if !unconsumed.isEmpty {
+                return unconsumed.removeFirst()
+            }
+            return await withCheckedContinuation { waitingForSleep = $0 }
+        }
+
+        func wakeAll() {
+            let continuations = Array(pending.values)
+            pending.removeAll()
+            for continuation in continuations {
+                continuation.resume()
+            }
+        }
+    }
+
+    private func makeService(
+        notificationCenter: NotificationCenter = NotificationCenter()
+    ) throws -> (
+        service: EditSessionService,
+        suiteName: String,
+        defaults: UserDefaults,
+        clock: Clock,
+        sleeper: Sleeper,
+        notifications: NotificationCenter
+    ) {
+        let clock = Clock()
+        let sleeper = Sleeper()
+        let suiteName = "edit-session-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let service = EditSessionService(
+            defaults: defaults,
+            clock: { clock.now },
+            sleep: { try await sleeper.sleep($0) },
+            notificationCenter: notificationCenter
+        )
+        return (service, suiteName, defaults, clock, sleeper, notificationCenter)
+    }
+
+    private func globalGrant() throws -> EditUnblockGrant {
+        try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil)))
+    }
+
+    @Test func startsBlockedByDefault() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        #expect(service.state == .blocked)
+    }
+
+    @Test func timedUnblockActivatesPersistsAndExpiresWhenClockAdvances() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let start = clock.now
+        let expectedEnd = start.addingTimeInterval(.minutes(15))
+
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+
+        #expect(service.state == .timed(endDate: expectedEnd))
+
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(restored.state == .timed(endDate: expectedEnd))
+
+        clock.now = expectedEnd
+        let afterExpiry = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(afterExpiry.state == .blocked)
+
+        service.refresh()
+        #expect(service.state == .blocked)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func timedUnblockEndsOnItsOwn() async throws {
+        let (service, suite, defaults, clock, sleeper, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+
+        _ = await sleeper.nextSleepDuration()
+        #expect(service.state == .timed(endDate: clock.now.addingTimeInterval(.minutes(15))))
+
+        clock.now = clock.now.addingTimeInterval(.minutes(15))
+        sleeper.wakeAll()
+        while service.state != .blocked {
+            await Task.yield()
+        }
+
+        clock.now = clock.now.addingTimeInterval(-60)
+        #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .blocked)
+    }
+
+    @Test(arguments: [Notification.Name.NSSystemClockDidChange, UIApplication.didBecomeActiveNotification])
+    func wallClockAndForegroundNotificationsExpireElapsedSessionImmediately(notificationName: Notification.Name) throws {
+        let (service, suite, defaults, clock, _, notifications) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+        #expect(service.state == .timed(endDate: clock.now.addingTimeInterval(.minutes(15))))
+
+        clock.now = clock.now.addingTimeInterval(.minutes(16))
+        notifications.post(name: notificationName, object: nil)
+
+        #expect(service.state == .blocked)
+        clock.now = clock.now.addingTimeInterval(-120)
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(restored.state == .blocked)
+    }
+
+    @Test(arguments: [Double.nan, Date.distantPast.timeIntervalSinceReferenceDate - 1, Date.distantFuture.timeIntervalSinceReferenceDate + 1])
+    func invalidPersistedTimestampFailsClosedToBlocked(timestamp: Double) throws {
+        let suite = "edit-session-test-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        defaults.set("timed", forKey: "editSession.mode")
+        defaults.set(timestamp, forKey: "editSession.endDate")
+
+        let service = EditSessionService(
+            defaults: defaults, clock: { Date(timeIntervalSinceReferenceDate: 800_000_000) }, notificationCenter: NotificationCenter())
+
+        #expect(service.state == .blocked)
+        #expect(defaults.string(forKey: "editSession.mode") == nil)
+        #expect(defaults.object(forKey: "editSession.endDate") == nil)
+    }
+
+    @Test func permanentUnblockPersistsUntilManuallyBlocked() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        service.unblock(for: .permanent, grant: try globalGrant())
+
+        #expect(service.state == .permanent)
+
+        clock.now = clock.now.addingTimeInterval(.days(7))
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(restored.state == .permanent)
+
+        restored.block()
+        #expect(restored.state == .blocked)
+        #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .blocked)
+    }
+
+    @Test func editUnblockGrantRejectsGroupScopedKeyProof() {
+        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: UUID())) == nil)
+        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: nil)) != nil)
+    }
+
+    @Test func emergencyAccessUnblocksEditingWithoutAKeyProof() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        service.grantEmergencyAccess()
+
+        #expect(service.state == .permanent)
+        #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .permanent)
+    }
+
+    @Test func accessReflectsLiveSessionAndClock() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .requiresKey)
+
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+        #expect(
+            service.access(mode: .requireKey, keys: keys, activeShieldCount: 0)
+                == .sessionActive(endDate: clock.now.addingTimeInterval(.minutes(15)))
+        )
+
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 1) == .requiresUnblockAll)
+
+        clock.now = clock.now.addingTimeInterval(.minutes(15))
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .requiresKey)
+
+        clock.now = clock.now.addingTimeInterval(-60)
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .requiresKey)
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(restored.state == .blocked)
+    }
+
+    @Test func checkingModeChangeAtExpiryEndsEditingEvenIfTheClockMovesBack() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+
+        clock.now = clock.now.addingTimeInterval(.minutes(15))
+        #expect(service.modeChangeAccess(from: .requireKey, to: .unblockAll, keys: keys, activeShieldCount: 0) == .requiresKey)
+
+        clock.now = clock.now.addingTimeInterval(-60)
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .requiresKey)
+    }
+}
