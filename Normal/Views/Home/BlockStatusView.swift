@@ -20,14 +20,12 @@ struct BlockStatusView: View {
     }
 
     var body: some View {
-        Section("Status") {
-            NavigationLink {
-                StatusDetailView(mainSelection: mainSelection)
-            } label: {
-                statusRow
-            }
-            .accessibilityIdentifier("home.statusLink")
+        NavigationLink {
+            StatusDetailView(mainSelection: mainSelection)
+        } label: {
+            statusRow
         }
+        .accessibilityIdentifier("home.statusLink")
     }
 
     private var statusRow: some View {

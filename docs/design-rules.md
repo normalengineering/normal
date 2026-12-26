@@ -18,7 +18,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 1. **Key blocking:** Select apps (`App Select`) and block/unblock with physical keys (`Keys`: Location, NFC, QR/barcode) and timed unblocks (`Home`).
 2. **Groups and Schedules:** **Groups** block/unblock specific app subsets (with optional group keys, while main Keys still unblock any group); **Schedules** automate recurring days and timeframes.
-3. **Max Daily Limits:** Separate-store backup ceiling (`Settings → Max Daily Limits`, also usable standalone); once reached, keys cannot unblock those apps.
+3. **Max Daily Limits:** Separate-store backup ceiling (`Settings → Max Daily Limits`, also usable standalone); once reached, keys cannot unblock those apps. When at least one limit exists, `Home` shows its status in the `Status` section as its own row, even when `App Select` is empty. It never counts toward `X of Y Blocked`, the block status title, or `Unblock All`.
 - **Break-glass:** `Settings → Emergency Unblock` (3 rolling 6-month uses; kept inside Settings, never on Home).
 
 **Navigation:** 5 tabs (`Home`, `Groups`, `Schedules`, `App Select`, `Keys`) plus toolbar buttons for `Settings` (sheet with `General`, `Emergency Unblock`, `FAQ`, and `Donate` tabs) and `Donate` (hideable in Appearance; the Settings `Donate` tab stays visible). Use `ContentUnavailableView` for empty states, naming the prerequisite (`Select Apps First`, `No Keys`, `No Groups`, `No Schedules`, `Apps Blocked`) with a direct action button when helpful.
