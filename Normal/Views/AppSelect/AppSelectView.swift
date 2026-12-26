@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct AppSelectView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
@@ -16,7 +17,9 @@ struct AppSelectView: View {
     @State private var showSelectionChangeAlert = false
     @State private var isFamilyActivityPickerPresented = false
     private var editor: MainSelectionEditor {
-        MainSelectionEditor(screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules)
+        MainSelectionEditor(
+            screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules,
+            hasEditAccess: { !editState.isBlocked })
     }
 
     private var selection: FamilyActivitySelection {
@@ -38,10 +41,6 @@ struct AppSelectView: View {
         customDomainsEnabled ? customDomains : []
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var isAuthorized: Bool {
         screenTimeService.authorizationState == .authorized
     }
@@ -49,9 +48,7 @@ struct AppSelectView: View {
     private var footerText: Text? {
         if !isAuthorized {
             Text("Screen Time permission is required to select apps.")
-        } else if isBlocked {
-            Text("Unblock all apps to edit selection.")
-        } else if mainSelection?.selection.isEmpty ?? true {
+        } else if !editState.isBlocked, mainSelection?.selection.isEmpty ?? true {
             Text("Selecting individual apps is recommended over categories for more granular control.")
         } else {
             nil
@@ -76,7 +73,7 @@ struct AppSelectView: View {
                 )
                 Section(header: Text("Selection"), footer: footerText) {
                     Button(buttonTitle, action: onUpdateSelectionButton)
-                        .disabled(isBlocked)
+                        .disabled(editState.isBlocked)
 
                     Text(verbatim: selection.selectedTokenCounts)
                         .font(.caption)
@@ -87,8 +84,7 @@ struct AppSelectView: View {
                         NavigationLink {
                             CustomDomainsEditor(
                                 domains: Binding(get: { customDomains }, set: { save(selection, domains: $0) }),
-                                otherItemCount: selection.count,
-                                canRemove: !isBlocked
+                                otherItemCount: selection.count
                             )
                         } label: {
                             CountRow(title: "Custom Domains", count: customDomains.count)
@@ -98,6 +94,7 @@ struct AppSelectView: View {
                 }
                 SelectionListView(selection: selection)
             }
+            .editProtectionBar(editState, unblockAllMessage: "Unblock all apps to edit selection.")
             .navigationTitle("App Select")
             .settingsToolbar()
             .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
@@ -114,7 +111,7 @@ struct AppSelectView: View {
                 isPresented: $isFamilyActivityPickerPresented,
                 selection: Binding(get: { selection }, set: { save($0, domains: customDomains) })
             )
-            .onChange(of: isBlocked) { _, blocked in
+            .onChange(of: editState.isBlocked) { _, blocked in
                 if blocked {
                     showSelectionChangeAlert = false
                     isFamilyActivityPickerPresented = false
@@ -125,7 +122,7 @@ struct AppSelectView: View {
     }
 
     private func onUpdateSelectionButton() {
-        guard !isBlocked else { return }
+        guard !editState.isBlocked else { return }
         screenTimeService.ifAuthorized {
             guard selectionChangeWarning != nil else {
                 presentPicker()

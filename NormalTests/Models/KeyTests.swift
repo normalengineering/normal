@@ -204,6 +204,14 @@ struct KeyTests {
         #expect(Set(result.map(\.name)) == ["global", "inA"])
     }
 
+    @Test func deletingTheOnlySupportedGlobalKeyWouldLeaveTheDeviceWithoutAccess() {
+        let qr = Key(name: "Desk", type: .qr, rawValue: "qr")
+        let nfc = Key(name: "Tag", type: .nfc, rawValue: "tag")
+        let keys = [qr, nfc]
+        #expect(!Key.canDelete(qr, in: keys, availableKeyTypes: [.qr]))
+        #expect(Key.canDelete(nfc, in: keys, availableKeyTypes: [.qr]))
+    }
+
     @Test func canDeleteEnforcesAtLeastOneGlobalKey() {
         let groupA = UUID()
         let global1 = Key(name: "g1", type: .nfc, rawValue: "a")

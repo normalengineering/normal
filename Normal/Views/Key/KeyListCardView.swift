@@ -3,6 +3,7 @@ import SwiftUI
 
 struct KeyListCardView: View {
     @Environment(\.modelContext) private var modelContext
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query private var keys: [Key]
@@ -12,10 +13,6 @@ struct KeyListCardView: View {
     @State private var showLastKeyAlert = false
 
     let key: Key
-
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
 
     private var isLastKey: Bool {
         !Key.canDelete(key, in: keys)
@@ -46,7 +43,7 @@ struct KeyListCardView: View {
             KeyFormSheet(existing: key)
         }
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
+            isDisabled: editState.isBlocked,
             onEdit: { isEditing = true },
             onDelete: attemptDelete
         )
@@ -55,7 +52,7 @@ struct KeyListCardView: View {
             itemName: key.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard !isBlocked else {
+                guard !editState.isBlocked else {
                     screenTimeService.notifyUpdate()
                     return
                 }
@@ -66,12 +63,12 @@ struct KeyListCardView: View {
         .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("At least one key must exist. Add another key before deleting this one.")
+            Text("Keep a global key that works on this device. Add another key before deleting this one.")
         }
     }
 
     private func attemptDelete() {
-        guard !isBlocked else {
+        guard !editState.isBlocked else {
             screenTimeService.notifyUpdate()
             return
         }

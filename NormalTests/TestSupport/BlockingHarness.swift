@@ -117,7 +117,8 @@ final class BlockingHarness {
     }
 
     var editor: MainSelectionEditor {
-        MainSelectionEditor(screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules)
+        MainSelectionEditor(
+            screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules, hasEditAccess: { true })
     }
 
     func setCustomDomainsEnabled(_ enabled: Bool) -> Bool {

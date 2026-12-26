@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct GeneralSettingsView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
@@ -31,7 +32,7 @@ struct GeneralSettingsView: View {
     }
 
     private var websitesSection: some View {
-        let blocked = screenTimeService.activeShieldCount() > 0
+        let blocked = editState.isBlocked
         return Section {
             Toggle(
                 "Enable Custom Websites",
@@ -44,19 +45,21 @@ struct GeneralSettingsView: View {
         } header: {
             Text("Websites")
         } footer: {
-            if blocked {
+            if editState == .requiresKey {
+                Text("Unblock editing to change this setting.")
+            } else if blocked {
                 Text("Unblock all apps to change this setting.")
             }
         }
     }
 
     private func setCustomDomainsEnabled(_ enabled: Bool) {
+        guard !editState.isBlocked else { return }
         let editor = MainSelectionEditor(
             screenTime: screenTimeService,
             timers: timedUnblockService,
             scheduleService: scheduleService,
-            schedules: schedules
-        )
+            schedules: schedules, hasEditAccess: { !editState.isBlocked })
         if !editor.setCustomDomainsEnabled(enabled, main: selectedApps.first, settings: settings) {
             unblockAlert = .updateFailed
         }
@@ -120,6 +123,13 @@ struct GeneralSettingsView: View {
     private var blockingSection: some View {
         Section {
             UsageSummaryView()
+
+            NavigationLink {
+                EditProtectionView(settings: settings)
+            } label: {
+                LabeledContent("Edit Protection", value: settings.editProtectionMode.shortLabel)
+            }
+            .accessibilityIdentifier("settings.editProtectionLink")
 
             AdultContentToggleView(defaultKeyType: settings.defaultKeyType)
 

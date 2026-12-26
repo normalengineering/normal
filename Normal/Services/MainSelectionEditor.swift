@@ -8,16 +8,19 @@ struct MainSelectionEditor {
     let timers: TimedUnblockService
     let scheduleService: ScheduleService
     let schedules: [BlockSchedule]
+    let hasEditAccess: () -> Bool
 
     func canOpenPicker() -> Bool {
         timers.withLock { canEdit(at: timers.now) } == true
     }
 
     private func canEdit(at date: Date) -> Bool {
-        screenTime.reconcileForEditing(at: date)
+        hasEditAccess() && screenTime.reconcileForEditing(at: date)
     }
 
-    func save(_ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings) -> Bool {
+    func save(
+        _ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings
+    ) -> Bool {
         let new = SelectionConstraint(
             selection: selection,
             customDomains: domains,
