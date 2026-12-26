@@ -6,6 +6,10 @@ enum CustomDomains {
         return chosen.filter(allowed.contains)
     }
 
+    static func selectionToSave(_ chosen: [String], main: [String], enabled: Bool) -> [String] {
+        enabled ? subset(chosen, of: main) : chosen
+    }
+
     static func needsResync(_ chosen: [String], main: [String]) -> Bool {
         !Set(chosen).isSubset(of: Set(main))
     }

@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AppSelectView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(\.modelContext) private var modelContext
 
@@ -15,7 +16,7 @@ struct AppSelectView: View {
     @State private var showSelectionChangeAlert = false
     @State private var isFamilyActivityPickerPresented = false
     private var editor: MainSelectionEditor {
-        MainSelectionEditor(screenTime: screenTimeService, timers: timedUnblockService)
+        MainSelectionEditor(screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules)
     }
 
     private var selection: FamilyActivitySelection {
@@ -188,11 +189,11 @@ enum SelectionChangeWarning: Equatable {
     var message: LocalizedStringKey {
         switch self {
         case .groups:
-            "Groups that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. You may need to select them again in your groups."
         case .schedules:
-            "Schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
         case .groupsAndSchedules:
-            "Groups and schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Affected groups need updating. Affected schedules turn off immediately, even during a break. Apps may block again."
         }
     }
 }

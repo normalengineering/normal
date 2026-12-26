@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -179,30 +180,120 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(1, 3))
     }
 
-    @Test func firstAppLaunchMigratesBeforeReRegisteringSchedules() throws {
-        let h = BlockingHarness()
-        legacyShields(h, apps: [2, 3])
+    private func legacyMailUnblock(_ h: BlockingHarness, domains: [String] = []) throws -> BlockSchedule {
         let mail = BlockSchedule(
-            name: "Mail", selection: TokenFixtures.selection(apps: [1]),
+            name: "Mail", selection: TokenFixtures.selection(apps: [1, 4]),
             startHour: 12, startMinute: 0, durationMinutes: 180, weekdays: Set(1...7),
-            shouldBlock: false, isTimed: true, isEnabled: true
+            shouldBlock: false, isTimed: true, isEnabled: true, customDomains: domains
         )
         h.store.schedules = [try #require(mail.toDTO())].map {
             ScheduleDTO(
                 id: $0.id, name: $0.name, selectionData: $0.selectionData,
                 startHour: $0.startHour, startMinute: $0.startMinute, durationMinutes: $0.durationMinutes,
-                weekdays: $0.weekdays, shouldBlock: $0.shouldBlock, isTimed: $0.isTimed
+                weekdays: $0.weekdays, shouldBlock: $0.shouldBlock, isTimed: $0.isTimed,
+                customDomains: $0.customDomains
             )
         }
         h.activity.monitoredActivityNames.insert(SharedConstants.scheduleActivityName(for: mail.id))
+        return mail
+    }
+
+    @Test(arguments: [true, false])
+    func firstAppLaunchRepairsOnlySelectedLegacyUnblocks(mailSelected: Bool) throws {
+        let h = BlockingHarness(mainApps: mailSelected ? [1, 2, 3, 4] : [2, 3, 4])
+        legacyShields(h, apps: [2, 3, 5])
+        try legacyTimedUnblock(h, apps: [6], group: true, endDate: h.at(14))
+        let mail = try legacyMailUnblock(h)
 
         h.clock.now = h.at(13)
         h.timedUnblock.reconcile(screenTimeService: h.screenTime)
-        h.scheduleService.registerAll([mail], screenTimeService: h.screenTime)
+        h.scheduleService.registerAll([mail], selection: h.mainConstraint, screenTimeService: h.screenTime)
 
-        #expect(h.blocked == h.apps(2, 3))
+        #expect(mail.isEnabled == mailSelected)
+        let atRegistration = mailSelected ? h.apps(2, 3, 5) : h.apps(2, 3, 4, 5)
+        #expect(h.blocked == atRegistration)
         h.wake(at: h.at(15))
-        #expect(h.blocked == h.apps(1, 2, 3))
+        #expect(h.blocked == h.main.selection.applicationTokens.union(h.apps(5, 6)))
+    }
+
+    @Test(arguments: [false, true])
+    func firstSaveAfterStorageRecoversKeepsTheSelectedLegacyBlock(addingWebsite: Bool) throws {
+        let h = BlockingHarness(mainApps: [4], customDomains: ["news.com"])
+        let mail = try legacyMailUnblock(h, domains: ["video.com"])
+        h.passTime(to: h.at(13))
+        h.store.lockURL = nil
+        h.timedUnblock.reconcile(screenTimeService: h.screenTime)
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        if addingWebsite {
+            let editor = MainSelectionEditor(
+                screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [mail]
+            )
+            try #require(editor.save(h.main, selection: h.main.selection, domains: ["news.com", "video.com"], settings: h.settings))
+        } else {
+            try #require(h.scheduleService.registerAll([mail], selection: h.mainConstraint, screenTimeService: h.screenTime))
+        }
+
+        #expect(!mail.isEnabled)
+        #expect(h.blocked == h.apps(4))
+        #expect(h.blockedDomains.isEmpty)
+    }
+
+    @Test func interruptedUpgradeKeepsOnlyTheLegacyBlockThatSurvivedTheEdit() throws {
+        let h = BlockingHarness(mainApps: [4], customDomains: ["news.com"], startingAt: 13)
+        let mail = try legacyMailUnblock(h, domains: ["news.com"])
+        let next = try relaunchAfterRestoringApps([1, 4], in: h, with: mail)
+
+        #expect(next.blocked == next.apps(4))
+        #expect(next.blockedDomains.isEmpty)
+    }
+
+    @Test func restoringAnAppCannotReviveTheOldLunchUnblockAfterAnInterruptedRepair() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
+        h.blockGroup(h.group([1]))
+        h.wake(at: h.at(9, 10))
+        try h.update(lunch) { $0.isTimed = false }
+        h.main.selection = TokenFixtures.selection(apps: [1])
+        lunch.selection = h.main.selection
+        lunch.isEnabled = false
+
+        let next = try relaunchAfterRestoringApps([1, 2], in: h, with: lunch)
+
+        #expect(next.blocked == next.apps(1))
+    }
+
+    private func relaunchAfterRestoringApps(
+        _ apps: [UInt8], in h: BlockingHarness, with schedule: BlockSchedule
+    ) throws -> BlockingHarness {
+        let container = try InMemoryModelContainer.make(storing: h.main, schedule)
+        let original = h.mainConstraint
+        let next = BlockingHarness()
+        next.passTime(to: h.clock.now)
+        next.activity.monitoredActivityNames = h.activity.monitoredActivityNames
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.store.customDomainsEnabled = original.customDomainsEnabled
+        h.store.didSaveManualBlockState = { state in
+            do {
+                let stored = try SelectionConstraint(in: ModelContext(container), customDomainsEnabled: original.customDomainsEnabled)
+                if stored == original { next.store.manualBlockState = state }
+            } catch {
+                Issue.record(error)
+            }
+        }
+        let editor = MainSelectionEditor(
+            screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [schedule]
+        )
+        let restored = TokenFixtures.selection(apps: apps)
+        try #require(editor.save(h.main, selection: restored, domains: [], settings: h.settings))
+
+        let reader = ModelContext(container)
+        let selection = try SelectionConstraint(in: reader, customDomainsEnabled: original.customDomainsEnabled)
+        try #require(selection.selection == restored && selection.domains.isEmpty)
+        let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
+        try #require(next.scheduleService.registerAll(schedules, selection: selection, screenTimeService: next.screenTime))
+        return next
     }
 
     @Test func legacyCustomDomainFilterCarriesOver() {

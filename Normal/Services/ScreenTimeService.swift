@@ -142,7 +142,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         to new: SelectionConstraint,
         mainUnblockStart: Date?,
         at date: Date
-    ) -> Bool {
+    ) {
         reconcile(at: date) { state in
             let removed = old.selection.subtracting(new.selection)
             state.applications.remove(removed.applicationTokens)
@@ -263,8 +263,4 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        _ = lastUpdate
-        return shield.hasActiveCustomDomainFilter()
-    }
 }

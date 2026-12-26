@@ -3,7 +3,6 @@ import SwiftUI
 
 struct SchedulesView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
-    @Environment(ScheduleService.self) private var scheduleService
     @Environment(\.navigationCoordinator) private var navigation
 
     @Query(sort: [SortDescriptor(\BlockSchedule.sortIndex)])
@@ -73,8 +72,7 @@ struct SchedulesView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        let reordered = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
-        scheduleService.syncAllToSharedStore(reordered)
+        _ = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
     }
 
     @ViewBuilder

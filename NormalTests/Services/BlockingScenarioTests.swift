@@ -289,7 +289,7 @@ struct BlockingScenarioTests {
 
     @Test func timedUnblockAllAtTheActivityLimitReblocksAtTheNextHeartbeat() throws {
         let h = BlockingHarness()
-        try h.addSchedule([4], from: (20, 0), minutes: 60, block: true)
+        try h.addSchedule([3], from: (20, 0), minutes: 60, block: true)
         h.blockAll()
         h.activity.activityLimit = h.activity.monitoredActivityNames.count
         h.passTime(to: h.at(10, 1))
@@ -306,7 +306,7 @@ struct BlockingScenarioTests {
     @Test func timedUnblockAllAtTheActivityLimitWithoutAHeartbeatStaysBlocked() throws {
         let h = BlockingHarness()
         for minute in 0..<20 {
-            try h.addSchedule([4], from: (20, minute), minutes: 60, block: true)
+            try h.addSchedule([3], from: (20, minute), minutes: 60, block: true)
         }
         let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
         h.activity.stopMonitoring([heartbeat])

@@ -3,6 +3,11 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
+    @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Query private var schedules: [BlockSchedule]
+    @Query private var selectedApps: [SelectedApps]
+    @State private var unblockAlert: UnblockAlert?
     let settings: Settings
     let availableKeyTypes: [KeyType]
 
@@ -22,25 +27,38 @@ struct GeneralSettingsView: View {
                 }
             #endif
         }
-    }
-
-    private var hasActiveFilter: Bool {
-        screenTimeService.hasActiveCustomDomainFilter()
+        .unblockAlert($unblockAlert)
     }
 
     private var websitesSection: some View {
-        Section {
+        let blocked = screenTimeService.activeShieldCount() > 0
+        return Section {
             Toggle(
                 "Enable Custom Websites",
-                isOn: Bindable(settings).enableCustomDomains
+                isOn: Binding(
+                    get: { settings.enableCustomDomains },
+                    set: setCustomDomainsEnabled
+                )
             )
-            .disabled(hasActiveFilter)
+            .disabled(blocked)
         } header: {
             Text("Websites")
         } footer: {
-            if hasActiveFilter {
-                Text("Unblock all apps to turn this off.")
+            if blocked {
+                Text("Unblock all apps to change this setting.")
             }
+        }
+    }
+
+    private func setCustomDomainsEnabled(_ enabled: Bool) {
+        let editor = MainSelectionEditor(
+            screenTime: screenTimeService,
+            timers: timedUnblockService,
+            scheduleService: scheduleService,
+            schedules: schedules
+        )
+        if !editor.setCustomDomainsEnabled(enabled, main: selectedApps.first, settings: settings) {
+            unblockAlert = .updateFailed
         }
     }
 
