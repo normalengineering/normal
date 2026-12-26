@@ -5,6 +5,8 @@ struct TimedUnblockSheet: View {
 
     let title: String
     let durations: [TimedUnblockDuration]
+    let timedFooter: LocalizedStringKey
+    let permanentFooter: LocalizedStringKey
     let onConfirm: (UnblockLength) throws -> Void
 
     @State private var selection: UnblockLength
@@ -14,10 +16,14 @@ struct TimedUnblockSheet: View {
         title: String,
         durations: [TimedUnblockDuration],
         initialDuration: TimedUnblockDuration?,
+        timedFooter: LocalizedStringKey = "Apps will automatically re-block after this time, even if you close the app.",
+        permanentFooter: LocalizedStringKey = "You will need to manually block apps again.",
         onConfirm: @escaping (UnblockLength) throws -> Void
     ) {
         self.title = title
         self.durations = durations
+        self.timedFooter = timedFooter
+        self.permanentFooter = permanentFooter
         self.onConfirm = onConfirm
         _selection = State(initialValue: (initialDuration ?? durations.first).map(UnblockLength.timed) ?? .permanent)
     }
@@ -38,7 +44,7 @@ struct TimedUnblockSheet: View {
                 } header: {
                     Text("Timed Unblock")
                 } footer: {
-                    Text("Apps will automatically re-block after this time, even if you close the app.")
+                    Text(timedFooter)
                 }
 
                 Section {
@@ -50,7 +56,7 @@ struct TimedUnblockSheet: View {
                     }
                     .accessibilityIdentifier("timedUnblock.permanent")
                 } footer: {
-                    Text("You will need to manually block apps again.")
+                    Text(permanentFooter)
                 }
 
                 if let error {

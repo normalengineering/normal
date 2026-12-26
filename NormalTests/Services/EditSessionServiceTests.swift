@@ -195,6 +195,43 @@ struct EditSessionServiceTests {
         #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .permanent)
     }
 
+    @Test func aBlockStartingDuringKeyVerificationPreventsChangingToUnblockAll() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        func request() throws -> ProtectedAction {
+            try #require(
+                service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock))
+        }
+
+        let pending = try request()
+        h.passTime(to: h.at(9))
+        pending.run(with: KeyProof(keyGroupID: nil))
+        try #require(h.settings.editProtectionMode == .requireKey)
+
+        h.wake(at: h.at(10))
+        try request().run(with: KeyProof(keyGroupID: nil))
+        #expect(h.settings.editProtectionMode == .unblockAll)
+    }
+
+    @Test func anEditSessionCannotLowerProtectionAsABlockStarts() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        service.unblock(for: .permanent, grant: try globalGrant())
+
+        h.passTime(to: h.at(9))
+        _ = service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock)
+
+        #expect(h.settings.editProtectionMode == .requireKey)
+    }
+
     @Test func accessReflectsLiveSessionAndClock() throws {
         let (service, suite, defaults, clock, _, _) = try makeService()
         defer { defaults.removePersistentDomain(forName: suite) }

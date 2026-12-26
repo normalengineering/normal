@@ -137,6 +137,47 @@ final class EditSessionService {
         )
     }
 
+    func requestModeChange(
+        to mode: EditProtectionMode, settings: Settings, keys: [Key], screenTime: any ScreenTimeProviding, timers: TimedUnblockService
+    ) -> ProtectedAction? {
+        let current = settings.editProtectionMode
+        guard mode != current, mode != .requireKey || Key.hasUsableGlobalKey(in: keys) else { return nil }
+
+        func access() -> EditProtectionState {
+            modeChangeAccess(from: current, to: mode, keys: keys, activeShieldCount: screenTime.activeShieldCount())
+        }
+
+        func apply() {
+            settings.editProtectionMode = mode
+            block()
+        }
+
+        guard mode == .unblockAll else {
+            apply()
+            return nil
+        }
+
+        func applyIfAllowed(verified: Bool) {
+            _ = timers.withLock {
+                guard screenTime.reconcileForEditing(at: timers.now), verified || !access().isBlocked else { return }
+                apply()
+            }
+        }
+
+        switch access() {
+        case .open, .sessionActive:
+            applyIfAllowed(verified: false)
+        case .requiresKey:
+            return .weaken { proof in
+                guard proof.coversAllApps else { return }
+                applyIfAllowed(verified: true)
+            }
+        case .requiresUnblockAll:
+            break
+        }
+        return nil
+    }
+
     private func activatePermanentSession() {
         cancelExpiration()
         grantedSession = .permanent

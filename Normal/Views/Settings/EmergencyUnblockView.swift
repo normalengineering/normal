@@ -19,7 +19,11 @@ struct EmergencyUnblockView: View {
             } header: {
                 Text("Emergency Unblock")
             } footer: {
-                Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
+                if settings.editProtectionMode == .requireKey {
+                    Text("Removes all blocks and unblocks editing immediately without a key. Each use regenerates after 6 months.")
+                } else {
+                    Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
+                }
             }
 
             Section {
