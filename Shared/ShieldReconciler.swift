@@ -1,3 +1,4 @@
+import FamilyControls
 import Foundation
 import ManagedSettings
 
@@ -38,11 +39,12 @@ nonisolated enum ShieldReconciler {
                 sharedStore.saveManualBlockState(manual)
             }
 
+            let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
             let plan = ShieldResolver.plan(
                 manual: manual,
                 enabledSchedules: schedules,
                 timedUnblocks: timedUnblocks,
-                customDomainsEnabled: sharedStore.isCustomDomainsEnabled(),
+                customDomainsEnabled: customDomainsEnabled,
                 adultContentEnabled: sharedStore.isAdultContentEnabled(),
                 hideBlockedAppsEnabled: sharedStore.isHideBlockedAppsEnabled(),
                 at: date
@@ -50,11 +52,48 @@ nonisolated enum ShieldReconciler {
             if plan.differs(from: current) {
                 shields.apply(plan)
             }
+            updateWidgetBlockStatuses(
+                in: sharedStore,
+                for: timedUnblocks,
+                plan: plan,
+                customDomainsEnabled: customDomainsEnabled
+            )
             let expired = timedUnblocks.filter { $0.endDate <= date }
             if !expired.isEmpty {
                 sharedStore.removeTimedUnblocks(matching: expired)
             }
             return plan
+        }
+    }
+
+    private static func updateWidgetBlockStatuses(
+        in sharedStore: some SharedStoreProviding,
+        for timedUnblocks: [TimedUnblockDTO],
+        plan: ShieldPlan,
+        customDomainsEnabled: Bool
+    ) {
+        var targetsByID: [String: (selectionData: Data, customDomains: [String])] = [:]
+        for unblock in timedUnblocks where unblock.isGroupUnblock {
+            targetsByID[unblock.id] = (unblock.selectionData, unblock.customDomains)
+        }
+        for group in sharedStore.loadWidgetGroupSelections() {
+            targetsByID[group.id.uuidString] = (group.selectionData, group.customDomains)
+        }
+        guard !targetsByID.isEmpty else { return }
+
+        var statuses = sharedStore.loadWidgetBlockStatuses()
+        var changed = false
+        for (id, target) in targetsByID {
+            guard let selection = try? FamilyActivitySelection.fromData(target.selectionData) else { continue }
+            let domains = customDomainsEnabled ? target.customDomains : []
+            let nextStatus = plan.widgetBlockStatus(for: selection, customDomains: domains)
+            if statuses[id] != nextStatus {
+                statuses[id] = nextStatus
+                changed = true
+            }
+        }
+        if changed {
+            sharedStore.saveWidgetBlockStatuses(statuses)
         }
     }
 }

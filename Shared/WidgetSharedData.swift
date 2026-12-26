@@ -7,12 +7,6 @@ struct WidgetGroupDTO: Codable, Identifiable, Sendable, Equatable {
     var detail: String? = nil
 }
 
-enum WidgetBlockStatus: String, Sendable {
-    case blocked
-    case partial
-    case unblocked
-}
-
 nonisolated enum WidgetGroupState: Equatable, Sendable {
     case blocked
     case unblocked(until: Date?)
@@ -35,7 +29,7 @@ nonisolated enum WidgetGroupState: Equatable, Sendable {
 
     static func resolve(timedUnblockEnd: Date?, blockStatus: WidgetBlockStatus?, now: Date) -> WidgetGroupState {
         if let timedUnblockEnd {
-            return timedUnblockEnd > now ? .unblocked(until: timedUnblockEnd) : .blocked
+            return timedUnblockEnd > now && blockStatus != .blocked ? .unblocked(until: timedUnblockEnd) : .blocked
         }
         return blockStatus == .unblocked ? .unblocked(until: nil) : .blocked
     }
@@ -85,10 +79,6 @@ nonisolated struct WidgetSharedStore: Sendable {
     func loadUnblockDurations() -> [TimedUnblockDuration] {
         let stored = defaults?.array(forKey: SharedConstants.DefaultsKey.widgetUnblockDurations) as? [Int]
         return TimedUnblockDuration.sanitized(stored)
-    }
-
-    func saveBlockStatuses(_ statuses: [String: String]) {
-        defaults?.set(statuses, forKey: SharedConstants.DefaultsKey.widgetBlockStatuses)
     }
 
     func blockStatus(forGroupId id: UUID) -> WidgetBlockStatus? {
