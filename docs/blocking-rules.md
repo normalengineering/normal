@@ -9,7 +9,7 @@ Expected behavior, precedence, and invariants for Normal's blocking engine, keys
   - Exception: **Max Daily Limits** work standalone without keys. Key blocking (opt-in unblocks) is the intended default, with Max Daily Limits as a backup layer for extra strictness. Normal encourages pairing them, but does not enforce it.
 - **Tighten freely, prove to weaken.** Tightening (blocking, adding custom websites, adding/lowering a daily limit, enabling Adult Content or Prevent App Deletion) never requires proving a key (only that a usable key exists on the device). Weakening always requires proof: a scoped key, unblocking all apps to edit, a daily-limit cooldown, or Emergency Unblock.
 - **External barrier only.** Regular unblocking must require something outside the phone (NFC tag, QR/barcode, or Location), never an on-phone bypass like "5 more minutes" or tapping through a prompt (only break-glass Emergency Unblock or a preset schedule can lift a block without a key).
-- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running. If locked-device file access returns `EPERM`/`EACCES` on `shields.lock`, reconciliation is skipped and current shields stay unchanged until unlock.
+- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running. If acquiring `shields.lock` fails (such as a missing App Group container, `EPERM`/`EACCES` while locked or file-descriptor errors), reconciliation is skipped and current shields stay unchanged (including an expired timer remaining unblocked until the lock succeeds); starting a new timed unblock fails with an alert.
 - **Never trap a user without a key.** Even `.tighten` (blocking) refuses to run if no usable scoped key exists on the device (e.g., NFC-only on iPad), and the last global key cannot be deleted.
 - **On-device only.** No accounts, network calls, or remote overrides.
 
@@ -64,7 +64,7 @@ When `activeShieldCount() > 0` in the default store:
 
 - **Durations:** 15m (`900 s`) to 23h 55m (`86,100 s`) in 5m steps; 4 presets (`15m`, `30m`, `1h`, `4h`), 1–8 customizable in Settings (deleting the default clears it to ask). Cascade: explicit request → group override (`.none` asks, `.value` if saved, `.appDefault` inherits) → app default → ask.
 - **`Unblock All` vs. group & overlap:** Starting a timed `Unblock All` (main timer) cancels all group timers; `Block All` clears all timers; `Block Group` cancels only that group's timer. Multiple groups can run concurrently. Pure-subset groups already unblocked show `.none` (`Unblocked`) so no second timer can start. On partially overlapping groups, expired timers simply drop their unblock claim, so **the longest active timer wins** for shared apps.
-- **Expiry & edits:** iOS wakes `NormalMonitor` at interval end (1 slot per timer). Stored `endDate` floors to whole seconds; registered window floors to `15m + 1s`. Editing main selection during a timed `Unblock All` unblocks removed items now and marks added items blocked at `startDate - 1s` (blocking at expiry).
+- **Expiry & edits:** iOS wakes `NormalMonitor` at interval end (1 slot per timer). Stored `endDate` floors to whole seconds; registered window floors to `15m + 1s`. Expired timer records stay persisted (keeping `reblockHeartbeat` needed on sync, though registration itself can still fail) until reconciliation succeeds, and `ShieldReconciler.reconcile` prunes expired records atomically under `shields.lock` (the app retires `reblockHeartbeat`, never `NormalMonitor`). Editing main selection during a timed `Unblock All` unblocks removed items now and marks added items blocked at `startDate - 1s` (blocking at expiry).
 
 ## Schedules
 
@@ -87,7 +87,7 @@ When `activeShieldCount() > 0` in the default store:
 ## Extensions, widgets, Shortcuts, and Live Activities
 
 - **App Group (`group.com.normalengineering.block`):** Extensions never open SwiftData; shared state uses `SharedStore`/`WidgetSharedStore` serialized by `shields.lock` (`flock`). `NormalWidget` has no FamilyControls entitlement.
-- **`NormalMonitor` & `NormalShield`:** Monitor reconciles the default store on callbacks and enforces/repairs daily limits (skipping main-store reconcile during heartbeat repair). Shield is `ShieldConfigurationDataSource` only (iOS renders UI using Normal's copy, distinguishing `reachedUsageLimits()` from key-blocked items; Custom Websites use browser restriction pages).
+- **`NormalMonitor` & `NormalShield`:** Monitor reconciles the default store on callbacks (pruning expired timed unblocks under `shields.lock` without stopping `reblockHeartbeat`) and enforces/repairs daily limits (skipping main-store reconcile during heartbeat repair). Shield is `ShieldConfigurationDataSource` only (iOS renders UI using Normal's copy, distinguishing `reachedUsageLimits()` from key-blocked items; Custom Websites use browser restriction pages).
 - **Widgets, Controls, Shortcuts, Live Activities:** Control Center block controls validate onboarding, Screen Time auth, and a scoped key; group widgets reload `.after(end)` for group timers. Unblock Shortcuts run silently in the background **only** for Location + Always/Precise + non-ask duration; otherwise hand off via `UnlockRequestInbox` (120s TTL). Live Activities run in-app via `ActivityKit` (`NormalMonitor` cannot update them), updating titles in place via `ContentState` on group renames and flipping locally to `"Blocked"` via `TimelineView`/`staleDate` with a non-launching Dismiss intent.
 
 ## Apple Screen Time constraints
@@ -101,7 +101,7 @@ When `activeShieldCount() > 0` in the default store:
 | `DeviceActivityEvent` threshold / warning | 5m min / 3m warning | Enforces 5m daily limit floor; pins warning below minimum |
 | Live Activity lifetime | 8 hours (`ActivityKit`) | Warns on >8h durations; re-blocking still fires on schedule |
 | `FamilyActivityPicker` tokens | Opaque per edit | Warns before edits; marks affected Groups/Schedules `needsSync` |
-| Locked-device file access | `EPERM`/`EACCES` | Skips reconciliation and keeps current shields until unlock |
+| `shields.lock` unavailable | Missing App Group container, `EPERM`/`EACCES` or `open`/`flock` error | Skips reconciliation and keeps current shields unchanged; the app retries expired timer cleanup and `NormalMonitor` tries again at its next callback |
 
 ## Examples
 

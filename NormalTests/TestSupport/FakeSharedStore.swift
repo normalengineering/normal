@@ -3,6 +3,8 @@ import Foundation
 @testable import Normal
 
 final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
+    static let testLockURL = URL.temporaryDirectory.appending(path: "test-shields.lock")
+    var lockURL: URL? = testLockURL
     var timedUnblocks: [TimedUnblockDTO] = []
     var schedules: [ScheduleDTO] = []
     var scheduleOverrideActive = false
@@ -22,15 +24,6 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
 
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         timedUnblocks = unblocks
-    }
-
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        timedUnblocks.removeAll { $0.id == unblock.id }
-        timedUnblocks.append(unblock)
-    }
-
-    func removeTimedUnblock(id: String) {
-        timedUnblocks.removeAll { $0.id == id }
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
@@ -137,5 +130,11 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
 
     func loadManualBlockState() -> ManualBlockState? {
         manualBlockState
+    }
+}
+
+extension SharedStore {
+    init(defaults: UserDefaults) {
+        self.init(defaults: defaults, lockURL: FakeSharedStore.testLockURL)
     }
 }

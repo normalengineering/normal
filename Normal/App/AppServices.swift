@@ -15,7 +15,8 @@ final class AppServices {
         if UITestSupport.isActive {
             let center = UITestDeviceActivityCenter()
             let store = SharedStore(
-                defaults: UserDefaults(suiteName: "uitest-\(UUID().uuidString)")
+                defaults: UserDefaults(suiteName: "uitest-\(UUID().uuidString)")!,
+                lockURL: URL.temporaryDirectory.appending(path: "uitest-shields.lock")
             )
             store.setCustomDomainsEnabled(UITestSupport.customDomains)
             if let usedMinutes = UITestSupport.usageMinutesToday {
@@ -35,7 +36,7 @@ final class AppServices {
             timedUnblock = TimedUnblockService(
                 activityCenter: center,
                 sharedStore: store,
-                onExpiration: { screenTime.reconcile() }
+                onExpirationAt: { screenTime.reconcile(at: $0) }
             )
             schedule = ScheduleService(activityCenter: center, sharedStore: store)
             appReview = AppReviewService(
@@ -50,7 +51,7 @@ final class AppServices {
         } else {
             let screenTime = ScreenTimeService()
             self.screenTime = screenTime
-            timedUnblock = TimedUnblockService(onExpiration: { screenTime.reconcile() })
+            timedUnblock = TimedUnblockService(onExpirationAt: { screenTime.reconcile(at: $0) })
             schedule = ScheduleService()
             appReview = AppReviewService()
             emergencyUnblock = EmergencyUnblockService(ledger: KeychainEmergencyUnblockLedger())
