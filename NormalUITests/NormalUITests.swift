@@ -272,6 +272,9 @@ final class NormalUITests: XCTestCase {
         require(appSelectTab, "App Select tab should be reachable")
         appSelectTab.tap()
 
+        let picker = app.buttons["Select Apps"]
+        require(picker, "The app selection should be visible")
+        XCTAssertFalse(picker.isEnabled, "A blocked website must prevent opening the app picker")
         let link = app.buttons["appSelect.customDomainsLink"]
         require(link, "Custom Domains row should remain visible while blocked")
         link.tap()

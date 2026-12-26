@@ -43,6 +43,7 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 ## Editing while blocked
 
 When `activeShieldCount() > 0` in the default store:
+- **App Select:** Check current main-store shields before presenting the picker, after any confirmation, and again inside the save lock. Resolve any schedule or timer boundary first. A break permits edits whenever no item is blocked. A partial break cannot bypass another block. Adding a website must preserve every existing item. Saving a selection removes manual and preserved entries for removed items. Emptying the list ends the main timer and releases only Prevent App Deletion set by Block All.
 - **Blocked:** App Select picker, removing Custom Websites, creating/editing/deleting Groups, Group Keys, Schedules, and Keys (except adding a first global key when none exist). Existing Groups, Schedules, and Keys open read-only.
 - **Allowed:** Adding Custom Websites in App Select (not in Groups or Schedules), reordering Groups, Schedules, and Keys (order never affects blocking), changing a group's `Default Duration`/`Default Key`, and non-weakening Settings (Unblock Durations, app defaults, Hide Blocked Apps, Prevent App Deletion on Block All, Skip Block Without Key Confirmation, Live Activity, Appearance).
 - **Separate gates:** `Block Adult Websites` and `Prevent App Deletion` use `KeyProtectedToggle` (global key to disable); Max Daily Limits use the time-locked policy below.

@@ -321,14 +321,17 @@ struct StorageLockPropagationTests {
         #expect(s.shields.denyAppRemoval)
     }
 
-    @Test func updateMainSelectionFailsClosedWhenLockUnavailableAndSucceedsOnceExpired() throws {
+    @Test func unavailableStorageRejectsMainEditsAndExpiryDoesNotReopenThePicker() throws {
         var now = base
         let s = try makeStack(now: { now })
         defer { s.defaults.removePersistentDomain(forName: s.suiteName) }
         let originalSelection = TokenFixtures.selection(apps: [1])
         let updatedSelection = TokenFixtures.selection(apps: [1, 2])
 
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        let main = SelectedApps(selection: originalSelection, customDomains: ["a.com"])
+        let settings = Settings()
+        settings.enableCustomDomains = true
+        let editor = MainSelectionEditor(screenTime: s.screenTime, timers: s.timedUnblock)
         #expect(s.screenTime.blockAll(selection: originalSelection, customDomains: [], blockAllPreventsAppDelete: false))
         now = base.addingTimeInterval(60)
         try s.timedUnblock.startMain(
@@ -341,19 +344,16 @@ struct StorageLockPropagationTests {
         let originalMainDTO = try #require(s.store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
 
         s.store.lockURL = makeMissingLockURL()
-        #expect(
-            !s.timedUnblock.updateMainSelection(
-                updatedSelection,
-                customDomains: ["b.com"],
-                screenTimeService: s.screenTime
-            )
-        )
+        #expect(!editor.save(main, selection: updatedSelection, domains: ["b.com"], settings: settings))
+        #expect(main.selection == originalSelection)
+        #expect(main.customDomains == ["a.com"])
         #expect(s.store.loadManualBlockState() == originalManual)
         #expect(s.store.timedUnblocks.first { $0.id == TimedUnblockService.mainID } == originalMainDTO)
 
         s.store.lockURL = FakeSharedStore.testLockURL
         now = originalMainDTO.endDate.addingTimeInterval(1)
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        #expect(!editor.canOpenPicker())
+        #expect(s.screenTime.activeShieldCount() > 0)
     }
 
     @Test func updateGroupSelectionFailsClosedWhenLockUnavailableAndSucceedsOnceExpired() throws {
