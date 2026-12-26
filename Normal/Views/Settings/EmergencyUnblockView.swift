@@ -9,28 +9,41 @@ struct EmergencyUnblockView: View {
     @State private var showExplanation = false
 
     var body: some View {
-        List {
-            Section {
-                Text("\(settings.emergencyUnblocksAvailable) of \(Settings.maxEmergencyUnblocks) remaining")
-                    .accessibilityIdentifier("emergency.remaining")
-                Button("Emergency Unblock") { showConfirmation = true }
+        ScrollView {
+            VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
+                GroupedSection(
+                    header: Text("Emergency Unblock"),
+                    footer: Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
+                ) {
+                    Text("\(settings.emergencyUnblocksAvailable) of \(Settings.maxEmergencyUnblocks) remaining")
+                        .padding(.vertical, DS.Spacing.md)
+                        .accessibilityIdentifier("emergency.remaining")
+                    Divider()
+                    Button {
+                        showConfirmation = true
+                    } label: {
+                        Text("Emergency Unblock")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, DS.Spacing.md)
+                            .contentShape(Rectangle())
+                    }
                     .disabled(settings.emergencyUnblocksAvailable == 0)
                     .accessibilityIdentifier("emergency.unblockButton")
-            } header: {
-                Text("Emergency Unblock")
-            } footer: {
-                Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
-            }
+                }
 
-            Section {
-                ExpandableSection(
-                    title: "How Emergency Unblocks Work",
-                    isExpanded: $showExplanation
-                ) {
-                    explanationBody
+                GroupedSection {
+                    ExpandableSection(
+                        title: "How Emergency Unblocks Work",
+                        isExpanded: $showExplanation
+                    ) {
+                        explanationBody
+                    }
+                    .padding(.vertical, DS.Spacing.md)
                 }
             }
+            .padding(DS.Spacing.lg)
         }
+        .background(Color(.systemGroupedBackground))
     }
 
     private var explanationBody: some View {
