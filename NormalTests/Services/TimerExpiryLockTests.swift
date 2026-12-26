@@ -86,7 +86,7 @@ struct TimerExpiryLockTests {
             selection: TokenFixtures.selection(apps: [1, 2]),
             screenTimeService: screenTime
         )
-        #expect(service.cancelGroup(groupId: groupID, screenTimeService: screenTime))
+        #expect(service.cancelGroup(groupId: groupID, screenTimeService: screenTime, hasEditAccess: { true }))
         service.clearAll()
 
         #expect(!startLockStates.isEmpty)
@@ -576,7 +576,7 @@ struct TimerExpiryLockTests {
             service.updateGroupSelection(
                 groupId: groupID,
                 selection: TokenFixtures.selection(apps: [2]),
-                screenTimeService: FakeScreenTimeService()
+                screenTimeService: FakeScreenTimeService(), hasEditAccess: { true }
             )
         )
 

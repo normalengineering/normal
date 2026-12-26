@@ -183,7 +183,7 @@ struct TimedUnblockServiceTests {
             service.updateGroupSelection(
                 groupId: groupId,
                 selection: TokenFixtures.selection(apps: [1]),
-                screenTimeService: FakeScreenTimeService()
+                screenTimeService: FakeScreenTimeService(), hasEditAccess: { true }
             )
         )
         #expect(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate == groupStart)
@@ -217,7 +217,7 @@ struct TimedUnblockServiceTests {
             selection: FamilyActivitySelection(),
             screenTimeService: screenTime
         )
-        #expect(service.cancelGroup(groupId: groupId, screenTimeService: screenTime))
+        #expect(service.cancelGroup(groupId: groupId, screenTimeService: screenTime, hasEditAccess: { true }))
 
         #expect(store.timedUnblocks.isEmpty)
         #expect(!service.isGroupUnblockActive(groupId: groupId))
@@ -563,7 +563,7 @@ struct TimedUnblockServiceTests {
 
         try startGroup(service, screenTime, groupA)
         try startGroup(service, screenTime, groupB)
-        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime, hasEditAccess: { true }))
 
         #expect(!service.isGroupUnblockActive(groupId: groupA))
         #expect(service.isGroupUnblockActive(groupId: groupB))
@@ -647,7 +647,7 @@ struct TimedUnblockServiceTests {
         try startGroup(service, screenTime, groupB)
         let endBBefore = try #require(service.groupUnblockEndDate(groupId: groupB))
 
-        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime, hasEditAccess: { true }))
 
         #expect(service.groupUnblockEndDate(groupId: groupB) == endBBefore)
     }
@@ -738,7 +738,7 @@ struct TimedUnblockServiceTests {
                 groupId: groupId,
                 selection: selection,
                 customDomains: [],
-                screenTimeService: screenTime
+                screenTimeService: screenTime, hasEditAccess: { true }
             )
         )
 

@@ -246,7 +246,7 @@ struct BlockingScenarioTests {
 
         h.passTime(to: h.at(13))
         permanent.name = "Renamed"
-        try h.scheduleService.syncAndPersist(permanent, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.scheduleService.syncAndPersist(permanent, allSchedules: h.schedules, screenTimeService: h.screenTime, hasEditAccess: { true })
         #expect(h.blocked == h.apps(1))
     }
 
@@ -527,7 +527,7 @@ struct BlockingScenarioTests {
 
         h.passTime(to: h.at(11))
         work.name = "Renamed"
-        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime, hasEditAccess: { true })
         #expect(h.blocked.isEmpty)
     }
 
@@ -539,7 +539,7 @@ struct BlockingScenarioTests {
 
         h.passTime(to: h.at(11))
         work.selection = TokenFixtures.selection(apps: [1, 2])
-        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime)
+        try h.scheduleService.syncAndPersist(work, allSchedules: h.schedules, screenTimeService: h.screenTime, hasEditAccess: { true })
         #expect(h.blocked == h.apps(1, 2))
     }
 
@@ -571,7 +571,7 @@ struct BlockingScenarioTests {
             startHour: 12, startMinute: 0, durationMinutes: 60, weekdays: Set(1...7),
             shouldBlock: false, isTimed: true, isEnabled: true
         )
-        try h.scheduleService.syncAndPersist(lunch, allSchedules: [lunch], screenTimeService: h.screenTime)
+        try h.scheduleService.syncAndPersist(lunch, allSchedules: [lunch], screenTimeService: h.screenTime, hasEditAccess: { true })
 
         h.wake(at: h.at(12, 30))
         #expect(h.shields.currentShields().categories == [TokenFixtures.category(2)])

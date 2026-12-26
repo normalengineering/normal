@@ -101,6 +101,22 @@ struct ScheduleServiceTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test func disablingAtTheStartOfABlockLeavesTheScheduleRunning() throws {
+        let h = BlockingHarness()
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.passTime(to: h.at(9))
+
+        #expect(throws: ScheduleRegistrationError.editingBlocked) {
+            try h.scheduleService.toggleEnabled(
+                work, allSchedules: h.schedules, screenTimeService: h.screenTime, hasEditAccess: { h.screenTime.activeShieldCount() == 0 })
+        }
+
+        #expect(work.isEnabled)
+        #expect(h.blocked == h.apps(1))
+        h.openApp(at: h.at(9, 1))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func unavailableStoreKeepsATimedScheduleRunningWhenSwitchedOff() throws {
         let h = BlockingHarness()
         let schedule = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
@@ -125,7 +141,7 @@ struct ScheduleServiceTests {
         let schedule = makeSchedule(isEnabled: false)
 
         #expect(throws: (any Error).self) {
-            try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService())
+            try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
         }
         #expect(store.schedules.first?.isEnabled == true)
     }
@@ -144,10 +160,10 @@ struct ScheduleServiceTests {
         let first = makeSchedule()
         let second = makeSchedule()
         let firstSaved = clock.now
-        try service.syncAndPersist(first, allSchedules: [first], screenTimeService: FakeScreenTimeService())
+        try service.syncAndPersist(first, allSchedules: [first], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
 
         clock.now = clock.now.addingTimeInterval(3600)
-        try service.syncAndPersist(second, allSchedules: [first, second], screenTimeService: FakeScreenTimeService())
+        try service.syncAndPersist(second, allSchedules: [first, second], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
         service.syncAllToSharedStore([second, first])
 
         let saved = Dictionary(uniqueKeysWithValues: store.schedules.map { ($0.id, $0.activatedAt) })
@@ -164,10 +180,10 @@ struct ScheduleServiceTests {
             shouldBlock: true, isTimed: false, isEnabled: true
         )
         let activated = clock.now
-        try service.syncAndPersist(permanent, allSchedules: [permanent], screenTimeService: FakeScreenTimeService())
+        try service.syncAndPersist(permanent, allSchedules: [permanent], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
 
         clock.now = clock.now.addingTimeInterval(3600)
-        try service.syncAndPersist(permanent, allSchedules: [permanent], screenTimeService: FakeScreenTimeService())
+        try service.syncAndPersist(permanent, allSchedules: [permanent], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
 
         #expect(store.schedules.first?.activatedAt == activated)
     }
@@ -176,7 +192,7 @@ struct ScheduleServiceTests {
         let (service, _, store) = makeService()
         let schedule = makeSchedule(isEnabled: false)
 
-        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService())
+        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
 
         #expect(store.schedules.first?.activatedAt == nil)
     }
@@ -258,7 +274,7 @@ struct ScheduleServiceTests {
         service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         #expect(activity.registeredSchedules[heartbeatName] == DeviceActivityScheduleFactory.heartbeat())
 
-        try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService())
+        try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
         #expect(activity.registeredSchedules[heartbeatName] == nil)
     }
 

@@ -5,6 +5,7 @@ import SwiftUI
 struct ScheduleCardView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(ScheduleService.self) private var scheduleService
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -30,10 +31,6 @@ struct ScheduleCardView: View {
     @State private var error: Error?
     @State private var pendingReselectionError: Error?
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: keys)
     }
@@ -44,7 +41,7 @@ struct ScheduleCardView: View {
     }
 
     private var blockedMessage: LocalizedStringKey? {
-        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+        BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     private var isLocked: Bool {
@@ -271,11 +268,11 @@ struct ScheduleCardView: View {
             try scheduleService.update(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
-            ) {
-                $0.selection = newSelection
-                $0.customDomains = newDomains
-            }
+                screenTimeService: screenTimeService, hasEditAccess: { blockedMessage == nil },
+                edit: {
+                    $0.selection = newSelection
+                    $0.customDomains = newDomains
+                })
         } catch let error as ScheduleRegistrationError where error != .tooManyActivities {
             return .failed(error.localizedDescription)
         } catch {
@@ -293,7 +290,7 @@ struct ScheduleCardView: View {
             try scheduleService.toggleEnabled(
                 schedule,
                 allSchedules: allSchedules,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService, hasEditAccess: { !isLocked }
             )
         } catch {
             self.error = error
@@ -321,7 +318,7 @@ struct ScheduleCardView: View {
         }
         let remaining = allSchedules.filter { $0.id != schedule.id }
         do {
-            try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
+            try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService, hasEditAccess: { blockedMessage == nil })
         } catch {
             self.error = error
         }
