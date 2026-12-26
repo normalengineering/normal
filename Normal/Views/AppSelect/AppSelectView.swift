@@ -157,7 +157,9 @@ struct AppSelectView: View {
         let inserting = main.modelContext == nil
         if inserting { modelContext.insert(main) }
         guard editor.save(main, selection: next, domains: domains, settings: allSettings.unwrapped) else {
-            if inserting { modelContext.delete(main) }
+            if inserting, modelContext.insertedModelsArray.contains(where: { $0 === main }) {
+                modelContext.delete(main)
+            }
             unblockAlert = .updateFailed
             return
         }
@@ -189,11 +191,11 @@ enum SelectionChangeWarning: Equatable {
     var message: LocalizedStringKey {
         switch self {
         case .groups:
-            "iOS may change how it identifies all your apps. You may need to select them again in your groups."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
         case .schedules:
             "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
         case .groupsAndSchedules:
-            "iOS may change how it identifies all your apps. Affected groups need updating. Affected schedules turn off immediately, even during a break. Apps may block again."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
         }
     }
 }

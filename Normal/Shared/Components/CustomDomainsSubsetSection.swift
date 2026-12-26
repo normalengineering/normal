@@ -6,7 +6,7 @@ struct CustomDomainSubsetRow: View {
     var isEditable: Bool = true
 
     private var isOn: Bool {
-        selected.contains(domain)
+        selected.contains(where: CustomDomains.matching(domain))
     }
 
     var body: some View {
@@ -26,8 +26,8 @@ struct CustomDomainSubsetRow: View {
     }
 
     private func toggle() {
-        if let index = selected.firstIndex(of: domain) {
-            selected.remove(at: index)
+        if isOn {
+            selected.removeAll(where: CustomDomains.matching(domain))
         } else {
             selected.append(domain)
         }
