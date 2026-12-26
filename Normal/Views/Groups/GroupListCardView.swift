@@ -59,30 +59,25 @@ struct GroupListCardView: View {
         blockStatus.showsGroupTimedUnblock(timedUnblockActive: isTimedUnblockActive)
     }
 
-    private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !appGroup.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if settings.enableCustomDomains,
-            CustomDomains.needsResync(appGroup.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+    private var mainSelection: SelectionConstraint {
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
     }
+
+    private var blockingError: BlockIntentError? { mainSelection.blockingError(for: appGroup) }
+
+    private var needsSync: Bool { blockingError == .groupNeedsUpdate }
 
     var body: some View {
         GlassCard {
             header
             tokenStrip
-            if needsSync {
-                syncWarningText
-            }
-            if !needsSync, showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
+            if let blockingError {
+                Text(blockingError.localizedStringResource)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
                 timedUnblockRow(endDate: endDate)
-            }
-            if !needsSync && !showsTimedUnblock {
+            } else {
                 actionRow
             }
         }
@@ -140,12 +135,14 @@ struct GroupListCardView: View {
     }
 
     private func blockGroup() {
-        if !BlockActions.blockGroup(
-            appGroup,
-            settings: settings,
-            screenTimeService: screenTimeService,
-            timedUnblockService: timedUnblockService
-        ) {
+        do {
+            try BlockActions.blockGroup(
+                appGroup,
+                in: mainSelection,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
+        } catch {
             unblockAlert = .blockFailed
         }
     }
@@ -197,12 +194,6 @@ struct GroupListCardView: View {
         appGroup.customDomains = newDomains
         appGroup.lastUpdated = .now
         return .saved
-    }
-
-    private var syncWarningText: some View {
-        Text("Your selection changed. Please re-select apps or domains in this group.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
     }
 
     private func timedUnblockRow(endDate: Date) -> some View {

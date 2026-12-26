@@ -84,12 +84,12 @@ struct BlockActionsTests {
 
     // MARK: - blockGroup
 
-    @Test func blockGroupAddsToShieldsWhenNoTimedUnblock() {
+    @Test func blockGroupAddsToShieldsWhenNoTimedUnblock() throws {
         let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["x.com"])
 
-        _ = BlockActions.blockGroup(
+        try BlockActions.blockGroup(
             group,
-            settings: makeSettings(customDomains: true),
+            in: SelectionConstraint(selection: FamilyActivitySelection(), customDomains: ["x.com"], customDomainsEnabled: true),
             screenTimeService: screenTime,
             timedUnblockService: makeTimedUnblock()
         )
@@ -101,7 +101,7 @@ struct BlockActionsTests {
 
     @Test func blockGroupCancelsActiveTimedUnblock() throws {
         let timedUnblock = makeTimedUnblock()
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
         try timedUnblock.startGroup(
             duration: .fifteenMinutes,
             groupId: group.id,
@@ -110,9 +110,9 @@ struct BlockActionsTests {
         )
         activity.stopCalls.removeAll()
 
-        _ = BlockActions.blockGroup(
+        try BlockActions.blockGroup(
             group,
-            settings: makeSettings(),
+            in: SelectionConstraint(selection: group.selection, customDomains: [], customDomainsEnabled: false),
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock
         )

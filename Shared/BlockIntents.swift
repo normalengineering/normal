@@ -17,6 +17,8 @@ enum BlockIntentError: Error, Equatable, CustomLocalizedStringResourceConvertibl
     case noGlobalKey
     case noAppsSelected
     case groupNotFound
+    case groupNeedsUpdate
+    case websitesDisabled
     case blockFailed
 
     var localizedStringResource: LocalizedStringResource {
@@ -26,6 +28,8 @@ enum BlockIntentError: Error, Equatable, CustomLocalizedStringResourceConvertibl
         case .noGlobalKey: "Add a key in Normal's Keys tab before blocking apps."
         case .noAppsSelected: "Select apps in Normal first."
         case .groupNotFound: "That group no longer exists."
+        case .groupNeedsUpdate: "This group needs an update. Choose its apps or websites again in Normal."
+        case .websitesDisabled: "Turn on Custom Websites in Settings to block this group."
         case .blockFailed: "Couldn't block those apps. Open Normal and try again."
         }
     }
