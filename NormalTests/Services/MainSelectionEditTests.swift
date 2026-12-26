@@ -34,6 +34,20 @@ struct MainSelectionEditTests {
         #expect(access() == .requiresUnblockAll)
     }
 
+    @Test func editAccessCanExpireBetweenOpeningThePickerAndSaving() {
+        let h = BlockingHarness(mainApps: [1])
+        let deadline = h.at(9)
+        let editor = MainSelectionEditor(
+            screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [],
+            hasEditAccess: { h.clock.now < deadline }
+        )
+        #expect(editor.canOpenPicker())
+        h.passTime(to: deadline)
+
+        #expect(!editor.save(h.main, selection: TokenFixtures.selection(apps: [2]), domains: [], settings: h.settings))
+        #expect(h.main.selection.applicationTokens == h.apps(1))
+    }
+
     @Test func aBlockStartingWhileThePickerIsOpenRejectsTheEditBeforeTheMonitorWakes() throws {
         let h = BlockingHarness(mainApps: [1, 2])
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)

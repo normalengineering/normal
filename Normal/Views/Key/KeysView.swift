@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct KeysView: View {
+    @EditAccess(addingGlobalKey: true) private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query(filter: #Predicate<Key> { $0.groupID == nil }, sort: [SortDescriptor(\Key.sortIndex)])
@@ -10,10 +11,6 @@ struct KeysView: View {
     private var groupKeys: [Key]
     @State private var isShowingSheet = false
     @State private var isShowingGroupKeys = false
-
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0 && !keys.isEmpty
-    }
 
     var body: some View {
         NavigationStack {
@@ -24,7 +21,7 @@ struct KeysView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
-                            guard !isBlocked else {
+                            guard !editState.isBlocked else {
                                 screenTimeService.notifyUpdate()
                                 return
                             }
@@ -33,7 +30,7 @@ struct KeysView: View {
                             Label("Add Key", systemImage: "plus")
                         }
                         .accessibilityIdentifier("keys.addButton")
-                        .disabled(isBlocked)
+                        .disabled(editState.isBlocked)
                         .sheet(isPresented: $isShowingSheet) {
                             KeyFormSheet()
                         }
@@ -54,10 +51,8 @@ struct KeysView: View {
                     }, onMove: move, footer: { groupKeysRow })
             }
         }
-        .bottomFooter {
-            if isBlocked {
-                FooterMessage(text: BlockedMessage.keys)
-            } else if keys.isEmpty, !groupKeys.isEmpty {
+        .editProtectionBar(editState, unblockAllMessage: BlockedMessage.keys) {
+            if keys.isEmpty, !groupKeys.isEmpty {
                 groupKeysLink
                     .padding(.horizontal, DS.Spacing.lg)
                     .padding(.bottom, DS.Spacing.sm)
@@ -102,6 +97,7 @@ struct KeysView: View {
                     }
                 }
         }
+        .editUnblockHost()
     }
 
     private func move(from source: IndexSet, to destination: Int) {

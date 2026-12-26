@@ -4,7 +4,9 @@ struct CustomDomainsEditor: View {
     @Binding var domains: [String]
 
     var otherItemCount: Int = 0
-    var canRemove: Bool = true
+    @EditAccess private var editState
+
+    private var canRemove: Bool { !editState.isBlocked }
 
     @State private var input = ""
     @State private var message: FieldMessage?
@@ -31,11 +33,7 @@ struct CustomDomainsEditor: View {
         }
         .navigationTitle("Custom Domains")
         .navigationBarTitleDisplayMode(.inline)
-        .bottomFooter {
-            if !canRemove {
-                FooterMessage(text: BlockedMessage.customDomains)
-            }
-        }
+        .editProtectionBar(editState, unblockAllMessage: BlockedMessage.customDomains)
         .sensoryFeedback(trigger: messageVersion) { _, _ in
             message == nil ? .impact(weight: .medium) : .warning
         }

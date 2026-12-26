@@ -12,6 +12,7 @@ struct KeyFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(QRService.self) private var qrService
+    @EditAccess private var editState: EditProtectionState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query private var keys: [Key]
@@ -36,12 +37,8 @@ struct KeyFormSheet: View {
         existing == nil
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0 && (!isNew || groupID != nil || Key.hasGlobalKey(in: keys))
-    }
-
     private var isReadOnly: Bool {
-        !isNew && isBlocked
+        !isNew && editState.isBlocked
     }
 
     private var isLastKey: Bool {
@@ -70,6 +67,7 @@ struct KeyFormSheet: View {
     }
 
     init(existing: Key? = nil, groupID: UUID? = nil) {
+        _editState = EditAccess(addingGlobalKey: existing == nil && groupID == nil)
         self.existing = existing
         self.groupID = groupID
         _name = State(initialValue: existing?.name ?? "")
@@ -141,11 +139,7 @@ struct KeyFormSheet: View {
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
-            .bottomFooter {
-                if isBlocked, !didSave {
-                    FooterMessage(text: BlockedMessage.keys)
-                }
-            }
+            .editProtectionBar(didSave ? .open : editState, unblockAllMessage: BlockedMessage.keys)
             .toolbar {
                 if isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -159,7 +153,7 @@ struct KeyFormSheet: View {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("key.saveButton")
-                            .disabled(!canSave || isBlocked)
+                            .disabled(!canSave || editState.isBlocked)
                     }
                 }
             }
@@ -196,7 +190,7 @@ struct KeyFormSheet: View {
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("At least one key must exist. Add another key before deleting this one.")
+                Text("Keep a global key that works on this device. Add another key before deleting this one.")
             }
             .alert("Can't Change Key Type", isPresented: $showKeyTypeLockedAlert) {
                 Button("OK", role: .cancel) {}
@@ -204,10 +198,11 @@ struct KeyFormSheet: View {
                 Text("Keys cannot be re-assigned once created. Please create a new key instead and delete this one.")
             }
         }
+        .editUnblockHost()
     }
 
     private func attemptDelete() {
-        guard !isBlocked else {
+        guard !editState.isBlocked else {
             screenTimeService.notifyUpdate()
             return
         }
@@ -220,7 +215,7 @@ struct KeyFormSheet: View {
 
     private func deleteKey() {
         guard let existing else { return }
-        guard !isBlocked else {
+        guard !editState.isBlocked else {
             screenTimeService.notifyUpdate()
             return
         }
@@ -230,7 +225,7 @@ struct KeyFormSheet: View {
     }
 
     private func save() {
-        guard !isBlocked else {
+        guard !editState.isBlocked else {
             screenTimeService.notifyUpdate()
             return
         }

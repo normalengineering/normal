@@ -3,16 +3,13 @@ import SwiftUI
 
 struct GroupKeysViewer: View {
     @Environment(\.modelContext) private var modelContext
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query(filter: #Predicate<Key> { $0.groupID != nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var groupKeys: [Key]
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var groups: [AppGroup]
-
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
 
     private var sections: [(group: AppGroup, keys: [Key])] {
         groups.compactMap { group in
@@ -28,17 +25,13 @@ struct GroupKeysViewer: View {
                     ForEach(section.keys) { key in
                         GroupKeyRow(key: key)
                     }
-                    .onDelete(perform: isBlocked ? nil : { offsets in delete(offsets, in: section.keys) })
+                    .onDelete(perform: editState.isBlocked ? nil : { offsets in delete(offsets, in: section.keys) })
                 }
             }
         }
         .navigationTitle("Group Keys")
         .navigationBarTitleDisplayMode(.inline)
-        .bottomFooter {
-            if isBlocked, !sections.isEmpty {
-                FooterMessage(text: BlockedMessage.deleteKeys)
-            }
-        }
+        .editProtectionBar(editState, unblockAllMessage: BlockedMessage.deleteKeys)
         .overlay {
             if sections.isEmpty {
                 ContentUnavailableView(
@@ -51,7 +44,7 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
-        guard !isBlocked else {
+        guard !editState.isBlocked else {
             screenTimeService.notifyUpdate()
             return
         }
