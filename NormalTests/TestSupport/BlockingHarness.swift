@@ -138,12 +138,16 @@ final class BlockingHarness {
     }
 
     func blockGroup(_ group: AppGroup) {
-        _ = BlockActions.blockGroup(
-            group,
-            settings: settings,
-            screenTimeService: screenTime,
-            timedUnblockService: timedUnblock
-        )
+        do {
+            try BlockActions.blockGroup(
+                group,
+                in: mainConstraint,
+                screenTimeService: screenTime,
+                timedUnblockService: timedUnblock
+            )
+        } catch {
+            Issue.record(error)
+        }
     }
 
     func unblockGroupPermanently(_ group: AppGroup) {
