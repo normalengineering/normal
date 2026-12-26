@@ -1,6 +1,14 @@
 import Foundation
 import UIKit
 
+enum BlockActionError: LocalizedError, Equatable {
+    case reconciliationFailed
+
+    var errorDescription: String? {
+        String(localized: "Couldn't start the unblock. Try again.")
+    }
+}
+
 enum BlockActions {
     static func blockAll(
         mainSelection: SelectedApps,
@@ -63,7 +71,7 @@ enum BlockActions {
         scheduleService: ScheduleService,
         usageLimitService: UsageLimitService
     ) {
-        timedUnblockService.discardAll()
+        timedUnblockService.clearAll()
         scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
         usageLimitService.overrideToday()
         screenTimeService.removeAllRestrictions()

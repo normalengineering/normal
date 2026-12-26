@@ -35,19 +35,20 @@ final class BlockingHarness {
         let clock = Clock(Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day)!)
         self.clock = clock
         shields = InMemoryShieldStore(startBlocked: false)
-        screenTime = ScreenTimeService(
+        let screenTime = ScreenTimeService(
             defaults: UserDefaults(suiteName: "harness-\(UUID().uuidString)")!,
             shield: shields,
             sharedStore: store,
             activityCenter: activity,
             clock: { clock.now }
         )
+        self.screenTime = screenTime
         scheduleService = ScheduleService(activityCenter: activity, sharedStore: store, clock: { clock.now })
         timedUnblock = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpiration: {}
+            onExpirationAt: { screenTime.reconcile(at: $0) }
         )
         usageLimits = UsageLimitService(
             activityCenter: activity,
