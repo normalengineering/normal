@@ -193,16 +193,34 @@ final class BlockingHarness {
             customDomains: domains
         )
         schedules.append(schedule)
-        try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
+        try save(schedule)
         return schedule
+    }
+
+    func save(_ schedule: BlockSchedule) throws {
+        try scheduleService.syncAndPersist(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime
+        )
+    }
+
+    func update(_ schedule: BlockSchedule, edit: (BlockSchedule) -> Void) throws {
+        try scheduleService.update(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime,
+            edit: edit
+        )
     }
 
     func toggle(_ schedule: BlockSchedule) throws {
         try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime)
     }
 
-    func delete(_ schedule: BlockSchedule) {
-        schedules.removeAll { $0.id == schedule.id }
-        scheduleService.remove(schedule, remaining: schedules, screenTimeService: screenTime)
+    func delete(_ schedule: BlockSchedule) throws {
+        let remaining = schedules.filter { $0.id != schedule.id }
+        try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTime)
+        schedules = remaining
     }
 }
