@@ -155,6 +155,24 @@ struct StorageLockPropagationTests {
                 .contains(SharedConstants.mainTimedUnblockActivityName)
         )
 
+        now = base.addingTimeInterval(180)
+        try s.timedUnblock.startMain(
+            duration: .fifteenMinutes,
+            selection: selection,
+            screenTimeService: s.screenTime
+        )
+        s.activity.stopCalls.removeAll()
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: nil),
+            settings: Settings(),
+            screenTimeService: s.screenTime,
+            timedUnblockService: s.timedUnblock
+        )
+        #expect(
+            s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
+                .contains(SharedConstants.mainTimedUnblockActivityName)
+        )
+
         #expect(!stopLockStates.isEmpty)
         #expect(stopLockStates.allSatisfy { $0 })
     }

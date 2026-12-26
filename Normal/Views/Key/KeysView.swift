@@ -24,6 +24,10 @@ struct KeysView: View {
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) {
                         Button {
+                            guard !isBlocked else {
+                                screenTimeService.notifyUpdate()
+                                return
+                            }
                             isShowingSheet.toggle()
                         } label: {
                             Label("Add Key", systemImage: "plus")

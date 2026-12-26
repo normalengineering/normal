@@ -17,6 +17,7 @@ enum BlockedMessage {
     static let groups: LocalizedStringKey = "Unblock all apps to add or edit groups."
     static let schedules: LocalizedStringKey = "Unblock all apps to add or edit schedules."
     static let keys: LocalizedStringKey = "Unblock all apps to add or delete keys."
+    static let deleteKeys: LocalizedStringKey = "Unblock all apps to delete keys."
     static let customDomains: LocalizedStringKey = "Unblock all apps to remove custom domains."
     static let noGlobalKeyForGroups: LocalizedStringKey = "Add a key in the Keys tab to manage groups."
 
