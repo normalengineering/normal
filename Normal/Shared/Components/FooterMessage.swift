@@ -20,12 +20,23 @@ enum BlockedMessage {
     static let deleteKeys: LocalizedStringKey = "Unblock all apps to delete keys."
     static let customDomains: LocalizedStringKey = "Unblock all apps to remove custom domains."
     static let noGlobalKeyForGroups: LocalizedStringKey = "Add a key in the Keys tab to manage groups."
+    static let noGlobalKeyForSchedules: LocalizedStringKey = "Add a key in the Keys tab to manage schedules."
 
     static func managingGroups(isBlocked: Bool, hasGlobalKey: Bool) -> LocalizedStringKey? {
         if isBlocked {
             groups
         } else if !hasGlobalKey {
             noGlobalKeyForGroups
+        } else {
+            nil
+        }
+    }
+
+    static func managingSchedules(isBlocked: Bool, hasGlobalKey: Bool) -> LocalizedStringKey? {
+        if isBlocked {
+            schedules
+        } else if !hasGlobalKey {
+            noGlobalKeyForSchedules
         } else {
             nil
         }
