@@ -139,6 +139,10 @@ private struct WidgetActionResponder: ViewModifier {
             authAction = .weaken { unlock(target, duration: unblock.duration, proof: $0) }
         case .blockGroup(let groupID):
             guard let group = groups.first(where: { $0.id == groupID }) else { return }
+            guard mainSelection.blockingError(for: group) == nil else {
+                coordinator.selectedTab = .groups
+                return
+            }
             present(ActiveRequest(token: request.token, target: .group(group), keyType: nil))
             authAction = .tighten { block(group) }
         }
@@ -182,13 +186,19 @@ private struct WidgetActionResponder: ViewModifier {
         }
     }
 
+    private var mainSelection: SelectionConstraint {
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: allSettings.unwrapped.enableCustomDomains)
+    }
+
     private func block(_ group: AppGroup) {
-        if !BlockActions.blockGroup(
-            group,
-            settings: allSettings.unwrapped,
-            screenTimeService: screenTimeService,
-            timedUnblockService: timedUnblockService
-        ) {
+        do {
+            try BlockActions.blockGroup(
+                group,
+                in: mainSelection,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
+        } catch {
             unblockAlert = .blockFailed
         }
     }
