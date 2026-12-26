@@ -7,7 +7,7 @@ import Observation
 @Observable
 final class TimedUnblockService {
     private let activityCenter: any DeviceActivityProviding
-    private let sharedStore: any SharedStoreProviding
+    let sharedStore: any SharedStoreProviding
     private let onExpiration: @MainActor @Sendable (Date) -> Void
     private let clock: () -> Date
     private let expirationRetryDelay: Duration
@@ -411,7 +411,7 @@ final class TimedUnblockService {
 
     private func stopOrphanedTimedUnblockActivities(keeping activeActivityNames: Set<String>) {
         let orphaned = activityCenter.monitoredActivityNames
-            .filter { SharedConstants.isTimedUnblockActivityName($0) && !activeActivityNames.contains($0) }
+            .filter { SharedConstants.isTimedUnblockActivity($0) && !activeActivityNames.contains($0) }
         if !orphaned.isEmpty {
             activityCenter.stopMonitoring(orphaned.map { DeviceActivityName($0) })
         }
