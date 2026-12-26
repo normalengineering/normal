@@ -39,16 +39,8 @@ struct ScheduleCardView: View {
     }
 
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !schedule.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if settings.enableCustomDomains,
-            CustomDomains.needsResync(schedule.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
+            .needsSync(schedule)
     }
 
     private var blockedMessage: LocalizedStringKey? {
@@ -244,9 +236,15 @@ struct ScheduleCardView: View {
     }
 
     private var syncWarningText: some View {
-        Text("Your selection changed. Please re-select apps or domains in this schedule.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+        Group {
+            if schedule.isEnabled {
+                Text("Some items are missing from App Select. Choose apps or websites again.")
+            } else {
+                Text("Schedule off. Choose apps or websites again, then turn the schedule on.")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 
     private var enabledBinding: Binding<Bool> {
@@ -278,8 +276,8 @@ struct ScheduleCardView: View {
                 $0.selection = newSelection
                 $0.customDomains = newDomains
             }
-        } catch ScheduleRegistrationError.storageUnavailable {
-            return .failed(ScheduleRegistrationError.storageUnavailable.localizedDescription)
+        } catch let error as ScheduleRegistrationError where error != .tooManyActivities {
+            return .failed(error.localizedDescription)
         } catch {
             pendingReselectionError = error
         }

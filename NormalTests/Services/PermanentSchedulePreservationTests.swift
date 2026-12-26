@@ -772,11 +772,10 @@ struct PermanentSchedulePreservationTests {
         h.passTime(to: h.at(10, 0))
         try h.unblockAllTimed(.thirtyMinutes)
         h.passTime(to: h.at(10, 5))
-        h.settings.enableCustomDomains = false
-        h.store.setCustomDomainsEnabled(false)
+        #expect(h.setCustomDomainsEnabled(false))
+        h.openApp(at: h.at(10, 10))
         try h.delete(schedule)
-        h.settings.enableCustomDomains = true
-        h.store.setCustomDomainsEnabled(true)
+        #expect(h.setCustomDomainsEnabled(true))
 
         h.wake(at: h.at(10, 35))
         #expect(h.blocked == h.apps(1))

@@ -99,18 +99,29 @@ final class BlockingHarness {
         screenTime.reconcile()
     }
 
+    var mainConstraint: SelectionConstraint {
+        SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
+    }
+
     func openApp(at date: Date) {
         clock.now = date
         timedUnblock.reconcile(screenTimeService: screenTime)
-        scheduleService.registerAll(schedules, screenTimeService: screenTime)
+        scheduleService.registerAll(schedules, selection: mainConstraint, screenTimeService: screenTime)
     }
 
     @discardableResult
     func updateMain(apps: [UInt8]? = nil, domains: [String]? = nil) -> Bool {
         let selection = apps.map { TokenFixtures.selection(apps: $0) } ?? main.selection
         let domains = domains ?? main.customDomains
-        return MainSelectionEditor(screenTime: screenTime, timers: timedUnblock)
-            .save(main, selection: selection, domains: domains, settings: settings)
+        return editor.save(main, selection: selection, domains: domains, settings: settings)
+    }
+
+    private var editor: MainSelectionEditor {
+        MainSelectionEditor(screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules)
+    }
+
+    func setCustomDomainsEnabled(_ enabled: Bool) -> Bool {
+        editor.setCustomDomainsEnabled(enabled, main: main, settings: settings)
     }
 
     func blockAll() {

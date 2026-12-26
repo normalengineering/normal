@@ -26,7 +26,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 ## Vocabulary and copy
 
 - **Always `block` / `unblock`, never `lock` / `unlock`** across all UI, widgets, Shortcuts, onboarding, and FAQ (`normal://unlock` URL scheme is frozen for backwards compatibility).
-- **Short, direct English:** Explain consequences before disruptive actions (e.g., `App Select` edits affecting groups/schedules).
+- **Short, direct English:** Before App Select opens the picker, warn that iOS can change all identifiers. Affected schedules turn off immediately and apps can block again. Explain how to repair an affected schedule and enable it explicitly.
 - **Never fail silently:** Surface errors and degraded timing (such as 30-minute heartbeat fallback or daily-limit registration failure) via alerts or inline `MessageView`.
 - **Strings:** English-only in `Normal/Resources/Localizable.xcstrings`; sync via `xcodebuild -exportLocalizations` (see `AGENTS.md`), never edit by hand.
 

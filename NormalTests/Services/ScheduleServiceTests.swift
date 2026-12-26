@@ -8,6 +8,7 @@ import Testing
 
 @MainActor
 struct ScheduleServiceTests {
+    private let emptySelection = SelectionConstraint(main: nil, customDomainsEnabled: false)
     private struct TestError: Error {}
 
     private nonisolated final class Clock {
@@ -187,7 +188,7 @@ struct ScheduleServiceTests {
         disabled.isEnabled = false
         h.passTime(to: h.at(9, 15))
 
-        #expect(h.scheduleService.registerAll(h.schedules, screenTimeService: h.screenTime))
+        #expect(h.scheduleService.registerAll(h.schedules, selection: h.mainConstraint, screenTimeService: h.screenTime))
         #expect(h.blocked == h.apps(1))
         #expect(h.store.schedules.map(\.isEnabled) == [true, false])
         #expect(h.activity.monitoredActivityNames.contains(SharedConstants.scheduleActivityName(for: enabled.id)))
@@ -201,12 +202,12 @@ struct ScheduleServiceTests {
     @Test func registerAllLeavesUnchangedRegistrationsAlone() throws {
         let (service, activity, _) = makeService()
         let schedule = makeSchedule()
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         activity.startCalls.removeAll()
         activity.stopCalls.removeAll()
 
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.startCalls.isEmpty)
         #expect(activity.stopCalls.isEmpty)
@@ -215,11 +216,11 @@ struct ScheduleServiceTests {
     @Test func registerAllReRegistersWhenTheWindowChanged() throws {
         let (service, activity, _) = makeService()
         let schedule = makeSchedule()
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         activity.startCalls.removeAll()
 
         schedule.startHour = 10
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.startCalls.map(\.name.rawValue) == [SharedConstants.scheduleActivityName(for: schedule.id)])
         #expect(activity.startCalls.first?.schedule.intervalStart.hour == 10)
@@ -228,12 +229,12 @@ struct ScheduleServiceTests {
     @Test func registerAllRegistersSchedulesIOSDropped() throws {
         let (service, activity, _) = makeService()
         let schedule = makeSchedule()
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         activity.registeredSchedules.removeAll()
         activity.monitoredActivityNames.removeAll()
         activity.startCalls.removeAll()
 
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.startCalls.map(\.name.rawValue).contains(SharedConstants.scheduleActivityName(for: schedule.id)))
     }
@@ -244,7 +245,7 @@ struct ScheduleServiceTests {
         activity.monitoredActivityNames.insert(orphan)
         activity.monitoredActivityNames.insert(SharedConstants.usageLimitsActivityName)
 
-        service.registerAll([makeSchedule()], screenTimeService: FakeScreenTimeService())
+        service.registerAll([makeSchedule()], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.stopCalls.contains([DeviceActivityName(orphan)]))
         #expect(activity.monitoredActivityNames.contains(SharedConstants.usageLimitsActivityName))
@@ -254,7 +255,7 @@ struct ScheduleServiceTests {
         let (service, activity, _) = makeService()
         let schedule = makeSchedule()
 
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         #expect(activity.registeredSchedules[heartbeatName] == DeviceActivityScheduleFactory.heartbeat())
 
         try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService())
@@ -264,10 +265,10 @@ struct ScheduleServiceTests {
     @Test func heartbeatIsNotRestartedWhenAlreadyRunning() {
         let (service, activity, _) = makeService()
         let schedule = makeSchedule()
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
         activity.startCalls.removeAll()
 
-        service.registerAll([schedule], screenTimeService: FakeScreenTimeService())
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(!activity.startCalls.map(\.name.rawValue).contains(heartbeatName))
     }
@@ -284,7 +285,7 @@ struct ScheduleServiceTests {
             )
         ]
 
-        service.registerAll([], screenTimeService: FakeScreenTimeService())
+        service.registerAll([], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.registeredSchedules[heartbeatName] != nil)
     }
@@ -293,7 +294,7 @@ struct ScheduleServiceTests {
         let (service, activity, _) = makeService()
         activity.activityLimit = 1
 
-        service.registerAll([makeSchedule(), makeSchedule()], screenTimeService: FakeScreenTimeService())
+        service.registerAll([makeSchedule(), makeSchedule()], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.monitoredActivityNames == [heartbeatName])
     }
@@ -415,14 +416,16 @@ struct ScheduleServiceTests {
             "Inactive before the start")
     }
 
-    @Test func mirrorCustomDomainsEnabledWritesFlag() {
-        let (service, _, store) = makeService()
+    @Test func foregroundRepairsTheWebsiteSettingBeforeApplyingSchedules() throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com"])
+        try h.addSchedule([], domains: ["news.com"], from: (9, 0), minutes: 60, block: true)
+        h.store.setCustomDomainsEnabled(false)
+        h.openApp(at: h.at(9, 15))
+        #expect(h.blockedDomains == ["news.com"])
 
-        service.mirrorCustomDomainsEnabled(true)
-        #expect(store.isCustomDomainsEnabled())
-
-        service.mirrorCustomDomainsEnabled(false)
-        #expect(!store.isCustomDomainsEnabled())
+        h.settings.enableCustomDomains = false
+        h.openApp(at: h.at(9, 30))
+        #expect(h.blockedDomains.isEmpty)
     }
 
     private func registeredSchedule(

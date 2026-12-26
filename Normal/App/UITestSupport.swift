@@ -21,6 +21,8 @@ enum UITestSupport {
 
     static let customDomains = arguments.contains("-uiTestCustomDomains")
 
+    static let hiddenWebsite = arguments.contains("-uiTestHiddenWebsite")
+
     static let crowdedSelections = arguments.contains("-uiTestCrowdedSelections")
 
     static let seedUsageLimit = arguments.contains("-uiTestSeedUsageLimit")
@@ -64,6 +66,8 @@ enum UITestSupport {
 
     static let mainSelection = selection(apps: websitesOnly ? [] : [1, 2, 3])
     static let savedSelection = arguments.contains("-uiTestReplacedSelection") ? selection(apps: [4]) : mainSelection
+
+    static let savedDomains = hiddenWebsite ? ["news.com"] : (crowdedSelections ? crowdedDomains : [])
 
     static let mainCustomDomains = websitesOnly ? ["example.com"] : (crowdedSelections ? crowdedDomains : [])
 

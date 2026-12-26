@@ -331,7 +331,9 @@ struct StorageLockPropagationTests {
         let main = SelectedApps(selection: originalSelection, customDomains: ["a.com"])
         let settings = Settings()
         settings.enableCustomDomains = true
-        let editor = MainSelectionEditor(screenTime: s.screenTime, timers: s.timedUnblock)
+        let editor = MainSelectionEditor(
+            screenTime: s.screenTime, timers: s.timedUnblock, scheduleService: ScheduleService(activityCenter: s.activity, sharedStore: s.store),
+            schedules: [])
         #expect(s.screenTime.blockAll(selection: originalSelection, customDomains: [], blockAllPreventsAppDelete: false))
         now = base.addingTimeInterval(60)
         try s.timedUnblock.startMain(

@@ -123,13 +123,6 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return true
     }
 
-    func updateMainList(
-        from old: SelectionConstraint,
-        to new: SelectionConstraint,
-        mainUnblockStart: Date?,
-        at date: Date
-    ) -> Bool { reconcileResult }
-
     @discardableResult
     func preserveSchedule(_: ScheduleDTO, at _: Date) -> Bool {
         preserveScheduleResult
@@ -143,10 +136,6 @@ final class FakeScreenTimeService: ScreenTimeProviding {
 
     func activeShieldCount() -> Int {
         stubActiveShieldCount
-    }
-
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {
