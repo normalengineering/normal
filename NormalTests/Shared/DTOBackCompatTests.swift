@@ -1,4 +1,5 @@
 import Foundation
+import ManagedSettings
 import Testing
 
 @testable import Normal
@@ -151,6 +152,43 @@ struct DTOBackCompatTests {
             from: PropertyListEncoder().encode(populated)
         )
         #expect(roundTripped == populated)
+    }
+
+    private struct LegacyManualBlockState: Codable {
+        let applications: ManualLayer<ApplicationToken>
+        let webDomains: ManualLayer<WebDomainToken>
+        let categories: ManualLayer<ActivityCategoryToken>
+        let customDomains: ManualLayer<String>
+        let appDeletionBlocked: ManualEntry?
+        let migratedAt: Date?
+    }
+
+    @Test func manualBlockStateDecodesLegacyBlobWithoutAppDeletionOwnershipAndRoundTripsFlag() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualBlockState(
+            applications: ManualLayer(),
+            webDomains: ManualLayer(),
+            categories: ManualLayer(),
+            customDomains: ManualLayer(),
+            appDeletionBlocked: ManualEntry(isBlocked: true, date: date),
+            migratedAt: nil
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        var decoded = try PropertyListDecoder().decode(ManualBlockState.self, from: blob)
+        #expect(decoded.appDeletionBlocked == ManualEntry(isBlocked: true, date: date))
+        #expect(decoded.appDeletionOwnedByBlockAll == nil)
+
+        decoded.setAppDeletionBlocked(true, ownedByBlockAll: true, at: date.addingTimeInterval(60))
+        #expect(decoded.appDeletionOwnedByBlockAll == nil)
+
+        decoded.setAppDeletionBlocked(false, at: date.addingTimeInterval(120))
+        decoded.setAppDeletionBlocked(true, ownedByBlockAll: true, at: date.addingTimeInterval(180))
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualBlockState.self,
+            from: PropertyListEncoder().encode(decoded)
+        )
+        #expect(roundTripped.appDeletionOwnedByBlockAll == true)
     }
 
     @Test func roundTripPreservesCustomDomains() throws {

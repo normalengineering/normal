@@ -124,14 +124,11 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     }
 
     func updateMainList(
-        from _: FamilyActivitySelection,
-        customDomains _: [String],
-        to _: FamilyActivitySelection,
-        customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) -> Bool {
-        reconcileResult
-    }
+        from old: SelectionConstraint,
+        to new: SelectionConstraint,
+        mainUnblockStart: Date?,
+        at date: Date
+    ) -> Bool { reconcileResult }
 
     @discardableResult
     func preserveSchedule(_: ScheduleDTO, at _: Date) -> Bool {

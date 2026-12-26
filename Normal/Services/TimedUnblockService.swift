@@ -184,9 +184,15 @@ final class TimedUnblockService {
         return activityNames
     }
 
+    func clearStoredMainTimer() -> String? {
+        clearStoredTimer(id: Self.mainID, activityName: SharedConstants.mainTimedUnblockActivityName)
+    }
+
     func clearStoredGroupTimer(groupId: UUID) -> String? {
-        let id = groupId.uuidString
-        let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
+        clearStoredTimer(id: groupId.uuidString, activityName: SharedConstants.groupTimedUnblockActivityName(for: groupId))
+    }
+
+    private func clearStoredTimer(id: String, activityName: String) -> String? {
         let hadTimer = activeUnblocks[id] != nil || sharedStore.findTimedUnblock(activityName: activityName) != nil
         guard hadTimer else { return nil }
         sharedStore.removeTimedUnblock(id: id)
@@ -202,66 +208,35 @@ final class TimedUnblockService {
         syncHeartbeat()
     }
 
-    private enum SelectionUpdateOutcome {
-        case updated
-        case failed
-        case stale
+    var now: Date { clock() }
+
+    func activeStoredMainTimer(at date: Date) -> TimedUnblockDTO? {
+        guard let existing = sharedStore.findTimedUnblock(activityName: SharedConstants.mainTimedUnblockActivityName),
+            existing.endDate > date
+        else { return nil }
+        return existing
     }
 
-    func updateMainSelection(
-        _ selection: FamilyActivitySelection,
-        customDomains: [String] = [],
-        screenTimeService: any ScreenTimeProviding
-    ) -> Bool {
-        let activityName = SharedConstants.mainTimedUnblockActivityName
-        guard
-            activeUnblocks[Self.mainID] != nil
-                || sharedStore.findTimedUnblock(activityName: activityName) != nil
-        else { return true }
-        guard let selectionData = try? selection.toData() else { return false }
-        let outcome: SelectionUpdateOutcome =
-            withLock {
-                let now = clock()
-                guard let existing = sharedStore.findTimedUnblock(activityName: activityName),
-                    existing.endDate > now
-                else {
-                    return .stale
-                }
-                let previous =
-                    (try? FamilyActivitySelection.fromData(existing.selectionData))
-                    ?? FamilyActivitySelection()
-                guard
-                    screenTimeService.updateMainList(
-                        from: previous,
-                        customDomains: existing.customDomains,
-                        to: selection,
-                        customDomains: customDomains,
-                        addedBlockedAsOf: (existing.startDate ?? now).addingTimeInterval(-1)
-                    )
-                else { return .failed }
-                persist(
-                    id: Self.mainID,
-                    selectionData: selectionData,
-                    customDomains: customDomains,
-                    startDate: existing.startDate,
-                    endDate: existing.endDate,
-                    activityName: activityName,
-                    isGroupUnblock: false,
-                    blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
-                )
-                return .updated
-            } ?? .failed
-        switch outcome {
-        case .updated:
-            return true
-        case .failed:
-            return false
-        case .stale:
-            cancelExpiration(id: Self.mainID)
-            activeUnblocks.removeValue(forKey: Self.mainID)
-            reconcile(screenTimeService: screenTimeService)
-            return true
-        }
+    func clearStaleMainTimer() {
+        cancelExpiration(id: Self.mainID)
+        activeUnblocks.removeValue(forKey: Self.mainID)
+    }
+
+    func persistMainSelection(
+        selectionData: Data,
+        customDomains: [String],
+        matching existing: TimedUnblockDTO
+    ) {
+        persist(
+            id: Self.mainID,
+            selectionData: selectionData,
+            customDomains: customDomains,
+            startDate: existing.startDate,
+            endDate: existing.endDate,
+            activityName: existing.activityName,
+            isGroupUnblock: false,
+            blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
+        )
     }
 
     func updateGroupSelection(

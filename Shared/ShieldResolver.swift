@@ -91,6 +91,13 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         scheduleEntries = [:]
         set(tokens, blocked: true, at: date)
     }
+
+    mutating func remove(_ tokens: some Sequence<Token>) {
+        for token in tokens {
+            entries.removeValue(forKey: token)
+            scheduleEntries.removeValue(forKey: token)
+        }
+    }
 }
 
 nonisolated struct ManualBlockState: Codable, Equatable {
@@ -99,6 +106,7 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     var categories = ManualLayer<ActivityCategoryToken>()
     var customDomains = ManualLayer<String>()
     var appDeletionBlocked: ManualEntry?
+    var appDeletionOwnedByBlockAll: Bool?
     var migratedAt: Date?
 
     mutating func blockAll(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
@@ -108,8 +116,18 @@ nonisolated struct ManualBlockState: Codable, Equatable {
         customDomains.reset(blocking: domains.compactMap(DomainNormalizer.normalize), at: date)
     }
 
-    mutating func setAppDeletionBlocked(_ blocked: Bool, at date: Date) {
+    mutating func setAppDeletionBlocked(_ blocked: Bool, ownedByBlockAll: Bool = false, at date: Date) {
+        if blocked, ownedByBlockAll, appDeletionBlocked?.isBlocked == true, appDeletionOwnedByBlockAll != true {
+            return
+        }
         appDeletionBlocked = ManualEntry(isBlocked: blocked, date: date)
+        appDeletionOwnedByBlockAll = blocked ? ownedByBlockAll : nil
+    }
+
+    mutating func clearBlockAllOwnedAppDeletion(at date: Date) {
+        guard appDeletionBlocked?.isBlocked == true, appDeletionOwnedByBlockAll == true else { return }
+        appDeletionBlocked = ManualEntry(isBlocked: false, date: date)
+        appDeletionOwnedByBlockAll = nil
     }
 
     mutating func unblockAll(at date: Date) {
@@ -199,8 +217,6 @@ nonisolated enum ShieldResolver {
         let selection: FamilyActivitySelection
         let customDomains: Set<String>
     }
-
-    private static let maxTimedUnblockDuration: TimeInterval = 24 * 60 * 60
 
     static func plan(
         manual: ManualBlockState,
@@ -295,11 +311,7 @@ nonisolated enum ShieldResolver {
         }
         guard let liftingUnblock else { return manual.appDeletionBlocked?.isBlocked }
         guard let entry = manual.appDeletionBlocked else { return false }
-        return entry.date > startDate(of: liftingUnblock) ? entry.isBlocked : false
-    }
-
-    private static func startDate(of unblock: TimedUnblockDTO) -> Date {
-        unblock.startDate ?? unblock.endDate.addingTimeInterval(-maxTimedUnblockDuration)
+        return entry.date > liftingUnblock.effectiveStartDate ? entry.isBlocked : false
     }
 
     static func materializeSchedule(
@@ -351,7 +363,7 @@ nonisolated enum ShieldResolver {
             let selection = try? FamilyActivitySelection.fromData(unblock.selectionData)
         else { return nil }
         return Claim(
-            date: startDate(of: unblock),
+            date: unblock.effectiveStartDate,
             isBlocked: false,
             isTimedUnblock: true,
             coversEverything: !unblock.isGroupUnblock,

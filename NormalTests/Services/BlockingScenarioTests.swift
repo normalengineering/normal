@@ -497,7 +497,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 4]), screenTimeService: h.screenTime)
+        #expect(h.updateMain(apps: [1, 2, 4]))
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(10, 30))
@@ -512,7 +512,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 3, 4]), screenTimeService: h.screenTime)
+        #expect(h.updateMain(apps: [1, 2, 3, 4]))
 
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 4))

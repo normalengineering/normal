@@ -114,7 +114,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
             if blockAllPreventsAppDelete {
-                state.setAppDeletionBlocked(true, at: now)
+                state.setAppDeletionBlocked(true, ownedByBlockAll: true, at: now)
             }
         }
     }
@@ -138,23 +138,27 @@ final class ScreenTimeService: ScreenTimeProviding {
     }
 
     func updateMainList(
-        from old: FamilyActivitySelection,
-        customDomains oldDomains: [String],
-        to new: FamilyActivitySelection,
-        customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
+        from old: SelectionConstraint,
+        to new: SelectionConstraint,
+        mainUnblockStart: Date?,
+        at date: Date
     ) -> Bool {
-        reconcile { state in
-            state.unblock(
-                old.subtracting(new),
-                customDomains: oldDomains.filter { !newDomains.contains($0) },
-                at: clock()
-            )
-            state.block(
-                new.subtracting(old),
-                customDomains: newDomains.filter { !oldDomains.contains($0) },
-                at: addedDate
-            )
+        reconcile(at: date) { state in
+            let removed = old.selection.subtracting(new.selection)
+            state.applications.remove(removed.applicationTokens)
+            state.webDomains.remove(removed.webDomainTokens)
+            state.categories.remove(removed.categoryTokens)
+            state.customDomains.remove(old.domains.subtracting(new.domains))
+            if let mainUnblockStart {
+                state.block(
+                    new.selection.subtracting(old.selection),
+                    customDomains: Array(new.domains.subtracting(old.domains)),
+                    at: mainUnblockStart.addingTimeInterval(-1)
+                )
+            }
+            if new.isEmpty {
+                state.clearBlockAllOwnedAppDeletion(at: date)
+            }
         }
     }
 
