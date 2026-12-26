@@ -26,34 +26,24 @@ final class AppGroup: Identifiable {
 
     var durationOverride: DefaultOverride<TimedUnblockDuration> {
         get {
-            guard overridesDefaultDuration else { return .appDefault }
-            return
-                defaultUnblockSeconds
-                .flatMap(TimedUnblockDuration.init(validating:))
-                .map(DefaultOverride.value) ?? .none
+            DefaultOverride(
+                isOverridden: overridesDefaultDuration,
+                value: defaultUnblockSeconds.flatMap(TimedUnblockDuration.init(validating:))
+            )
         }
         set {
             overridesDefaultDuration = newValue != .appDefault
-            if case .value(let duration) = newValue {
-                defaultUnblockSeconds = duration.seconds
-            } else {
-                defaultUnblockSeconds = nil
-            }
+            defaultUnblockSeconds = newValue.storedValue?.seconds
         }
     }
 
     var keyOverride: DefaultOverride<KeyType> {
         get {
-            guard overridesDefaultKey else { return .appDefault }
-            return defaultKeyType.map(DefaultOverride.value) ?? .none
+            DefaultOverride(isOverridden: overridesDefaultKey, value: defaultKeyType)
         }
         set {
             overridesDefaultKey = newValue != .appDefault
-            if case .value(let keyType) = newValue {
-                defaultKeyType = keyType
-            } else {
-                defaultKeyType = nil
-            }
+            defaultKeyType = newValue.storedValue
         }
     }
 
