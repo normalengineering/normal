@@ -102,43 +102,55 @@ final class TimedUnblockService {
 
     func cancelGroup(
         groupId: UUID,
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool,
+        commit: () -> Void = {}
     ) -> Bool {
-        let id = groupId.uuidString
-        let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
-        guard
-            activeUnblocks[id] != nil
-                || sharedStore.findTimedUnblock(activityName: activityName) != nil
-        else { return true }
-        let expiry = withLock {
-            expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService)
+        commitGroupEdit(screenTimeService: screenTimeService, hasEditAccess: hasEditAccess, commit: commit) { now in
+            expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
         }
-        switch expiry {
-        case .noTimer:
+    }
+
+    private enum GroupTimerUpdate {
+        case completed
+        case stopped(String)
+        case failed
+    }
+
+    private func commitGroupEdit(
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool,
+        commit: () -> Void,
+        updateTimer: (Date) -> GroupTimerUpdate
+    ) -> Bool {
+        let result: GroupTimerUpdate? = withLock {
+            let now = clock()
+            guard screenTimeService.reconcile(at: now), hasEditAccess() else { return .failed }
+            let update = updateTimer(now)
+            if case .failed = update { return .failed }
+            commit()
+            return update
+        }
+        switch result {
+        case .completed:
             return true
-        case .stopped(let stoppedActivity):
-            stopMonitoring(activityNames: [stoppedActivity])
+        case .stopped(let activity):
+            stopMonitoring(activityNames: [activity])
             return true
         case .failed, nil:
             return false
         }
     }
 
-    private enum GroupTimerExpiry {
-        case noTimer
-        case stopped(String)
-        case failed
-    }
-
     private func expireStoredGroupTimer(
         groupId: UUID,
-        screenTimeService: any ScreenTimeProviding
-    ) -> GroupTimerExpiry {
+        screenTimeService: any ScreenTimeProviding,
+        at now: Date
+    ) -> GroupTimerUpdate {
         let id = groupId.uuidString
         let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
         let existing = sharedStore.findTimedUnblock(activityName: activityName)
-        guard activeUnblocks[id] != nil || existing != nil else { return .noTimer }
-        let now = clock()
+        guard activeUnblocks[id] != nil || existing != nil else { return .completed }
         if let existing {
             let expired = TimedUnblockDTO(
                 id: existing.id,
@@ -257,66 +269,31 @@ final class TimedUnblockService {
         groupId: UUID,
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool,
+        commit: () -> Void = {}
     ) -> Bool {
-        let id = groupId.uuidString
-        let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
-        guard
-            activeUnblocks[id] != nil
-                || sharedStore.findTimedUnblock(activityName: activityName) != nil
-        else { return true }
-        enum Outcome {
-            case completed
-            case canceled(activityName: String)
-            case failed
-
-            init(_ expiry: GroupTimerExpiry) {
-                switch expiry {
-                case .noTimer: self = .completed
-                case .stopped(let name): self = .canceled(activityName: name)
-                case .failed: self = .failed
-                }
-            }
-        }
-
-        let outcome: Outcome? = withLock {
-            let now = clock()
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName) else {
-                guard activeUnblocks[id] != nil else { return .completed }
-                return Outcome(expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService))
-            }
-            guard existing.endDate > now else {
-                return Outcome(expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService))
+        commitGroupEdit(screenTimeService: screenTimeService, hasEditAccess: hasEditAccess, commit: commit) { now in
+            let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
+            guard let existing = sharedStore.findTimedUnblock(activityName: activityName), existing.endDate > now else {
+                return expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
             }
             let updated: TimedUnblockDTO
             do {
                 guard let kept = try existing.narrowed(to: selection, domains: customDomains) else {
-                    return Outcome(expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService))
+                    return expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
                 }
                 updated = kept
             } catch {
                 return .failed
             }
             guard updated != existing else { return .completed }
-            if sharedStore.loadManualBlockState() == nil {
-                guard screenTimeService.reconcile(at: now) else { return .failed }
-            }
             sharedStore.upsertTimedUnblock(updated)
             guard screenTimeService.reconcile(at: now) else {
                 sharedStore.upsertTimedUnblock(existing)
                 return .failed
             }
             return .completed
-        }
-        guard let outcome else { return false }
-        switch outcome {
-        case .completed:
-            return true
-        case .canceled(let stoppedActivity):
-            stopMonitoring(activityNames: [stoppedActivity])
-            return true
-        case .failed:
-            return false
         }
     }
 

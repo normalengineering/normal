@@ -92,18 +92,43 @@ enum BlockActions {
         return timing
     }
 
+    static func saveGroupSelection(
+        _ items: SelectionConstraint,
+        for group: AppGroup,
+        insertingInto context: ModelContext? = nil,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        timedUnblockService.updateGroupSelection(
+            groupId: group.id,
+            selection: items.selection,
+            customDomains: items.effectiveCustomDomains,
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: {
+                group.selection = items.selection
+                group.customDomains = items.customDomains
+                group.lastUpdated = .now
+                context?.insert(group)
+            }
+        )
+    }
+
     static func deleteGroup(
         _ group: AppGroup,
         keys: [Key],
         from context: ModelContext,
         timedUnblockService: TimedUnblockService,
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
     ) -> Bool {
-        guard timedUnblockService.cancelGroup(groupId: group.id, screenTimeService: screenTimeService) else {
-            return false
-        }
-        group.deleteCascading(keys: keys, from: context)
-        return true
+        timedUnblockService.cancelGroup(
+            groupId: group.id,
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: { group.deleteCascading(keys: keys, from: context) }
+        )
     }
 
     static func unblockOrphanedShields(

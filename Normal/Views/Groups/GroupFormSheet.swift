@@ -5,6 +5,7 @@ import SwiftUI
 struct GroupFormSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(TimedUnblockService.self) private var timedUnblockService
 
@@ -44,20 +45,16 @@ struct GroupFormSheet: View {
         existing == nil
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: allKeys)
     }
 
     private var canManage: Bool {
-        !isBlocked && hasGlobalKey
+        !editState.isBlocked && hasGlobalKey
     }
 
     private var isReadOnly: Bool {
-        !isNew && !canManage
+        !canManage
     }
 
     private var customDomainsEnabled: Bool {
@@ -118,9 +115,9 @@ struct GroupFormSheet: View {
                             available: availableDomains,
                             selected: $customDomains,
                             isEditable: !isReadOnly,
-                            disabledMessage: isBlocked
-                                ? BlockedMessage.customDomains
-                                : BlockedMessage.noGlobalKeyForGroups
+                            disabledMessage: editState == .requiresKey
+                                ? "Unblock editing to change websites."
+                                : (editState.isBlocked ? BlockedMessage.customDomains : BlockedMessage.noGlobalKeyForGroups)
                         )
                     }
                 }
@@ -144,8 +141,8 @@ struct GroupFormSheet: View {
             }
             .navigationTitle(isReadOnly ? "Group" : (isNew ? "New Group" : "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
-            .bottomFooter {
-                if let message = BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey) {
+            .editProtectionBar(editState, unblockAllMessage: BlockedMessage.groups) {
+                if let message = BlockedMessage.managingGroups(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey) {
                     FooterMessage(text: message)
                 }
             }
@@ -179,6 +176,7 @@ struct GroupFormSheet: View {
                 onDelete: deleteGroup
             )
         }
+        .editUnblockHost()
         .unblockAlert($unblockAlert)
     }
 
@@ -191,9 +189,9 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
-        guard !isBlocked else { return nil }
+        guard !editState.isBlocked else { return nil }
         return { offsets in
-            guard !isBlocked else { return }
+            guard !editState.isBlocked else { return }
             for index in offsets {
                 modelContext.delete(groupKeys[index])
             }
@@ -246,7 +244,8 @@ struct GroupFormSheet: View {
                 keys: allKeys,
                 from: modelContext,
                 timedUnblockService: timedUnblockService,
-                screenTimeService: screenTimeService
+                screenTimeService: screenTimeService,
+                hasEditAccess: { canManage }
             )
         else {
             unblockAlert = .deleteFailed
@@ -263,7 +262,11 @@ struct GroupFormSheet: View {
     }
 
     private func presentPicker() {
-        screenTimeService.ifAuthorized { isShowingAppSelectSheet = true }
+        guard canManage else { return }
+        screenTimeService.ifAuthorized {
+            guard canManage else { return }
+            isShowingAppSelectSheet = true
+        }
     }
 
     private func saveDefaults() {
@@ -280,41 +283,38 @@ struct GroupFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        if let existing {
-            let selectionChanged =
-                existing.selection != selection || existing.customDomains != storedCustomDomains
-            if selectionChanged {
-                guard
-                    timedUnblockService.updateGroupSelection(
-                        groupId: existing.id,
-                        selection: selection,
-                        customDomains: effectiveCustomDomains,
-                        screenTimeService: screenTimeService
-                    )
-                else {
-                    unblockAlert = .updateFailed
-                    return
-                }
-            }
-            existing.name = trimmed
-            existing.selection = selection
-            existing.customDomains = storedCustomDomains
-            existing.durationOverride = durationOverride
-            existing.keyOverride = keyOverride
-            existing.lastUpdated = .now
-        } else {
-            let nextIndex = SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex)
-            let group = AppGroup(
+        let group =
+            existing
+            ?? AppGroup(
                 id: groupID,
                 name: trimmed,
                 selection: selection,
-                sortIndex: nextIndex,
+                sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
                 customDomains: storedCustomDomains
             )
-            group.durationOverride = durationOverride
-            group.keyOverride = keyOverride
-            modelContext.insert(group)
+        if isNew || group.selection != selection || group.customDomains != storedCustomDomains {
+            let items = SelectionConstraint(
+                selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
+            )
+            guard
+                BlockActions.saveGroupSelection(
+                    items,
+                    for: group,
+                    insertingInto: isNew ? modelContext : nil,
+                    timedUnblockService: timedUnblockService,
+                    screenTimeService: screenTimeService,
+                    hasEditAccess: { canManage }
+                )
+            else {
+                unblockAlert = .updateFailed
+                return
+            }
+        } else {
+            group.lastUpdated = .now
         }
+        group.name = trimmed
+        group.durationOverride = durationOverride
+        group.keyOverride = keyOverride
         didSave = true
         dismiss()
     }

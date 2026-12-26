@@ -598,8 +598,8 @@ final class BlockingUITests: XCTestCase {
         app.buttons["Update"].tap()
 
         app.buttons["nav.settings"].tap()
+        app.swipeUp()
         let toggle = app.switches["Enable Custom Websites"]
-        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         tapSwitch(toggle)
         requireValue("1", of: toggle, "Custom Websites should be on again")
         app.buttons["Close"].tap()
@@ -710,7 +710,7 @@ final class BlockingUITests: XCTestCase {
         require(app.navigationBars["Schedule"], "Needs-sync schedule should open read-only while blocked")
     }
 
-    func testScheduleCardOpensWithDisabledActionsWithoutGlobalKey() {
+    func testScheduleAndItsWebsitesAreReadOnlyWithoutAGlobalKey() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 
         app.mainTab("Schedules").tap()
@@ -723,18 +723,18 @@ final class BlockingUITests: XCTestCase {
         websitesLink.tap()
 
         let domainRow = app.buttons["customDomains.row.example.com"]
-        require(domainRow, "Seeded custom domain should be selectable")
-        domainRow.tap()
+        require(domainRow, "The user can inspect the schedule's websites")
+        XCTAssertFalse(domainRow.isEnabled, "Changing a website requires a global key")
+        require(app.staticTexts["Add a key in the Keys tab to manage schedules."], "Explain how to enable editing")
 
         app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
-        let update = app.buttons["Update"]
-        require(update, "Update button should appear in the form")
-        XCTAssertFalse(update.isEnabled, "Update should stay disabled without a global key even when form is valid")
-
+        let done = app.navigationBars["Schedule"].buttons["Done"]
+        require(done, "The schedule should stay read-only after inspecting its websites")
+        XCTAssertFalse(app.buttons["Update"].exists)
         app.swipeUp()
-        let delete = app.buttons["Delete Schedule"]
-        require(delete, "Delete button should appear in the form")
-        XCTAssertFalse(delete.isEnabled, "Delete should be disabled without a global key")
+        XCTAssertFalse(app.buttons["Delete Schedule"].exists)
+        done.tap()
+        require(card, "Done should return to the existing schedule")
     }
 
     func testTogglingScheduleShowsNoticeAtActivityLimit() {

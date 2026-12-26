@@ -224,7 +224,7 @@ final class BlockingHarness {
         try scheduleService.syncAndPersist(
             schedule,
             allSchedules: schedules,
-            screenTimeService: screenTime
+            screenTimeService: screenTime, hasEditAccess: { true }
         )
     }
 
@@ -232,18 +232,18 @@ final class BlockingHarness {
         try scheduleService.update(
             schedule,
             allSchedules: schedules,
-            screenTimeService: screenTime,
+            screenTimeService: screenTime, hasEditAccess: { true },
             edit: edit
         )
     }
 
     func toggle(_ schedule: BlockSchedule) throws {
-        try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime)
+        try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime, hasEditAccess: { true })
     }
 
     func delete(_ schedule: BlockSchedule) throws {
         let remaining = schedules.filter { $0.id != schedule.id }
-        try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTime)
+        try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTime, hasEditAccess: { true })
         schedules = remaining
     }
 }

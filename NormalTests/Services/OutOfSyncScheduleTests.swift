@@ -114,7 +114,15 @@ struct OutOfSyncScheduleTests {
         case .foreground:
             h.openApp(at: h.at(9, 11))
         case .rename:
-            try h.update(lunch) { $0.name = "Midday" }
+            let original = lunch.name
+            #expect(throws: ScheduleRegistrationError.editingBlocked) {
+                try h.scheduleService.update(
+                    lunch, allSchedules: h.schedules, screenTimeService: h.screenTime,
+                    hasEditAccess: { h.screenTime.activeShieldCount() == 0 },
+                    edit: { $0.name = "Midday" }
+                )
+            }
+            #expect(lunch.name == original)
         case .delete:
             try h.delete(lunch)
         case .reenable:
