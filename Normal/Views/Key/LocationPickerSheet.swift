@@ -7,6 +7,7 @@ struct LocationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Query private var keys: [Key]
@@ -23,14 +24,14 @@ struct LocationPickerSheet: View {
     @State private var inspectedKey: Key?
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
-        if screenTimeService.activeShieldCount() > 0 {
-            return BlockedMessage.deleteKeys
+        if editState.isBlocked {
+            return editState == .requiresKey ? "Unblock editing to delete keys." : BlockedMessage.deleteKeys
         }
         if groupID != nil, key.groupID != groupID {
             return "Global keys can be deleted in the Keys tab."
         }
         if !Key.canDelete(key, in: keys) {
-            return "At least one key must exist. Add another key before deleting this one."
+            return "Keep a global key that works on this device. Add another key before deleting this one."
         }
         return nil
     }
