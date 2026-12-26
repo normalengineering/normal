@@ -19,9 +19,10 @@ struct GroupListCardView: View {
     @Binding var pendingGroupID: UUID?
     @Binding var durationGrant: UnblockGrant?
     @Binding var unblockAlert: UnblockAlert?
+    @Binding var failedRepair: FailedSelectionRepair?
 
     @State private var isEditing = false
-    @State private var isReselecting = false
+    @State private var repair: SelectionRepairRequest?
     @State private var showDeleteConfirmation = false
 
     private var settings: Settings {
@@ -72,6 +73,9 @@ struct GroupListCardView: View {
                 Text(blockingError.localizedStringResource)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if needsSync, let failedRepair {
+                    MessageView(message: failedRepair.message, color: .red)
+                }
             } else if showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
                 timedUnblockRow(endDate: endDate)
             } else {
@@ -88,10 +92,12 @@ struct GroupListCardView: View {
         .sheet(isPresented: $isEditing) {
             GroupFormSheet(existing: appGroup)
         }
-        .sheet(isPresented: $isReselecting) {
+        .sheet(item: $repair) { request in
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
                 customDomains: .constant(appGroup.customDomains),
+                retry: request.retry,
+                failedRepair: $failedRepair,
                 saveBlockedMessage: BlockedMessage.managingGroups(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey),
                 onSave: commitReselection
             )
@@ -120,8 +126,10 @@ struct GroupListCardView: View {
     }
 
     private func openCard() {
+        guard repair == nil else { return }
         if needsSync, canManage {
-            isReselecting = true
+            repair = SelectionRepairRequest(retry: failedRepair)
+            failedRepair = nil
         } else {
             isEditing = true
         }
@@ -176,7 +184,7 @@ struct GroupListCardView: View {
     private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
         guard canManage else {
             screenTimeService.notifyUpdate()
-            return .blocked
+            return .failed()
         }
         guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return .saved }
         let items = SelectionConstraint(

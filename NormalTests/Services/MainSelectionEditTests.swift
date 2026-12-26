@@ -1,11 +1,39 @@
 import FamilyControls
 import Foundation
+import Observation
 import Testing
 
 @testable import Normal
 
 @MainActor
 struct MainSelectionEditTests {
+    @Test(.timeLimit(.minutes(1)))
+    func anOpenEditorObservesABlockStartedByTheMonitor() async throws {
+        let h = BlockingHarness(mainApps: [1])
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        func access() -> EditProtectionState {
+            EditProtectionPolicy.state(
+                mode: .unblockAll, session: .blocked, keys: [], activeShieldCount: h.screenTime.activeShieldCount()
+            )
+        }
+
+        let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+        let initial = withObservationTracking {
+            access()
+        } onChange: {
+            observer.yield(())
+        }
+        #expect(initial == .open)
+        h.passTime(to: h.at(9))
+        _ = try #require(
+            ShieldReconciler.reconcileFromMonitor(
+                sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames, at: h.clock.now
+            ))
+        var updates = changes.makeAsyncIterator()
+        _ = try #require(await updates.next())
+        #expect(access() == .requiresUnblockAll)
+    }
+
     @Test func aBlockStartingWhileThePickerIsOpenRejectsTheEditBeforeTheMonitorWakes() throws {
         let h = BlockingHarness(mainApps: [1, 2])
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)

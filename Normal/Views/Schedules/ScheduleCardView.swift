@@ -24,8 +24,10 @@ struct ScheduleCardView: View {
         settings.enableCustomDomains ? schedule.customDomains : []
     }
 
+    @Binding var failedRepair: FailedSelectionRepair?
+
     @State private var isEditing = false
-    @State private var isReselecting = false
+    @State private var repair: SelectionRepairRequest?
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
     @State private var error: Error?
@@ -56,6 +58,9 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
+                if let failedRepair {
+                    MessageView(message: failedRepair.message, color: .red)
+                }
             }
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
@@ -71,17 +76,19 @@ struct ScheduleCardView: View {
             ScheduleFormSheet(existing: schedule)
         }
         .sheet(
-            isPresented: $isReselecting,
+            item: $repair,
             onDismiss: {
                 if let pendingReselectionError {
                     error = pendingReselectionError
                     self.pendingReselectionError = nil
                 }
             }
-        ) {
+        ) { request in
             SelectAppsForGroupSheet(
                 selection: .constant(schedule.selection),
                 customDomains: .constant(schedule.customDomains),
+                retry: request.retry,
+                failedRepair: $failedRepair,
                 saveBlockedMessage: blockedMessage,
                 onSave: commitReselection
             )
@@ -252,8 +259,10 @@ struct ScheduleCardView: View {
     }
 
     private func openCard() {
+        guard repair == nil else { return }
         if needsSync, blockedMessage == nil {
-            isReselecting = true
+            repair = SelectionRepairRequest(retry: failedRepair)
+            failedRepair = nil
         } else {
             isEditing = true
         }
@@ -262,7 +271,7 @@ struct ScheduleCardView: View {
     private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
         guard blockedMessage == nil else {
             screenTimeService.notifyUpdate()
-            return .blocked
+            return .failed()
         }
         do {
             try scheduleService.update(
