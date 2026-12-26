@@ -49,6 +49,8 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 
 ## Editing while blocked
 
+A live main-store block closes an open app picker. After the monitor updates shields, it signals Normal to read the main store again. The signal carries no selection or permission data. Recheck access at save in case delivery is delayed.
+
 When saving, deleting or toggling a schedule, check edit access again under the shared lock after resolving the current window. This protects a block that starts while the edit is waiting. Apply the same check before creating a group, changing its selection or deleting the group and its keys. A valid edit can re-block an item when its break no longer covers it. Foreground repair and Emergency Unblock can still turn schedules off.
 
 When `activeShieldCount() > 0` in the default store:

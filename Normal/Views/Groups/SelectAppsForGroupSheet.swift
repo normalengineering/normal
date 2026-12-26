@@ -3,19 +3,43 @@ import ManagedSettings
 import SwiftData
 import SwiftUI
 
-enum SelectionSaveResult: Equatable {
+enum SelectionSaveResult {
     case saved
-    case blocked
-    case failed(String? = nil)
+    case failed(String = String(localized: "Couldn't update your block. Try again."))
+}
+
+struct SelectionRepairRequest: Identifiable {
+    let id = UUID()
+    let retry: FailedSelectionRepair?
+}
+
+struct FailedSelectionRepair {
+    let original: SelectionConstraint
+    let selection: FamilyActivitySelection
+    let domains: [String]
+    let message: String
+
+    func restored(for current: SelectionConstraint, main: SelectedApps?) -> Self? {
+        guard current == original, let main else { return nil }
+        return Self(
+            original: original,
+            selection: selection.intersection(main.selection),
+            domains: CustomDomains.selectionToSave(domains, main: main.customDomains, enabled: current.customDomainsEnabled),
+            message: message
+        )
+    }
 }
 
 struct SelectAppsForGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EditAccess private var editState
     @Query private var selectedApps: [SelectedApps]
     @Query private var allSettings: [Settings]
 
     @Binding var selection: FamilyActivitySelection
     var customDomains: Binding<[String]>?
+    var retry: FailedSelectionRepair?
+    var failedRepair: Binding<FailedSelectionRepair?>?
     var saveBlockedMessage: LocalizedStringKey?
     var onSave: ((FamilyActivitySelection, [String]) -> SelectionSaveResult)?
 
@@ -25,7 +49,7 @@ struct SelectAppsForGroupSheet: View {
     @State private var sortedApps: [ApplicationToken] = []
     @State private var sortedDomains: [WebDomainToken] = []
     @State private var saveErrorMessage: String?
-    @State private var unblockAlert: UnblockAlert?
+    @State private var prepared = false
 
     private var mainSelection: FamilyActivitySelection? {
         selectedApps.first?.selection
@@ -47,6 +71,12 @@ struct SelectAppsForGroupSheet: View {
         !sortedCategories.isEmpty || !sortedApps.isEmpty || !sortedDomains.isEmpty || showsDomains
     }
 
+    private var original: SelectionConstraint {
+        SelectionConstraint(
+            selection: selection, customDomains: customDomains?.wrappedValue ?? [], customDomainsEnabled: customDomainsEnabled
+        )
+    }
+
     private var filteredDomains: [String] {
         CustomDomains.selectionToSave(workingDomains, main: mainDomains, enabled: customDomainsEnabled)
     }
@@ -54,12 +84,15 @@ struct SelectAppsForGroupSheet: View {
     var body: some View {
         NavigationStack {
             content
-                .bottomFooter {
+                .disabled(editState.isBlocked || saveBlockedMessage != nil)
+                .editProtectionBar(editState, unblockAllMessage: "Unblock all apps to edit selection.") {
                     if let saveBlockedMessage {
                         FooterMessage(text: saveBlockedMessage)
-                    } else if let saveErrorMessage {
-                        MessageView(message: saveErrorMessage, color: .red)
-                            .padding()
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if let saveErrorMessage {
+                        MessageView(message: saveErrorMessage, color: .red).padding()
                     }
                 }
                 .navigationTitle("Select Apps")
@@ -69,37 +102,27 @@ struct SelectAppsForGroupSheet: View {
                         Button("Cancel") { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done") {
-                            let domains = filteredDomains
-                            if let onSave {
-                                switch onSave(workingSelection, domains) {
-                                case .saved:
-                                    dismiss()
-                                case .blocked:
-                                    saveErrorMessage = nil
-                                case .failed(let message):
-                                    if let message {
-                                        saveErrorMessage = message
-                                    } else {
-                                        saveErrorMessage = nil
-                                        unblockAlert = .updateFailed
-                                    }
-                                }
-                            } else {
-                                selection = workingSelection
-                                customDomains?.wrappedValue = domains
-                                dismiss()
-                            }
-                        }
-                        .fontWeight(.semibold)
-                        .disabled(
-                            saveBlockedMessage != nil
-                                || (onSave != nil && workingSelection.isEmpty && (!showsDomains || filteredDomains.isEmpty))
-                        )
+                        Button("Done", action: save)
+                            .fontWeight(.semibold)
+                            .disabled(
+                                editState.isBlocked || saveBlockedMessage != nil
+                                    || (onSave != nil && workingSelection.isEmpty && (!showsDomains || filteredDomains.isEmpty))
+                            )
                     }
                 }
         }
-        .unblockAlert($unblockAlert)
+        .editUnblockHost()
+        .onChange(of: editState, initial: true) { _, state in
+            guard state == .requiresUnblockAll else { return }
+            if let saveErrorMessage {
+                failedRepair?.wrappedValue = FailedSelectionRepair(
+                    original: original, selection: workingSelection, domains: workingDomains, message: saveErrorMessage
+                )
+            } else if !prepared, let retry {
+                failedRepair?.wrappedValue = retry
+            }
+            dismiss()
+        }
         .onAppear(perform: prepare)
     }
 
@@ -151,18 +174,40 @@ struct SelectAppsForGroupSheet: View {
         }
     }
 
-    private func prepare() {
-        if let mainSelection, selection.isSubset(of: mainSelection) {
-            workingSelection = selection
-        } else {
-            workingSelection = FamilyActivitySelection()
+    private func save() {
+        guard !editState.isBlocked, saveBlockedMessage == nil else {
+            saveErrorMessage = String(localized: "Couldn't update your block. Try again.")
+            return
         }
+        if let onSave {
+            if case .failed(let message) = onSave(workingSelection, filteredDomains) {
+                saveErrorMessage = message
+                return
+            }
+        } else {
+            selection = workingSelection
+            customDomains?.wrappedValue = filteredDomains
+        }
+        saveErrorMessage = nil
+        dismiss()
+    }
+
+    private func prepare() {
+        guard !prepared, editState != .requiresUnblockAll else { return }
+        prepared = true
+        let retry = retry?.restored(for: original, main: selectedApps.first)
+        saveErrorMessage = retry?.message
         if let mainSelection {
+            if let retry {
+                workingSelection = retry.selection
+            } else if selection.isSubset(of: mainSelection) {
+                workingSelection = selection
+            }
             sortedCategories = mainSelection.categoryTokens.sortedStably
             sortedApps = mainSelection.applicationTokens.sortedStably
             sortedDomains = mainSelection.webDomainTokens.sortedStably
         }
-        workingDomains = customDomains?.wrappedValue ?? []
+        workingDomains = retry?.domains ?? original.customDomains
     }
 
     private func isSelected(_ token: some Hashable) -> Bool {
