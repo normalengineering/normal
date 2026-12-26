@@ -980,13 +980,13 @@
     "Invalid Key" : {
 
     },
-    "iOS may change how it identifies all your apps. Affected groups need updating. Affected schedules turn off immediately, even during a break. Apps may block again." : {
-
-    },
     "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again." : {
 
     },
-    "iOS may change how it identifies all your apps. You may need to select them again in your groups." : {
+    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again." : {
+
+    },
+    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups." : {
 
     },
     "iOS only tracks 20 schedules and timers at once, so this unblock may end up to 30 minutes late." : {

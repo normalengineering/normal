@@ -6,8 +6,10 @@ struct CustomDomainsTests {
     // MARK: - subset
 
     @Test func subsetKeepsOnlyMainDomainsPreservingOrder() {
-        let result = CustomDomains.subset(["b.com", "x.com", "a.com"], of: ["a.com", "b.com"])
-        #expect(result == ["b.com", "a.com"])
+        let result = CustomDomains.subset(
+            ["b.com", "x.com", "www.www.news.com", "a.com"], of: ["a.com", "news.com", "b.com"]
+        )
+        #expect(result == ["b.com", "www.www.news.com", "a.com"])
     }
 
     @Test func subsetIsEmptyWhenMainIsEmpty() {
@@ -29,6 +31,17 @@ struct CustomDomainsTests {
         #expect(!CustomDomains.needsResync([], main: ["a.com"]))
     }
 
+    @MainActor
+    @Test func anOlderWebsiteSpellingInAppSelectKeepsTheScheduleEnabled() throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["www.www.news.com"])
+        let schedule = try h.addSchedule([], domains: ["news.com"], from: (9, 0), minutes: 60, block: true)
+
+        h.openApp(at: h.at(9, 5))
+
+        #expect(schedule.isEnabled)
+        #expect(h.blockedDomains == ["news.com"])
+    }
+
     // MARK: - evaluateAdd
 
     @Test func evaluateAddRejectsInvalidInput() {
@@ -40,8 +53,9 @@ struct CustomDomainsTests {
         #expect(result == .added("example.com", overLimit: false))
     }
 
-    @Test func evaluateAddDetectsDuplicateAfterNormalizing() {
-        let result = CustomDomains.evaluateAdd("WWW.example.com", existing: ["example.com"], otherItemCount: 0)
+    @Test(arguments: ["example.com", "www.www.example.com"])
+    func evaluateAddDetectsDuplicateAfterNormalizing(existing: String) {
+        let result = CustomDomains.evaluateAdd("WWW.example.com", existing: [existing], otherItemCount: 0)
         #expect(result == .duplicate("example.com"))
     }
 

@@ -248,6 +248,28 @@ struct BlockingMigrationTests {
         #expect(h.blockedDomains == ["b.com"])
     }
 
+    @Test func legacyWebsiteAliasesShareManualActionsAndGroupBreaks() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["www.www.video.com", "news.com", "social.com"])
+        var state = ManualBlockState()
+        state.blockAll(h.main.selection, customDomains: ["social.com"], at: h.at(8))
+        state.customDomains.set(["www.video.com", "www.news.com"], blocked: true, at: h.at(8))
+        state.customDomains.set(["news.com"], blocked: false, at: h.at(8))
+        state.customDomains.set(["www.social.com"], blocked: false, at: h.at(8, 30))
+        let suite = "website-legacy-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        store.saveManualBlockState(state)
+        h.store.saveManualBlockState(try #require(store.loadManualBlockState()))
+
+        h.openApp(at: h.at(9))
+        #expect(h.blockedDomains == ["video.com", "news.com"])
+        try h.unblockGroupTimed(h.group([1], domains: ["www.www.video.com"]), .thirtyMinutes)
+        #expect(h.blockedDomains == ["news.com"])
+        h.wake(at: h.at(9, 30))
+        #expect(h.blockedDomains == ["video.com", "news.com"])
+    }
+
     @Test func manualStatePersistsThroughTheRealSharedStore() throws {
         let defaults = try #require(UserDefaults(suiteName: "manual-\(UUID().uuidString)"))
         let store = SharedStore(defaults: defaults)

@@ -20,7 +20,7 @@ nonisolated enum DomainNormalizer {
             host = String(host[..<colon])
         }
 
-        if host.hasPrefix("www.") {
+        while host.hasPrefix("www.") {
             host = String(host.dropFirst(4))
         }
 
