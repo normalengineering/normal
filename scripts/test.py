@@ -78,15 +78,26 @@ def read_test_cases(bundle):
     result = subprocess.run(
         ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle],
         stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        errors="replace",
     )
     if result.returncode != 0:
-        return {}
+        print(f"xcresulttool could not read {bundle} (exit {result.returncode})", file=sys.stderr)
+        if result.stderr:
+            print(result.stderr.strip(), file=sys.stderr)
+        return None
     return {
         unquote(node["nodeIdentifierURL"]).split("/Normal/", 1)[1]: node
         for node in walk(json.loads(result.stdout)["testNodes"])
         if node["nodeType"] == "Test Case"
     }
+
+
+def print_build_errors(log):
+    for line in dict.fromkeys(log.read_text(errors="replace").splitlines()):
+        if ": error:" in line:
+            print(line)
 
 
 def main():
@@ -127,6 +138,10 @@ def main():
         ).returncode
 
     cases = read_test_cases(bundle)
+    if cases is None:
+        if status != 0:
+            print_build_errors(log)
+        sys.exit(1)
     ran = [name for name, case in cases.items() if case["result"] != "Skipped"]
     failed = [name for name in ran if cases[name]["result"] == "Failed"]
     unmatched = [name for name in filters if not any(f"{test}/".startswith(f"{name}/") for test in ran)]
@@ -137,9 +152,7 @@ def main():
             if node["nodeType"] == "Failure Message":
                 print(f"  {node['name']}")
     if status != 0 and not failed:
-        for line in dict.fromkeys(log.read_text(errors="replace").splitlines()):
-            if ": error:" in line:
-                print(line)
+        print_build_errors(log)
     for name in unmatched:
         print(f"No test ran for {name}")
     success = status == 0 and not failed and not unmatched
