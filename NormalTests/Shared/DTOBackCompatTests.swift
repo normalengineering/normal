@@ -145,6 +145,7 @@ struct DTOBackCompatTests {
         #expect(decoded.scheduleEntries.isEmpty)
 
         var populated = decoded
+        populated.setScheduleIfNewer(ManualEntry(isBlocked: true, date: date), for: ["news.com"])
         let preserved = ManualEntry(isBlocked: false, date: date.addingTimeInterval(60), scheduleID: UUID())
         populated.setScheduleIfNewer(preserved, for: ["news.com"])
         let roundTripped = try PropertyListDecoder().decode(

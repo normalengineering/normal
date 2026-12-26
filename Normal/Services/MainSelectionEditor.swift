@@ -4,8 +4,10 @@ import SwiftData
 
 @MainActor
 struct MainSelectionEditor {
-    let screenTime: any ScreenTimeProviding
+    let screenTime: ScreenTimeService
     let timers: TimedUnblockService
+    let scheduleService: ScheduleService
+    let schedules: [BlockSchedule]
 
     func canOpenPicker() -> Bool {
         timers.withLock { canEdit(at: timers.now) } == true
@@ -18,15 +20,25 @@ struct MainSelectionEditor {
     }
 
     func save(_ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings) -> Bool {
-        let old = main.effectiveConstraint(customDomainsEnabled: settings.enableCustomDomains)
         let new = SelectionConstraint(
             selection: selection,
             customDomains: domains,
             customDomainsEnabled: settings.enableCustomDomains
         )
+        return apply(new, main: main, settings: settings)
+    }
+
+    func setCustomDomainsEnabled(_ enabled: Bool, main: SelectedApps?, settings: Settings) -> Bool {
+        let new = SelectionConstraint(main: main, customDomainsEnabled: enabled)
+        return apply(new, main: main, settings: settings)
+    }
+
+    private func apply(_ new: SelectionConstraint, main: SelectedApps?, settings: Settings) -> Bool {
+        let old = SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
         guard new != old else { return true }
-        guard let data = try? selection.toData() else { return false }
+        guard let data = try? new.selection.toData() else { return false }
         var stopped: [String] = []
+        var disabled: [BlockSchedule] = []
         let saved = timers.withLock {
             let now = timers.now
             let timer = timers.activeStoredMainTimer(at: now)
@@ -35,16 +47,26 @@ struct MainSelectionEditor {
             }
             guard new.onlyAddsWebsites(to: old) || canEdit(at: now) else { return false }
 
-            let previousUpdate = main.lastUpdated
-            main.selection = selection
-            main.customDomains = domains
-            main.lastUpdated = now
+            let previousUpdate = main?.lastUpdated
+            let listChanged = new.selection != old.selection || new.customDomains != old.customDomains
+            if listChanged {
+                main?.selection = new.selection
+                main?.customDomains = new.customDomains
+                main?.lastUpdated = now
+            }
+            settings.enableCustomDomains = new.customDomainsEnabled
             do {
-                try main.modelContext?.save()
+                disabled = try scheduleService.saveSelection(
+                    new, replacing: old, schedules: schedules, in: main?.modelContext ?? settings.modelContext,
+                    screenTimeService: screenTime, at: now
+                )
             } catch {
-                main.selection = old.selection
-                main.customDomains = old.customDomains
-                main.lastUpdated = previousUpdate
+                if listChanged, let main, let previousUpdate {
+                    main.selection = old.selection
+                    main.customDomains = old.customDomains
+                    main.lastUpdated = previousUpdate
+                }
+                settings.enableCustomDomains = old.customDomainsEnabled
                 return false
             }
 
@@ -56,8 +78,10 @@ struct MainSelectionEditor {
                 }
             }
 
-            return screenTime.updateMainList(from: old, to: new, mainUnblockStart: timer?.effectiveStartDate, at: now)
+            screenTime.updateMainList(from: old, to: new, mainUnblockStart: timer?.effectiveStartDate, at: now)
+            return true
         }
+        if !disabled.isEmpty { scheduleService.stopAllMonitoring(disabled) }
         if !stopped.isEmpty { timers.stopMonitoring(activityNames: stopped) }
         return saved == true
     }

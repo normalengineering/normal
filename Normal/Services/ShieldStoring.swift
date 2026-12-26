@@ -22,9 +22,6 @@ extension ShieldStoring {
         currentShields().isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        !currentShields().customDomains.isEmpty
-    }
 }
 
 extension ShieldPlan {

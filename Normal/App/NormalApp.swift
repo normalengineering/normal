@@ -54,7 +54,7 @@ struct NormalApp: App {
                     id: UITestSupport.seedGroupID,
                     name: "Test Group",
                     selection: UITestSupport.groupSelection,
-                    customDomains: UITestSupport.crowdedSelections ? UITestSupport.crowdedDomains : []
+                    customDomains: UITestSupport.savedDomains
                 )
                 context.insert(group)
                 context.insert(Key(name: "Group Key", type: .qr, rawValue: "GROUP-VALUE", groupID: group.id))
@@ -73,15 +73,15 @@ struct NormalApp: App {
                 context.insert(
                     BlockSchedule(
                         name: "Test Schedule",
-                        selection: FamilyActivitySelection(),
+                        selection: UITestSupport.hiddenWebsite ? UITestSupport.savedSelection : FamilyActivitySelection(),
                         startHour: 9,
                         startMinute: 0,
                         durationMinutes: 60,
                         weekdays: [2, 3, 4, 5, 6],
-                        shouldBlock: true,
+                        shouldBlock: !UITestSupport.hiddenWebsite,
                         isTimed: false,
                         isEnabled: true,
-                        customDomains: UITestSupport.crowdedSelections ? UITestSupport.crowdedDomains : []
+                        customDomains: UITestSupport.savedDomains
                     ))
             }
             if UITestSupport.seedUsageLimit {

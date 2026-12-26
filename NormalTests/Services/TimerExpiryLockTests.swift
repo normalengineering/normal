@@ -542,7 +542,8 @@ struct TimerExpiryLockTests {
         store.timedUnblocks = []
 
         let main = SelectedApps(selection: initialSelection, customDomains: ["a.com"])
-        let editor = MainSelectionEditor(screenTime: screenTime, timers: service)
+        let editor = MainSelectionEditor(
+            screenTime: screenTime, timers: service, scheduleService: ScheduleService(activityCenter: activity, sharedStore: store), schedules: [])
         #expect(!editor.save(main, selection: updatedSelection, domains: [], settings: Settings()))
         #expect(main.selection == initialSelection)
 

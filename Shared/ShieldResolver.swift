@@ -6,6 +6,7 @@ nonisolated struct ManualEntry: Codable, Equatable {
     let isBlocked: Bool
     let date: Date
     var scheduleID: UUID?
+    var inferredFromLegacyUnblock: Bool?
 
     func supersedes(_ other: ManualEntry) -> Bool {
         date > other.date || (date == other.date && isBlocked)
@@ -26,7 +27,7 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
 
     private(set) var baseline = ManualEntry(isBlocked: false, date: .distantPast)
     private(set) var entries: [Token: ManualEntry] = [:]
-    private(set) var scheduleEntries: [Token: ManualEntry] = [:]
+    private(set) var scheduleEntries: [UUID?: [Token: ManualEntry]] = [:]
 
     init() {}
 
@@ -36,10 +37,9 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         let stored = try container.decode([StoredEntry].self, forKey: .entries)
         entries = Dictionary(stored.map { ($0.token, $0.entry) }, uniquingKeysWith: { _, latest in latest })
         let storedSchedule = try container.decodeIfPresent([StoredEntry].self, forKey: .scheduleEntries) ?? []
-        scheduleEntries = Dictionary(
-            storedSchedule.map { ($0.token, $0.entry) },
-            uniquingKeysWith: { _, latest in latest }
-        )
+        for stored in storedSchedule {
+            setScheduleIfNewer(stored.entry, for: [stored.token])
+        }
     }
 
     func encode(to encoder: Encoder) throws {
@@ -48,7 +48,9 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         try container.encode(entries.map { StoredEntry(token: $0.key, entry: $0.value) }, forKey: .entries)
         if !scheduleEntries.isEmpty {
             try container.encode(
-                scheduleEntries.map { StoredEntry(token: $0.key, entry: $0.value) },
+                scheduleEntries.values.flatMap { group in
+                    group.map { StoredEntry(token: $0.key, entry: $0.value) }
+                },
                 forKey: .scheduleEntries
             )
         }
@@ -64,24 +66,60 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
 
     mutating func set(_ tokens: some Sequence<Token>, blocked: Bool, at date: Date) {
         let next = ManualEntry(isBlocked: blocked, date: date)
-        for token in tokens {
+        let updated = Set(tokens)
+        for token in updated {
             entries[token] = next
-            if let preserved = scheduleEntries[token], next.supersedes(preserved) {
-                scheduleEntries.removeValue(forKey: token)
-            }
+        }
+        discardScheduleEntries { token, entry in
+            updated.contains(token) && next.supersedes(entry)
         }
     }
 
     mutating func setScheduleIfNewer(_ next: ManualEntry, for tokens: some Sequence<Token>) {
         for token in tokens {
-            if let current = scheduleEntries[token], !next.supersedes(current) { continue }
-            scheduleEntries[token] = next
+            if let current = scheduleEntries[next.scheduleID]?[token], !next.supersedes(current) { continue }
+            scheduleEntries[next.scheduleID, default: [:]][token] = next
+        }
+    }
+
+    mutating func inferLegacyBlocks(_ tokens: Set<Token>) {
+        for token in tokens where entries[token] == nil {
+            entries[token] = ManualEntry(isBlocked: true, date: .distantPast, inferredFromLegacyUnblock: true)
+        }
+    }
+
+    mutating func confirmLegacyBlocks(in selection: Set<Token>) {
+        for (token, entry) in entries where entry.inferredFromLegacyUnblock == true {
+            if selection.contains(token) {
+                entries[token]?.inferredFromLegacyUnblock = nil
+            } else {
+                entries.removeValue(forKey: token)
+            }
+        }
+    }
+
+    mutating func discardSchedules(_ ids: Set<UUID>) {
+        for id in ids { scheduleEntries[id] = nil }
+    }
+
+    mutating func retireSchedule(_ id: UUID) {
+        guard let retired = scheduleEntries.removeValue(forKey: id) else { return }
+        for (token, var entry) in retired {
+            entry.scheduleID = nil
+            setScheduleIfNewer(entry, for: [token])
         }
     }
 
     mutating func clearScheduleUnblocks(for id: UUID) {
-        scheduleEntries = scheduleEntries.filter { _, entry in
-            entry.isBlocked || entry.scheduleID != id
+        discardScheduleEntries { _, entry in
+            !entry.isBlocked && entry.scheduleID == id
+        }
+    }
+
+    private mutating func discardScheduleEntries(where discard: (Token, ManualEntry) -> Bool) {
+        scheduleEntries = scheduleEntries.compactMapValues { group in
+            let kept = group.filter { !discard($0.key, $0.value) }
+            return kept.isEmpty ? nil : kept
         }
     }
 
@@ -93,10 +131,11 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
     }
 
     mutating func remove(_ tokens: some Sequence<Token>) {
-        for token in tokens {
+        let removed = Set(tokens)
+        for token in removed {
             entries.removeValue(forKey: token)
-            scheduleEntries.removeValue(forKey: token)
         }
+        discardScheduleEntries { token, _ in removed.contains(token) }
     }
 }
 
@@ -140,6 +179,13 @@ nonisolated struct ManualBlockState: Codable, Equatable {
 
     mutating func unblock(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
         set(selection, customDomains: domains, blocked: false, at: date)
+    }
+
+    mutating func retireSchedule(_ id: UUID) {
+        applications.retireSchedule(id)
+        webDomains.retireSchedule(id)
+        categories.retireSchedule(id)
+        customDomains.retireSchedule(id)
     }
 
     mutating func clearScheduleUnblocks(for id: UUID) {
@@ -263,8 +309,8 @@ nonisolated enum ShieldResolver {
                 (try? FamilyActivitySelection.fromData(unblock.selectionData)) ?? FamilyActivitySelection()
             restored.formUnion(selection, customDomains: unblock.customDomains)
         }
+        var repaired = ShieldPlan()
         if !scheduleOverrideActive {
-            var repaired = ShieldPlan()
             var scheduleBlocked = ShieldPlan()
             for schedule in enabledSchedules {
                 guard let selection = try? FamilyActivitySelection.fromData(schedule.selectionData) else { continue }
@@ -278,7 +324,6 @@ nonisolated enum ShieldResolver {
             repaired.webDomains.subtract(scheduleBlocked.webDomains)
             repaired.categories.subtract(scheduleBlocked.categories)
             repaired.customDomains.subtract(scheduleBlocked.customDomains)
-            restored.formUnion(repaired.selection, customDomains: Array(repaired.customDomains))
         }
         restored.applications.subtract(current.applications)
         restored.webDomains.subtract(current.webDomains)
@@ -290,6 +335,10 @@ nonisolated enum ShieldResolver {
         let shieldedSince = scheduleOverrideActive ? (scheduleOverrideSince ?? date) : .distantPast
         state.blockAll(current.selection, customDomains: Array(current.customDomains), at: shieldedSince)
         state.block(restored.selection, customDomains: Array(restored.customDomains), at: .distantPast)
+        state.applications.inferLegacyBlocks(repaired.applications)
+        state.webDomains.inferLegacyBlocks(repaired.webDomains)
+        state.categories.inferLegacyBlocks(repaired.categories)
+        state.customDomains.inferLegacyBlocks(repaired.customDomains)
         let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
             !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
         }
@@ -377,8 +426,11 @@ nonisolated enum ShieldResolver {
         _ claims: [Claim],
         _ tokens: KeyPath<Claim, Set<Token>>
     ) -> Set<Token> {
+        let preserved = manual.scheduleEntries.values.reduce(into: [Token: ManualEntry]()) { latest, group in
+            latest.merge(group) { $0.supersedes($1) ? $0 : $1 }
+        }
         var candidates = Set(manual.entries.keys)
-        candidates.formUnion(manual.scheduleEntries.keys)
+        candidates.formUnion(preserved.keys)
         for claim in claims {
             candidates.formUnion(claim[keyPath: tokens])
         }
@@ -386,8 +438,8 @@ nonisolated enum ShieldResolver {
             let covering = claims.filter { $0.coversEverything || $0[keyPath: tokens].contains(token) }
             let timedUnblocks = covering.filter(\.isTimedUnblock)
             var winner = manual.entry(for: token)
-            if timedUnblocks.isEmpty, let preserved = manual.scheduleEntries[token], preserved.supersedes(winner) {
-                winner = preserved
+            if timedUnblocks.isEmpty, let entry = preserved[token], entry.supersedes(winner) {
+                winner = entry
             }
             for claim in timedUnblocks.isEmpty ? covering : timedUnblocks {
                 let candidate = ManualEntry(isBlocked: claim.isBlocked, date: claim.date)

@@ -35,10 +35,12 @@ struct SelectAppsForGroupSheet: View {
         selectedApps.first?.customDomains ?? []
     }
 
+    private var customDomainsEnabled: Bool {
+        allSettings.first?.enableCustomDomains ?? false
+    }
+
     private var showsDomains: Bool {
-        customDomains != nil
-            && (allSettings.first?.enableCustomDomains ?? false)
-            && !mainDomains.isEmpty
+        customDomains != nil && customDomainsEnabled && !mainDomains.isEmpty
     }
 
     private var hasContent: Bool {
@@ -46,7 +48,7 @@ struct SelectAppsForGroupSheet: View {
     }
 
     private var filteredDomains: [String] {
-        CustomDomains.subset(workingDomains, of: mainDomains)
+        CustomDomains.selectionToSave(workingDomains, main: mainDomains, enabled: customDomainsEnabled)
     }
 
     var body: some View {
@@ -160,7 +162,7 @@ struct SelectAppsForGroupSheet: View {
             sortedApps = mainSelection.applicationTokens.sortedStably
             sortedDomains = mainSelection.webDomainTokens.sortedStably
         }
-        workingDomains = CustomDomains.subset(customDomains?.wrappedValue ?? [], of: mainDomains)
+        workingDomains = customDomains?.wrappedValue ?? []
     }
 
     private func isSelected(_ token: some Hashable) -> Bool {

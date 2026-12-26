@@ -577,7 +577,8 @@ struct UsageLimitServiceTests {
                 isEnabled: true
             )
         }
-        schedules.registerAll(nineteen, screenTimeService: FakeScreenTimeService())
+        schedules.registerAll(
+            nineteen, selection: SelectionConstraint(main: nil, customDomainsEnabled: false), screenTimeService: FakeScreenTimeService())
         let limit = UsageLimit(selection: TokenFixtures.selection(apps: [1]), minutesPerDay: 30, createdAt: day)
 
         limits.registerAll([limit], config: config, on: day)
@@ -585,7 +586,8 @@ struct UsageLimitServiceTests {
         #expect(limits.registrationFailure == .tooManyActivities)
 
         nineteen[0].isEnabled = false
-        schedules.registerAll(nineteen, screenTimeService: FakeScreenTimeService())
+        schedules.registerAll(
+            nineteen, selection: SelectionConstraint(main: nil, customDomainsEnabled: false), screenTimeService: FakeScreenTimeService())
         limits.registerAll([limit], config: config, on: day)
         #expect(center.monitoredActivityNames.contains(usageActivity.rawValue))
         #expect(limits.registrationFailure == nil)

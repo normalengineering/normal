@@ -1,5 +1,6 @@
 import FamilyControls
 import Foundation
+import SwiftData
 
 struct SelectionConstraint: Equatable {
     let selection: FamilyActivitySelection
@@ -21,6 +22,10 @@ struct SelectionConstraint: Equatable {
             && domains.isStrictSuperset(of: old.domains)
     }
 
+    func needsSync(_ schedule: BlockSchedule) -> Bool {
+        needsSync(selection: schedule.selection, customDomains: schedule.customDomains)
+    }
+
     func needsSync(selection otherSelection: FamilyActivitySelection, customDomains otherDomains: [String]) -> Bool {
         if !otherSelection.isSubset(of: selection) {
             return true
@@ -33,11 +38,16 @@ struct SelectionConstraint: Equatable {
 
 }
 
-extension SelectedApps {
-    func effectiveConstraint(customDomainsEnabled: Bool) -> SelectionConstraint {
-        SelectionConstraint(
-            selection: selection,
-            customDomains: customDomains,
+extension SelectionConstraint {
+    init(in context: ModelContext, customDomainsEnabled: Bool) throws {
+        let main = try context.fetch(FetchDescriptor<SelectedApps>()).first
+        self.init(main: main, customDomainsEnabled: customDomainsEnabled)
+    }
+
+    init(main: SelectedApps?, customDomainsEnabled: Bool) {
+        self.init(
+            selection: main?.selection ?? FamilyActivitySelection(),
+            customDomains: main?.customDomains ?? [],
             customDomainsEnabled: customDomainsEnabled
         )
     }

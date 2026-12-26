@@ -582,6 +582,44 @@ final class BlockingUITests: XCTestCase {
         XCTAssertTrue(app.switches["schedule.enabledToggle"].exists, "Schedule enable toggle should exist")
     }
 
+    func testReenablingWebsitesChecksSitesKeptDuringAppRepairsAndScheduleEdits() {
+        let app = launch([
+            "-uiTestSeedSchedule", "-uiTestSeedGroupKey", "-uiTestHiddenWebsite", "-uiTestReplacedSelection",
+        ])
+        app.mainTab("Schedules").tap()
+        app.staticTexts["Test Schedule"].tap()
+        app.buttons["Update"].tap()
+        app.mainTab("Groups").tap()
+        app.staticTexts["Test Group"].tap()
+        app.cells.buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        require(app.buttons["group.blockButton"], "Choosing an available app should repair the group")
+        app.staticTexts["Test Group"].tap()
+        app.buttons["Update"].tap()
+
+        app.buttons["nav.settings"].tap()
+        let toggle = app.switches["Enable Custom Websites"]
+        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
+        tapSwitch(toggle)
+        requireValue("1", of: toggle, "Custom Websites should be on again")
+        app.buttons["Close"].tap()
+
+        require(app.staticTexts["Needs Update"], "The repaired group should still have its missing website")
+        app.mainTab("Schedules").tap()
+        require(app.staticTexts["OFF"], "The retained website is missing from App Select")
+    }
+
+    func testCustomWebsitesCannotBeTurnedOffWhileOnlyAppsAreBlocked() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestStartBlocked"])
+        app.buttons["nav.settings"].tap()
+        require(app.switches["Prevent App Deletion on Block All"], "Settings should open")
+        let toggle = app.switches["Enable Custom Websites"]
+        for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+        require(toggle, "Settings should show the Custom Websites toggle")
+        XCTAssertEqual(toggle.value as? String, "1", "Starts on")
+        XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
+    }
+
     func testWebsiteOnlyScheduleCanBeCreated() {
         let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 
@@ -658,6 +696,7 @@ final class BlockingUITests: XCTestCase {
         app.mainTab("Schedules").tap()
         let card = app.staticTexts["Test Schedule"]
         require(card, "Seeded schedule card should render")
+        require(app.staticTexts["OFF"], "A schedule with missing websites should be off on launch")
         card.tap()
 
         require(app.navigationBars["Schedule"], "Needs-sync schedule should open read-only while blocked")

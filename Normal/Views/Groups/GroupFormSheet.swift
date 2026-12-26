@@ -104,7 +104,7 @@ struct GroupFormSheet: View {
     }
 
     private var storedCustomDomains: [String] {
-        CustomDomains.subset(customDomains, of: availableDomains)
+        CustomDomains.selectionToSave(customDomains, main: availableDomains, enabled: customDomainsEnabled)
     }
 
     private var effectiveCustomDomains: [String] {
