@@ -19,6 +19,7 @@ final class ScreenTimeService: ScreenTimeProviding {
     private let logger = Logger(subsystem: "com.normalengineering.normal", category: "ScreenTime")
 
     private static let authorizedKey = "hasAuthorizedFamilyControls"
+    private static let pendingStartFreshKey = "pendingStartFresh"
 
     init(
         defaults: UserDefaults = .standard,
@@ -95,20 +96,20 @@ final class ScreenTimeService: ScreenTimeProviding {
         return authorizationState == .authorized
     }
 
-    func enablePreventAppDelete() {
+    func enablePreventAppDelete() -> Bool {
         reconcile { $0.setAppDeletionBlocked(true, at: clock()) }
     }
 
-    func disablePreventAppDelete(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
+    func disablePreventAppDelete(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
     }
 
     func blockAll(
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
         reconcile { state in
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
@@ -118,7 +119,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         reconcile { state in
             let now = clock()
             state.unblockAll(at: now)
@@ -128,11 +129,11 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    func block(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.block(selection, customDomains: customDomains, at: clock()) }
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 
@@ -142,7 +143,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         to new: FamilyActivitySelection,
         customDomains newDomains: [String],
         addedBlockedAsOf addedDate: Date
-    ) {
+    ) -> Bool {
         reconcile { state in
             state.unblock(
                 old.subtracting(new),
@@ -157,41 +158,53 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func removeAllRestrictions() {
-        reconcile { state in
-            let now = clock()
-            state.unblockAll(at: now)
-            state.setAppDeletionBlocked(false, at: now)
+    func removeAllRestrictions() -> Bool {
+        let cleared =
+            SharedFileLock.withLock(at: sharedStore.lockURL) {
+                sharedStore.setAdultContentEnabled(false)
+                _ = reconcile { state in
+                    let now = clock()
+                    state.unblockAll(at: now)
+                    state.setAppDeletionBlocked(false, at: now)
+                }
+                shield.clearAllSettings()
+                notifyUpdate()
+                return true
+            } ?? false
+        if !cleared {
+            notifyUpdate()
         }
-        sharedStore.setAdultContentEnabled(false)
-        shield.clearAllSettings()
-        notifyUpdate()
+        return cleared
     }
 
-    func blockAdultContent() {
-        setAdultContentEnabled(true)
+    func blockAdultContent() -> Bool {
+        applySharedFlag { sharedStore.setAdultContentEnabled(true) }
     }
 
-    func allowAdultContent(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        setAdultContentEnabled(false)
+    func allowAdultContent(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return applySharedFlag { sharedStore.setAdultContentEnabled(false) }
     }
 
-    private func setAdultContentEnabled(_ enabled: Bool) {
-        sharedStore.setAdultContentEnabled(enabled)
-        reconcile()
+    func setHidingBlockedApps(_ hidden: Bool) -> Bool {
+        applySharedFlag { sharedStore.setHideBlockedAppsEnabled(hidden) }
     }
 
-    func setHidingBlockedApps(_ hidden: Bool) {
-        sharedStore.setHideBlockedAppsEnabled(hidden)
-        reconcile()
-    }
-
-    func startFresh() {
-        reconcile { state in
-            state = ManualBlockState()
-            state.setAppDeletionBlocked(false, at: clock())
+    private func applySharedFlag(_ write: () -> Void) -> Bool {
+        let applied =
+            SharedFileLock.withLock(at: sharedStore.lockURL) {
+                write()
+                return reconcile()
+            } ?? false
+        if !applied {
+            notifyUpdate()
         }
+        return applied
+    }
+
+    func startFresh() -> Bool {
+        defaults.set(true, forKey: Self.pendingStartFreshKey)
+        return reconcile()
     }
 
     @discardableResult
@@ -201,13 +214,22 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     @discardableResult
     private func reconcile(at date: Date? = nil, _ update: (inout ManualBlockState) -> Void) -> Bool {
+        let needsFreshStart = defaults.bool(forKey: Self.pendingStartFreshKey)
         let plan = ShieldReconciler.reconcile(
             sharedStore: sharedStore,
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
-            at: date ?? clock(),
-            update: update
-        )
+            at: date ?? clock()
+        ) { state in
+            if needsFreshStart {
+                state = ManualBlockState()
+                state.setAppDeletionBlocked(false, at: clock())
+            }
+            update(&state)
+        }
+        if plan != nil, needsFreshStart {
+            defaults.set(false, forKey: Self.pendingStartFreshKey)
+        }
         CallbackLog.record(
             "app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, shields.lock unavailable")"
         )

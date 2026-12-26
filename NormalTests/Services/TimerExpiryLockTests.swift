@@ -299,7 +299,7 @@ struct TimerExpiryLockTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
 
-        screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
+        _ = screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
         now = base.addingTimeInterval(60)
         try service.startMain(duration: .fifteenMinutes, selection: selection, screenTimeService: screenTime)
         let expectedEnd = try #require(service.mainUnblockEndDate)
@@ -345,7 +345,7 @@ struct TimerExpiryLockTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
 
-        screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
+        _ = screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false)
         try service.startMain(duration: .fifteenMinutes, selection: selection, screenTimeService: screenTime)
         let endDate = try #require(service.mainUnblockEndDate)
 
@@ -526,7 +526,13 @@ struct TimerExpiryLockTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
 
-        screenTime.blockAll(selection: initialSelection, customDomains: ["a.com"], blockAllPreventsAppDelete: false)
+        #expect(
+            screenTime.blockAll(
+                selection: initialSelection,
+                customDomains: ["a.com"],
+                blockAllPreventsAppDelete: false
+            )
+        )
         try service.startMain(
             duration: .fifteenMinutes,
             selection: initialSelection,
@@ -535,7 +541,7 @@ struct TimerExpiryLockTests {
         )
         store.timedUnblocks = []
 
-        service.updateMainSelection(updatedSelection, customDomains: [], screenTimeService: screenTime)
+        #expect(service.updateMainSelection(updatedSelection, customDomains: [], screenTimeService: screenTime))
 
         #expect(!service.isMainUnblockActive)
         #expect(store.timedUnblocks.isEmpty)
@@ -562,7 +568,7 @@ struct TimerExpiryLockTests {
         )
         store.timedUnblocks = []
 
-        service.updateGroupSelection(groupId: groupID, selection: TokenFixtures.selection(apps: [2]))
+        #expect(service.updateGroupSelection(groupId: groupID, selection: TokenFixtures.selection(apps: [2])))
 
         #expect(!service.isGroupUnblockActive(groupId: groupID))
         #expect(store.timedUnblocks.isEmpty)

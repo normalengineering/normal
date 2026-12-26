@@ -10,12 +10,14 @@ struct SelectAppsForGroupSheet: View {
 
     @Binding var selection: FamilyActivitySelection
     var customDomains: Binding<[String]>?
+    var onCommit: ((FamilyActivitySelection, [String]) -> Bool)?
 
     @State private var workingSelection = FamilyActivitySelection()
     @State private var workingDomains: [String] = []
     @State private var sortedCategories: [ActivityCategoryToken] = []
     @State private var sortedApps: [ApplicationToken] = []
     @State private var sortedDomains: [WebDomainToken] = []
+    @State private var unblockAlert: UnblockAlert?
 
     private var mainSelection: FamilyActivitySelection? {
         selectedApps.first?.selection
@@ -46,14 +48,22 @@ struct SelectAppsForGroupSheet: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
-                            selection = workingSelection
-                            customDomains?.wrappedValue = workingDomains
+                            if let onCommit {
+                                guard onCommit(workingSelection, workingDomains) else {
+                                    unblockAlert = .updateFailed
+                                    return
+                                }
+                            } else {
+                                selection = workingSelection
+                                customDomains?.wrappedValue = workingDomains
+                            }
                             dismiss()
                         }
                         .fontWeight(.semibold)
                     }
                 }
         }
+        .unblockAlert($unblockAlert)
         .onAppear(perform: prepare)
     }
 

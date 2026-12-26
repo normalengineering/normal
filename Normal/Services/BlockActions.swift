@@ -15,14 +15,20 @@ enum BlockActions {
         settings: Settings,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
-        timedUnblockService.clearAll()
-        screenTimeService.blockAll(
-            selection: mainSelection.selection,
-            customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
-            blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
-        )
+    ) -> Bool {
+        let stoppedActivities: [String]? = timedUnblockService.withLock {
+            let previousStored = timedUnblockService.clearStoredTimers()
+            _ = screenTimeService.blockAll(
+                selection: mainSelection.selection,
+                customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
+                blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
+            )
+            return previousStored
+        }
+        guard let stoppedActivities else { return false }
+        timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
         playHaptic()
+        return true
     }
 
     static func blockGroup(
@@ -30,13 +36,19 @@ enum BlockActions {
         settings: Settings,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
+    ) -> Bool {
         let customDomains = settings.enableCustomDomains ? group.customDomains : []
-        if timedUnblockService.isGroupUnblockActive(groupId: group.id) {
-            timedUnblockService.cancelGroup(groupId: group.id)
+        let stoppedActivity: String?? = timedUnblockService.withLock {
+            let canceledActivity = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
+            _ = screenTimeService.block(selection: group.selection, customDomains: customDomains)
+            return canceledActivity
         }
-        screenTimeService.block(selection: group.selection, customDomains: customDomains)
+        guard let stoppedActivity else { return false }
+        if let stoppedActivity {
+            timedUnblockService.stopMonitoring(activityNames: [stoppedActivity])
+        }
         playHaptic()
+        return true
     }
 
     @discardableResult
@@ -57,7 +69,9 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            screenTimeService.unblockPermanently(grant, settings: settings)
+            guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                throw BlockActionError.reconciliationFailed
+            }
             timing = .exact
         }
         playHaptic()
@@ -69,13 +83,22 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
         scheduleService: ScheduleService,
-        usageLimitService: UsageLimitService
-    ) {
-        timedUnblockService.clearAll()
-        scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
-        usageLimitService.overrideToday()
-        screenTimeService.removeAllRestrictions()
+        usageLimitService: UsageLimitService,
+        recordUse: () -> Void
+    ) -> Bool {
+        let stoppedTimers: [String]? = timedUnblockService.withLock {
+            recordUse()
+            let timerNames = timedUnblockService.clearStoredTimers()
+            scheduleService.disableAllStored(schedules)
+            usageLimitService.overrideToday()
+            _ = screenTimeService.removeAllRestrictions()
+            return timerNames
+        }
+        guard let stoppedTimers else { return false }
+        timedUnblockService.stopMonitoring(activityNames: stoppedTimers)
+        scheduleService.stopAllMonitoring(schedules)
         playHaptic()
+        return true
     }
 
     private static func playHaptic() {

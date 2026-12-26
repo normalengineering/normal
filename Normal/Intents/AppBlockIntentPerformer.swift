@@ -37,12 +37,16 @@ final class AppBlockIntentPerformer: BlockIntentPerforming {
             intents.screenTimeService.blockStatus(of: .all(mainSelection), settings: settings) == .all
             && intents.timedUnblockService.activeUnblocks.isEmpty
 
-        BlockActions.blockAll(
-            mainSelection: mainSelection,
-            settings: settings,
-            screenTimeService: intents.screenTimeService,
-            timedUnblockService: intents.timedUnblockService
-        )
+        guard
+            BlockActions.blockAll(
+                mainSelection: mainSelection,
+                settings: settings,
+                screenTimeService: intents.screenTimeService,
+                timedUnblockService: intents.timedUnblockService
+            )
+        else {
+            throw BlockIntentError.blockFailed
+        }
         syncExternalSurfaces(settings: settings)
         return BlockOutcome(name: String(localized: "All Apps"), wasAlreadyBlocked: wasAlreadyBlocked)
     }
@@ -55,12 +59,16 @@ final class AppBlockIntentPerformer: BlockIntentPerforming {
             intents.screenTimeService.blockStatus(of: .group(group), settings: settings) == .all
             && !intents.timedUnblockService.isGroupUnblockActive(groupId: id)
 
-        BlockActions.blockGroup(
-            group,
-            settings: settings,
-            screenTimeService: intents.screenTimeService,
-            timedUnblockService: intents.timedUnblockService
-        )
+        guard
+            BlockActions.blockGroup(
+                group,
+                settings: settings,
+                screenTimeService: intents.screenTimeService,
+                timedUnblockService: intents.timedUnblockService
+            )
+        else {
+            throw BlockIntentError.blockFailed
+        }
         syncExternalSurfaces(settings: settings)
         return BlockOutcome(name: group.name, wasAlreadyBlocked: wasAlreadyBlocked)
     }

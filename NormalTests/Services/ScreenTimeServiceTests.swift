@@ -34,68 +34,68 @@ struct ScreenTimeServiceTests {
 
     @Test func blockAllWithSettingOnPreventsAppDelete() {
         let (service, shields) = makeService()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
         #expect(shields.currentShields().applications == [TokenFixtures.app(1)])
         #expect(service.isAppDeleteDisabled)
     }
 
     @Test func blockAllWithSettingOffLeavesAppDeleteUntouched() {
         let (service, shields) = makeService()
-        service.enablePreventAppDelete()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: false)
+        _ = service.enablePreventAppDelete()
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: false)
         #expect(shields.currentShields().applications == [TokenFixtures.app(1)])
         #expect(service.isAppDeleteDisabled)
     }
 
     @Test func unblockAllWithSettingOnAllowsAppDelete() {
         let (service, shields) = makeService()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
-        service.unblockAll(blockAllPreventsAppDelete: true)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
+        _ = service.unblockAll(blockAllPreventsAppDelete: true)
         #expect(shields.currentShields().applications.isEmpty)
         #expect(!service.isAppDeleteDisabled)
     }
 
     @Test func unblockAllWithSettingOffLeavesAppDeleteUntouched() {
         let (service, shields) = makeService()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
-        service.unblockAll(blockAllPreventsAppDelete: false)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
+        _ = service.unblockAll(blockAllPreventsAppDelete: false)
         #expect(shields.currentShields().applications.isEmpty)
         #expect(service.isAppDeleteDisabled)
     }
 
     @Test func adultContentFilterFollowsTheSetting() {
         let (service, shields) = makeService()
-        service.blockAdultContent()
+        _ = service.blockAdultContent()
         #expect(shields.currentShields().blocksAdultContent)
         #expect(service.isAdultContentBlocked)
-        service.allowAdultContent(KeyProof(keyGroupID: nil))
+        _ = service.allowAdultContent(KeyProof(keyGroupID: nil))
         #expect(!shields.currentShields().blocksAdultContent)
         #expect(!service.isAdultContentBlocked)
     }
 
     @Test func groupKeyCannotTurnOffAppWideProtections() {
         let (service, shields) = makeService()
-        service.enablePreventAppDelete()
-        service.blockAdultContent()
+        _ = service.enablePreventAppDelete()
+        _ = service.blockAdultContent()
         let groupProof = KeyProof(keyGroupID: UUID())
 
-        service.disablePreventAppDelete(groupProof)
-        service.allowAdultContent(groupProof)
+        _ = service.disablePreventAppDelete(groupProof)
+        _ = service.allowAdultContent(groupProof)
 
         #expect(service.isAppDeleteDisabled)
         #expect(shields.currentShields().blocksAdultContent)
 
-        service.disablePreventAppDelete(KeyProof(keyGroupID: nil))
+        _ = service.disablePreventAppDelete(KeyProof(keyGroupID: nil))
         #expect(!service.isAppDeleteDisabled)
     }
 
     @Test func adultContentFilterIsIndependentOfBlockAll() {
         let (service, shields) = makeService()
-        service.blockAdultContent()
+        _ = service.blockAdultContent()
         #expect(service.activeShieldCount() == 0)
 
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
-        service.unblockAll(blockAllPreventsAppDelete: true)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
+        _ = service.unblockAll(blockAllPreventsAppDelete: true)
 
         #expect(shields.currentShields().blocksAdultContent)
         #expect(service.activeShieldCount() == 0)
@@ -103,10 +103,10 @@ struct ScreenTimeServiceTests {
 
     @Test func removeAllRestrictionsLiftsAdultContentFilter() {
         let (service, shields) = makeService()
-        service.blockAdultContent()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
+        _ = service.blockAdultContent()
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: true)
 
-        service.removeAllRestrictions()
+        _ = service.removeAllRestrictions()
         service.reconcile()
 
         #expect(shields.currentShields().applications.isEmpty)
@@ -116,26 +116,26 @@ struct ScreenTimeServiceTests {
 
     @Test func hidingBlockedAppsFollowsTheBlockedApps() {
         let (service, shields) = makeService()
-        service.setHidingBlockedApps(true)
+        _ = service.setHidingBlockedApps(true)
         #expect(service.isHidingBlockedApps)
         #expect(shields.currentShields().hiddenApplications.isEmpty)
 
-        service.blockAll(selection: TokenFixtures.selection(apps: [1, 2]), blockAllPreventsAppDelete: false)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1, 2]), blockAllPreventsAppDelete: false)
         #expect(shields.currentShields().hiddenApplications == [TokenFixtures.app(1), TokenFixtures.app(2)])
 
-        service.unblock(selection: TokenFixtures.selection(apps: [2]))
+        _ = service.unblock(selection: TokenFixtures.selection(apps: [2]))
         #expect(shields.currentShields().hiddenApplications == [TokenFixtures.app(1)])
 
-        service.unblockAll(blockAllPreventsAppDelete: false)
+        _ = service.unblockAll(blockAllPreventsAppDelete: false)
         #expect(shields.currentShields().hiddenApplications.isEmpty)
     }
 
     @Test func turningOffHidingKeepsAppsBlocked() {
         let (service, shields) = makeService()
-        service.setHidingBlockedApps(true)
-        service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: false)
+        _ = service.setHidingBlockedApps(true)
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1]), blockAllPreventsAppDelete: false)
 
-        service.setHidingBlockedApps(false)
+        _ = service.setHidingBlockedApps(false)
 
         #expect(!service.isHidingBlockedApps)
         #expect(shields.currentShields().hiddenApplications.isEmpty)
@@ -144,8 +144,8 @@ struct ScreenTimeServiceTests {
 
     @Test func blockStatusReflectsTheReconciledShield() {
         let (service, _) = makeService()
-        service.blockAll(selection: TokenFixtures.selection(apps: [1, 2]), blockAllPreventsAppDelete: false)
-        service.unblock(selection: TokenFixtures.selection(apps: [2]))
+        _ = service.blockAll(selection: TokenFixtures.selection(apps: [1, 2]), blockAllPreventsAppDelete: false)
+        _ = service.unblock(selection: TokenFixtures.selection(apps: [2]))
 
         #expect(service.blockStatus(selection: TokenFixtures.selection(apps: [1])) == .all)
         #expect(service.blockStatus(selection: TokenFixtures.selection(apps: [1, 2])) == .some)
@@ -157,7 +157,7 @@ struct ScreenTimeServiceTests {
         let (service, shields) = makeService(sharedStore: sharedStoreWithEveryFeatureOn())
         shields.apply(leftoverShields())
 
-        service.startFresh()
+        _ = service.startFresh()
 
         #expect(shields.currentShields().shieldedCount == 0)
         #expect(shields.currentShields().hiddenApplications.isEmpty)
@@ -166,7 +166,7 @@ struct ScreenTimeServiceTests {
 
     @Test func freshStartClearsLeftoversThatComeBackLater() {
         let (service, shields) = makeService(sharedStore: sharedStoreWithEveryFeatureOn())
-        service.startFresh()
+        _ = service.startFresh()
         shields.apply(leftoverShields())
 
         service.reconcile()

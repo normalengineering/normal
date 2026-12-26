@@ -65,12 +65,14 @@ struct HomeView: View {
     }
 
     private func blockMain(_ selection: SelectedApps) {
-        BlockActions.blockAll(
+        if !BlockActions.blockAll(
             mainSelection: selection,
             settings: settings,
             screenTimeService: screenTimeService,
             timedUnblockService: timedUnblockService
-        )
+        ) {
+            unblockAlert = .blockFailed
+        }
     }
 
     private func unblockMain(_ selection: SelectedApps, proof: KeyProof) {
