@@ -167,7 +167,9 @@ struct KeySelectModifier: ViewModifier {
         case .noKeyToUnblock:
             "You'll need a key to unblock these apps."
         case .unsupportedOnDevice:
-            "None of your registered keys are supported on this device. Add a QR code or barcode key to use on iPad."
+            flow.allowsBypass
+                ? "None of your global keys work on this device. Add a QR code, barcode, or location key in the Keys tab."
+                : "None of your registered keys work on this device. Add a QR code, barcode, or location key in the Keys tab."
         }
     }
 

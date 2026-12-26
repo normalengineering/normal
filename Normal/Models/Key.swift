@@ -105,6 +105,14 @@ final class Key: Identifiable {
         keys.contains(where: \.isGlobal)
     }
 
+    static func hasUsableGlobalKey(
+        in keys: [Key],
+        availableKeyTypes: [KeyType]? = nil
+    ) -> Bool {
+        let supported = availableKeyTypes ?? KeyType.availableOnDevice
+        return keys.contains { $0.isGlobal && supported.contains($0.type) }
+    }
+
     static func canDelete(_ key: Key, in keys: [Key]) -> Bool {
         guard key.isGlobal else { return true }
         return hasGlobalKey(in: keys.filter { $0.id != key.id })

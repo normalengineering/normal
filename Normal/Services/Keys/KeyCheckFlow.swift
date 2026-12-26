@@ -88,9 +88,15 @@ final class KeyCheckFlow {
         self.request = request
         self.action = action
         allowsBypass = action.allowsBypass
-        if allowsBypass, request.keys.isEmpty {
-            stage = .missingKey(request.hasAnyGroupKey ? .onlyGroupKeys : .noKeys)
-            return
+        if allowsBypass {
+            if !Key.hasGlobalKey(in: request.keys) {
+                stage = .missingKey(request.hasAnyGroupKey ? .onlyGroupKeys : .noKeys)
+                return
+            }
+            if !Key.hasUsableGlobalKey(in: request.keys, availableKeyTypes: request.availableKeyTypes) {
+                stage = .missingKey(.unsupportedOnDevice)
+                return
+            }
         }
         switch KeySelectLogic.decide(
             availableKeyTypes: request.availableKeyTypes,
