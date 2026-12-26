@@ -7,10 +7,6 @@ struct UsageSummaryView: View {
     @Query(sort: [SortDescriptor(\UsageLimit.sortIndex)]) private var limits: [UsageLimit]
 
     var body: some View {
-        let states = usageLimitService.states(for: limits)
-        let reachedCount = states.values.filter { $0 == .reached }.count
-        let worstState = states.values.max() ?? .under
-
         NavigationLink {
             UsageView()
         } label: {
@@ -18,29 +14,40 @@ struct UsageSummaryView: View {
                 Text("Max Daily Limits")
                     .foregroundStyle(.primary)
                 Spacer()
-                status(reachedCount: reachedCount, worstState: worstState)
+                if !limits.isEmpty {
+                    status(usageLimitService.summary(for: limits))
+                }
             }
         }
         .accessibilityIdentifier("settings.maxDailyLimitsLink")
     }
 
     @ViewBuilder
-    private func status(reachedCount: Int, worstState: UsageLimitState) -> some View {
-        if limits.isEmpty {
-            EmptyView()
-        } else if usageLimitService.isDayOverridden() {
+    private func status(_ summary: UsageSummary) -> some View {
+        switch summary.status {
+        case .paused:
             Text("Paused")
                 .foregroundStyle(.secondary)
-        } else if reachedCount > 0 {
-            Text("\(reachedCount) of \(limits.count) Reached")
-                .foregroundStyle(worstState.color)
-        } else if worstState == .warning {
-            Text(worstState.label)
-                .foregroundStyle(worstState.color)
-        } else {
-            Text("\(limits.count)")
+        case .reached(let reachedCount):
+            Text("\(reachedCount) of \(summary.limitCount) Reached")
+                .foregroundStyle(UsageLimitState.reached.color)
+        case .warning:
+            Text(UsageLimitState.warning.label)
+                .foregroundStyle(UsageLimitState.warning.color)
+        case .available:
+            Text("\(summary.limitCount)")
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }
+    }
+}
+
+extension UsageLimitService {
+    func summary(for limits: [UsageLimit]) -> UsageSummary {
+        let states = states(for: limits)
+        return UsageSummary(
+            states: limits.map { states[$0.id] ?? .under },
+            isPaused: isDayOverridden()
+        )
     }
 }

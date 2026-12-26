@@ -11,6 +11,7 @@ struct HomeView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
+    @Query(sort: [SortDescriptor(\UsageLimit.sortIndex)]) private var usageLimits: [UsageLimit]
 
     @State private var authAction: ProtectedAction?
     @State private var durationGrant: UnblockGrant?
@@ -42,12 +43,20 @@ struct HomeView: View {
                         onBlock: { blockMain(mainSelection) },
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
-                    BlockStatusView(mainSelection: mainSelection)
+                    Section("Status") {
+                        BlockStatusView(mainSelection: mainSelection)
+                        dailyLimitStatus
+                    }
                     AppDeleteToggleView()
                 } else {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
+                    }
+                    if !usageLimits.isEmpty {
+                        Section("Status") {
+                            dailyLimitStatus
+                        }
                     }
                 }
             }
@@ -61,6 +70,13 @@ struct HomeView: View {
             .unblockAlert($unblockAlert)
             .navigationTitle("Home")
             .settingsToolbar()
+        }
+    }
+
+    @ViewBuilder
+    private var dailyLimitStatus: some View {
+        if !usageLimits.isEmpty {
+            DailyLimitStatusView(limits: usageLimits)
         }
     }
 

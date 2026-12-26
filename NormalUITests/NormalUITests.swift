@@ -326,6 +326,39 @@ final class NormalUITests: XCTestCase {
         require(app.staticTexts["Test Group"], "Viewer should show the linked group name")
     }
 
+    func testHomeShowsMaxDailyLimitsNextToBlockStatus() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedUsageLimit"])
+
+        require(app.buttons["home.statusLink"], "Home should show the block status")
+        let link = app.buttons["home.maxDailyLimitsLink"]
+        require(link, "Home should show Max Daily Limits when a limit exists")
+        require(app.staticTexts["0 of 1 Reached"], "Home should say no limit has been reached")
+        link.tap()
+        require(app.navigationBars["Max Daily Limits"], "The row should open Max Daily Limits")
+    }
+
+    func testHomeShowsReachedMaxDailyLimits() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedOlderUsageLimit", "-uiTestUsageMinutesToday", "46"])
+
+        require(app.buttons["home.maxDailyLimitsLink"], "Home should show Max Daily Limits when a limit exists")
+        require(app.staticTexts["1 of 1 Reached"], "Home should count reached limits")
+    }
+
+    func testHomeShowsMaxDailyLimitsWithoutAppSelect() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestWebsitesOnly", "-uiTestSeedUsageLimit"])
+
+        require(app.staticTexts["Please select apps to block in the selection tab."], "Home should ask for App Select")
+        require(app.buttons["home.maxDailyLimitsLink"], "Daily limits work on their own, so Home should still show them")
+        XCTAssertFalse(app.buttons["home.statusLink"].exists, "There's no block status without App Select")
+    }
+
+    func testHomeHidesMaxDailyLimitsWithoutLimits() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding"])
+
+        require(app.buttons["home.statusLink"], "Home should show the block status")
+        XCTAssertFalse(app.buttons["home.maxDailyLimitsLink"].exists, "Home should show nothing extra without daily limits")
+    }
+
     func testMaxDailyLimitsEmptyStateAndEditors() {
         let app = launch(["-uiTestMode", "-uiTestSkipOnboarding"])
 
