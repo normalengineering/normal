@@ -92,15 +92,23 @@ final class ScheduleService {
         _ schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding
     ) {
+        disableAllStored(schedules)
+        stopAllMonitoring(schedules)
+        screenTimeService.reconcile()
+    }
+
+    func disableAllStored(_ schedules: [BlockSchedule]) {
         for schedule in schedules where schedule.isEnabled {
             schedule.isEnabled = false
         }
+        syncAllToSharedStore(schedules)
+    }
+
+    func stopAllMonitoring(_ schedules: [BlockSchedule]) {
         for schedule in schedules {
             try? sync(schedule)
         }
-        syncAllToSharedStore(schedules)
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
-        screenTimeService.reconcile()
     }
 
     func syncAllToSharedStore(_ schedules: [BlockSchedule], activating activatedID: UUID? = nil) {

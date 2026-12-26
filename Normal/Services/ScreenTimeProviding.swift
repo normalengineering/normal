@@ -12,24 +12,24 @@ protocol ScreenTimeProviding: AnyObject {
     func checkAuthorizationStatus() async
     func requestAuthorization() async
     func ensureAuthorized() async -> Bool
-    func enablePreventAppDelete()
-    func disablePreventAppDelete(_ proof: KeyProof)
+    func enablePreventAppDelete() -> Bool
+    func disablePreventAppDelete(_ proof: KeyProof) -> Bool
     func blockAll(
         selection: FamilyActivitySelection,
         customDomains: [String],
         blockAllPreventsAppDelete: Bool
-    )
-    func unblockAll(blockAllPreventsAppDelete: Bool)
-    func block(selection: FamilyActivitySelection, customDomains: [String])
-    func unblock(selection: FamilyActivitySelection, customDomains: [String])
+    ) -> Bool
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
+    func block(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
+    func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func updateMainList(
         from old: FamilyActivitySelection,
         customDomains oldDomains: [String],
         to new: FamilyActivitySelection,
         customDomains newDomains: [String],
         addedBlockedAsOf addedDate: Date
-    )
-    func removeAllRestrictions()
+    ) -> Bool
+    func removeAllRestrictions() -> Bool
     @discardableResult
     func reconcile(at date: Date?) -> Bool
     func activeShieldCount() -> Int

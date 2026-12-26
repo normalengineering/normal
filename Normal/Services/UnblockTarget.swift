@@ -92,13 +92,13 @@ extension ScreenTimeProviding {
         blockStatus(selection: target.selection, customDomains: target.customDomains(settings: settings))
     }
 
-    func unblockPermanently(_ grant: UnblockGrant, settings: Settings) {
+    func unblockPermanently(_ grant: UnblockGrant, settings: Settings) -> Bool {
         let target = grant.target
         switch target {
         case .all:
-            unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
+            return unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
         case .group:
-            unblock(selection: target.selection, customDomains: target.customDomains(settings: settings))
+            return unblock(selection: target.selection, customDomains: target.customDomains(settings: settings))
         }
     }
 }

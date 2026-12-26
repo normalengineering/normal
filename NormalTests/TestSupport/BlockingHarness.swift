@@ -106,7 +106,7 @@ final class BlockingHarness {
     }
 
     func blockAll() {
-        BlockActions.blockAll(
+        _ = BlockActions.blockAll(
             mainSelection: main,
             settings: settings,
             screenTimeService: screenTime,
@@ -115,11 +115,11 @@ final class BlockingHarness {
     }
 
     func unblockAllPermanently() {
-        screenTime.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
+        _ = screenTime.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
     }
 
     func blockGroup(_ group: AppGroup) {
-        BlockActions.blockGroup(
+        _ = BlockActions.blockGroup(
             group,
             settings: settings,
             screenTimeService: screenTime,
@@ -128,7 +128,7 @@ final class BlockingHarness {
     }
 
     func unblockGroupPermanently(_ group: AppGroup) {
-        screenTime.unblock(selection: group.selection, customDomains: group.customDomains)
+        _ = screenTime.unblock(selection: group.selection, customDomains: group.customDomains)
     }
 
     @discardableResult
@@ -156,12 +156,13 @@ final class BlockingHarness {
     }
 
     func emergencyUnblock() {
-        BlockActions.emergencyUnblock(
+        _ = BlockActions.emergencyUnblock(
             schedules: schedules,
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock,
             scheduleService: scheduleService,
-            usageLimitService: usageLimits
+            usageLimitService: usageLimits,
+            recordUse: {}
         )
     }
 
