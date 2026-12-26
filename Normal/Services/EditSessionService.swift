@@ -1,0 +1,217 @@
+import Foundation
+import Observation
+import UIKit
+
+struct EditUnblockGrant: Identifiable {
+    let id = UUID()
+
+    init?(proof: KeyProof) {
+        guard proof.coversAllApps else { return nil }
+    }
+}
+
+@MainActor
+@Observable
+final class EditSessionService {
+    private static let modeKey = "editSession.mode"
+    private static let endDateKey = "editSession.endDate"
+    private static let timedValue = "timed"
+    private static let permanentValue = "permanent"
+    private static let maxSleepInterval: TimeInterval = 86_400
+
+    private let defaults: UserDefaults
+    private let clock: () -> Date
+    private let sleep: @MainActor (Duration) async throws -> Void
+    @ObservationIgnored private let notificationCenter: NotificationCenter
+    @ObservationIgnored private var expirationTask: Task<Void, Never>?
+    @ObservationIgnored private var observerTokens: [any NSObjectProtocol] = []
+
+    @ObservationIgnored private var expiryPending = false
+    private var grantedSession: EditSessionState = .blocked {
+        didSet { expiryPending = false }
+    }
+
+    var state: EditSessionState {
+        let session = grantedSession
+        return expiryPending ? .blocked : session
+    }
+
+    init(
+        defaults: UserDefaults = .standard,
+        clock: @escaping () -> Date = { .now },
+        sleep: @escaping @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
+        notificationCenter: NotificationCenter = .default
+    ) {
+        self.defaults = defaults
+        self.clock = clock
+        self.sleep = sleep
+        self.notificationCenter = notificationCenter
+        restoreState()
+        observeNotifications()
+    }
+
+    isolated deinit {
+        expirationTask?.cancel()
+        for token in observerTokens {
+            notificationCenter.removeObserver(token)
+        }
+    }
+
+    func unblock(for length: UnblockLength, grant _: EditUnblockGrant) {
+        switch length {
+        case .timed(let duration):
+            let endDate = clock().addingTimeInterval(duration.timeInterval)
+            grantedSession = .timed(endDate: endDate)
+            defaults.set(Self.timedValue, forKey: Self.modeKey)
+            defaults.set(endDate.timeIntervalSinceReferenceDate, forKey: Self.endDateKey)
+            scheduleExpiration(at: endDate)
+        case .permanent:
+            activatePermanentSession()
+        }
+    }
+
+    func grantEmergencyAccess() {
+        activatePermanentSession()
+    }
+
+    func block() {
+        clearSession()
+        grantedSession = .blocked
+    }
+
+    private func clearSession() {
+        cancelExpiration()
+        defaults.removeObject(forKey: Self.modeKey)
+        defaults.removeObject(forKey: Self.endDateKey)
+    }
+
+    private func session(at now: Date) -> EditSessionState {
+        let current = state
+        guard case .timed(let endDate) = current, now >= endDate else { return current }
+        clearSession()
+        expiryPending = true
+        Task { [weak self] in
+            guard let self, self.expiryPending else { return }
+            self.grantedSession = .blocked
+        }
+        return .blocked
+    }
+
+    func refresh() {
+        if case .timed(let endDate) = state {
+            scheduleExpiration(at: endDate)
+        }
+    }
+
+    func access(
+        mode: EditProtectionMode,
+        keys: [Key],
+        activeShieldCount: @autoclosure () -> Int,
+        addingGlobalKey: Bool = false
+    ) -> EditProtectionState {
+        let now = clock()
+        return EditProtectionPolicy.state(
+            mode: mode,
+            session: session(at: now),
+            keys: keys,
+            activeShieldCount: activeShieldCount(),
+            addingGlobalKey: addingGlobalKey,
+            now: now
+        )
+    }
+
+    func modeChangeAccess(
+        from current: EditProtectionMode,
+        to target: EditProtectionMode,
+        keys: [Key],
+        activeShieldCount: @autoclosure () -> Int
+    ) -> EditProtectionState {
+        let now = clock()
+        return EditProtectionPolicy.modeChangeAccess(
+            from: current,
+            to: target,
+            session: session(at: now),
+            keys: keys,
+            activeShieldCount: activeShieldCount(),
+            now: now
+        )
+    }
+
+    private func activatePermanentSession() {
+        cancelExpiration()
+        grantedSession = .permanent
+        defaults.set(Self.permanentValue, forKey: Self.modeKey)
+        defaults.removeObject(forKey: Self.endDateKey)
+    }
+
+    private func restoreState() {
+        switch defaults.string(forKey: Self.modeKey) {
+        case Self.permanentValue:
+            grantedSession = .permanent
+        case Self.timedValue:
+            guard let timestamp = defaults.object(forKey: Self.endDateKey) as? Double,
+                timestamp.isFinite,
+                timestamp >= Date.distantPast.timeIntervalSinceReferenceDate,
+                timestamp <= Date.distantFuture.timeIntervalSinceReferenceDate
+            else {
+                block()
+                return
+            }
+            let endDate = Date(timeIntervalSinceReferenceDate: timestamp)
+            grantedSession = .timed(endDate: endDate)
+            scheduleExpiration(at: endDate)
+        default:
+            break
+        }
+    }
+
+    private func observeNotifications() {
+        let names: [Notification.Name] = [
+            .NSSystemClockDidChange,
+            UIApplication.didBecomeActiveNotification,
+        ]
+        observerTokens = names.map { name in
+            notificationCenter.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                if Thread.isMainThread {
+                    MainActor.assumeIsolated {
+                        self?.refresh()
+                    }
+                } else {
+                    Task { @MainActor [weak self] in
+                        self?.refresh()
+                    }
+                }
+            }
+        }
+    }
+
+    private func scheduleExpiration(at endDate: Date) {
+        cancelExpiration()
+        guard expirationDelay(until: endDate) != nil else { return }
+        let sleep = self.sleep
+        expirationTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let delay = self?.expirationDelay(until: endDate) else { return }
+                do {
+                    try await sleep(delay)
+                } catch {
+                    return
+                }
+            }
+        }
+    }
+
+    private func expirationDelay(until endDate: Date) -> Duration? {
+        let remaining = endDate.timeIntervalSince(clock())
+        guard remaining.isFinite, remaining > 0 else {
+            block()
+            return nil
+        }
+        return .seconds(min(remaining, Self.maxSleepInterval))
+    }
+
+    private func cancelExpiration() {
+        expirationTask?.cancel()
+        expirationTask = nil
+    }
+}
