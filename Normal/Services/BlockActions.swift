@@ -78,6 +78,25 @@ enum BlockActions {
         return timing
     }
 
+    static func unblockOrphanedShields(
+        proof: KeyProof,
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService
+    ) throws {
+        guard proof.coversAllApps else { return }
+        let stoppedActivities: [String]? = timedUnblockService.withLock {
+            let timerNames = timedUnblockService.clearStoredTimers()
+            _ = screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
+            return timerNames
+        }
+        guard let stoppedActivities else {
+            throw BlockActionError.reconciliationFailed
+        }
+        timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
+        playHaptic()
+    }
+
     static func emergencyUnblock(
         schedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
