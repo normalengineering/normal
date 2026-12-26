@@ -74,6 +74,11 @@ def walk(nodes):
         yield from walk(node.get("children", []))
 
 
+def case_name(node):
+    url = unquote(node.get("nodeIdentifierURL") or "")
+    return url.partition("/Normal/")[2] or node["name"]
+
+
 def read_test_cases(bundle):
     result = subprocess.run(
         ["xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle],
@@ -88,7 +93,7 @@ def read_test_cases(bundle):
             print(result.stderr.strip(), file=sys.stderr)
         return None
     return {
-        unquote(node["nodeIdentifierURL"]).split("/Normal/", 1)[1]: node
+        case_name(node): node
         for node in walk(json.loads(result.stdout)["testNodes"])
         if node["nodeType"] == "Test Case"
     }
