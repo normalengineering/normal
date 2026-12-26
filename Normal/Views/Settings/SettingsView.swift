@@ -7,6 +7,7 @@ struct SettingsView: View {
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(EmergencyUnblockService.self) private var emergencyUnblockService
+    @Environment(EditSessionService.self) private var editSessionService
     @Environment(UsageLimitService.self) private var usageLimitService
     @Query private var allSettings: [Settings]
     @Query private var keys: [Key]
@@ -47,16 +48,28 @@ struct SettingsView: View {
                     Button("Unblock All Apps", role: .destructive, action: performEmergencyUnblock)
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(
-                        "This will immediately remove all app blocks. Each unblock regenerates after 6 months. You have \(settings.emergencyUnblocksAvailable) remaining."
-                    )
+                    if settings.editProtectionMode == .requireKey {
+                        Text(
+                            "This will immediately remove all app blocks and unblock editing until you re-block it. Each unblock regenerates after 6 months. You have \(settings.emergencyUnblocksAvailable) remaining."
+                        )
+                    } else {
+                        Text(
+                            "This will immediately remove all app blocks. Each unblock regenerates after 6 months. You have \(settings.emergencyUnblocksAvailable) remaining."
+                        )
+                    }
                 }
                 .alert("All Apps Unblocked", isPresented: $showSuccessAlert) {
                     Button("OK", role: .cancel) {}
                 } message: {
-                    Text(
-                        "All app blocks have been removed. You have \(settings.emergencyUnblocksAvailable) emergency unblock\(settings.emergencyUnblocksAvailable == 1 ? "" : "s") remaining."
-                    )
+                    if settings.editProtectionMode == .requireKey {
+                        Text(
+                            "All app blocks have been removed and editing is unblocked until you block it again. You have \(settings.emergencyUnblocksAvailable) emergency unblock\(settings.emergencyUnblocksAvailable == 1 ? "" : "s") remaining."
+                        )
+                    } else {
+                        Text(
+                            "All app blocks have been removed. You have \(settings.emergencyUnblocksAvailable) emergency unblock\(settings.emergencyUnblocksAvailable == 1 ? "" : "s") remaining."
+                        )
+                    }
                 }
                 .unblockAlert($unblockAlert)
         }
@@ -138,6 +151,9 @@ struct SettingsView: View {
         else {
             unblockAlert = .emergencyUnblockFailed
             return
+        }
+        if settings.editProtectionMode == .requireKey {
+            editSessionService.grantEmergencyAccess()
         }
         showSuccessAlert = true
     }
