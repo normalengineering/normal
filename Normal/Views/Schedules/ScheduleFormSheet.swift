@@ -300,6 +300,17 @@ struct ScheduleFormSheet: View {
         BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
+    static func resolvedDurationMinutes(
+        isTimed: Bool,
+        computedDurationMinutes: Int,
+        existing: BlockSchedule?
+    ) -> Int {
+        if isTimed {
+            return computedDurationMinutes
+        }
+        return max(existing?.durationMinutes ?? BlockSchedule.minimumDurationMinutes, BlockSchedule.minimumDurationMinutes)
+    }
+
     private func deleteSchedule() {
         guard let existing else { return }
         guard blockedMessage == nil else {
@@ -307,9 +318,12 @@ struct ScheduleFormSheet: View {
             return
         }
         let remaining = allSchedules.filter { $0.id != existing.id }
-        scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
-        modelContext.delete(existing)
-        dismiss()
+        do {
+            try scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
+            dismiss()
+        } catch {
+            self.error = error
+        }
     }
 
     private func save() {
@@ -321,47 +335,62 @@ struct ScheduleFormSheet: View {
         guard !trimmed.isEmpty else { return }
         error = nil
         let components = Calendar.current.dateComponents([.hour, .minute], from: startTime)
-        let durationMinutes = computedDurationMinutes
+        let durationMinutes = Self.resolvedDurationMinutes(
+            isTimed: isTimed,
+            computedDurationMinutes: computedDurationMinutes,
+            existing: existing
+        )
 
-        let schedule: BlockSchedule
-        if let target = existing ?? inserted {
-            target.name = trimmed
-            target.selection = selection
-            target.startHour = components.hour ?? 0
-            target.startMinute = components.minute ?? 0
-            target.durationMinutes = durationMinutes
-            target.weekdays = selectedWeekdays
-            target.shouldBlock = shouldBlock
-            target.isTimed = isTimed
-            target.isEnabled = isEnabled
-            target.customDomains = storedCustomDomains
-            schedule = target
-        } else {
-            let nextIndex = SortIndexing.nextIndex(after: allSchedules, sortIndex: \.sortIndex)
-            schedule = BlockSchedule(
-                name: trimmed,
-                selection: selection,
-                startHour: components.hour ?? 0,
-                startMinute: components.minute ?? 0,
-                durationMinutes: durationMinutes,
-                weekdays: selectedWeekdays,
-                shouldBlock: shouldBlock,
-                isTimed: isTimed,
-                isEnabled: isEnabled,
-                sortIndex: nextIndex,
-                customDomains: storedCustomDomains
-            )
-            modelContext.insert(schedule)
-            inserted = schedule
-        }
-
+        let inserting = existing == nil && inserted == nil
         do {
-            try scheduleService.syncAndPersist(
-                schedule,
-                allSchedules: allSchedules.contains { $0.id == schedule.id } ? allSchedules : allSchedules + [schedule],
-                screenTimeService: screenTimeService
-            )
+            if let target = existing ?? inserted {
+                let schedules = allSchedules.contains { $0.id == target.id } ? allSchedules : allSchedules + [target]
+                try scheduleService.update(
+                    target,
+                    allSchedules: schedules,
+                    screenTimeService: screenTimeService
+                ) { schedule in
+                    schedule.name = trimmed
+                    schedule.selection = selection
+                    schedule.startHour = components.hour ?? 0
+                    schedule.startMinute = components.minute ?? 0
+                    schedule.durationMinutes = durationMinutes
+                    schedule.weekdays = selectedWeekdays
+                    schedule.shouldBlock = shouldBlock
+                    schedule.isTimed = isTimed
+                    schedule.isEnabled = isEnabled
+                    schedule.customDomains = storedCustomDomains
+                }
+            } else {
+                let nextIndex = SortIndexing.nextIndex(after: allSchedules, sortIndex: \.sortIndex)
+                let schedule = BlockSchedule(
+                    name: trimmed,
+                    selection: selection,
+                    startHour: components.hour ?? 0,
+                    startMinute: components.minute ?? 0,
+                    durationMinutes: durationMinutes,
+                    weekdays: selectedWeekdays,
+                    shouldBlock: shouldBlock,
+                    isTimed: isTimed,
+                    isEnabled: isEnabled,
+                    sortIndex: nextIndex,
+                    customDomains: storedCustomDomains
+                )
+                modelContext.insert(schedule)
+                inserted = schedule
+                try scheduleService.syncAndPersist(
+                    schedule,
+                    allSchedules: allSchedules + [schedule],
+                    screenTimeService: screenTimeService
+                )
+            }
             dismiss()
+        } catch ScheduleRegistrationError.storageUnavailable {
+            if inserting, let inserted {
+                modelContext.delete(inserted)
+                self.inserted = nil
+            }
+            error = ScheduleRegistrationError.storageUnavailable
         } catch {
             self.error = error
         }

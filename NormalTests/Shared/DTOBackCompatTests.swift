@@ -51,6 +51,7 @@ struct DTOBackCompatTests {
         let decoded = try #require(try PropertyListDecoder().decode([ScheduleDTO].self, from: blob).first)
         #expect(decoded.isEnabled == nil)
         #expect(decoded.activatedAt == nil)
+        #expect(decoded.startsAfter == nil)
         #expect(decoded.customDomains == ["a.com"])
         #expect(decoded.isEffectivelyEnabled(monitoredActivities: [SharedConstants.scheduleActivityName(for: legacy.id)]))
         #expect(!decoded.isEffectivelyEnabled(monitoredActivities: []))
@@ -118,6 +119,38 @@ struct DTOBackCompatTests {
         let decoded = try PropertyListDecoder().decode(ScheduleDTO.self, from: blob)
         #expect(decoded.name == "Work")
         #expect(decoded.customDomains == [], "Absent key decodes to an empty list")
+    }
+
+    private struct LegacyManualLayer<Token: Codable>: Codable {
+        struct StoredEntry: Codable {
+            let token: Token
+            let entry: ManualEntry
+        }
+
+        let baseline: ManualEntry
+        let entries: [StoredEntry]
+    }
+
+    @Test func manualLayerDecodesLegacyBlobWithoutScheduleEntriesAndRoundTripsPopulatedEntries() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualLayer(
+            baseline: ManualEntry(isBlocked: false, date: .distantPast),
+            entries: [.init(token: "reddit.com", entry: ManualEntry(isBlocked: true, date: date))]
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        let decoded = try PropertyListDecoder().decode(ManualLayer<String>.self, from: blob)
+        #expect(decoded.entries == ["reddit.com": ManualEntry(isBlocked: true, date: date)])
+        #expect(decoded.scheduleEntries.isEmpty)
+
+        var populated = decoded
+        let preserved = ManualEntry(isBlocked: false, date: date.addingTimeInterval(60), scheduleID: UUID())
+        populated.setScheduleIfNewer(preserved, for: ["news.com"])
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualLayer<String>.self,
+            from: PropertyListEncoder().encode(populated)
+        )
+        #expect(roundTripped == populated)
     }
 
     @Test func roundTripPreservesCustomDomains() throws {

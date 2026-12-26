@@ -158,6 +158,13 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
+    @discardableResult
+    func preserveSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool {
+        reconcile(at: date) { state in
+            ShieldResolver.materializeSchedule(previous, into: &state, at: date)
+        }
+    }
+
     func removeAllRestrictions() -> Bool {
         let cleared =
             SharedFileLock.withLock(at: sharedStore.lockURL) {

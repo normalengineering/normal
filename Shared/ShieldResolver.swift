@@ -5,6 +5,11 @@ import ManagedSettings
 nonisolated struct ManualEntry: Codable, Equatable {
     let isBlocked: Bool
     let date: Date
+    var scheduleID: UUID?
+
+    func supersedes(_ other: ManualEntry) -> Bool {
+        date > other.date || (date == other.date && isBlocked)
+    }
 }
 
 nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
@@ -16,10 +21,12 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case baseline
         case entries
+        case scheduleEntries
     }
 
     private(set) var baseline = ManualEntry(isBlocked: false, date: .distantPast)
     private(set) var entries: [Token: ManualEntry] = [:]
+    private(set) var scheduleEntries: [Token: ManualEntry] = [:]
 
     init() {}
 
@@ -28,12 +35,23 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         baseline = try container.decode(ManualEntry.self, forKey: .baseline)
         let stored = try container.decode([StoredEntry].self, forKey: .entries)
         entries = Dictionary(stored.map { ($0.token, $0.entry) }, uniquingKeysWith: { _, latest in latest })
+        let storedSchedule = try container.decodeIfPresent([StoredEntry].self, forKey: .scheduleEntries) ?? []
+        scheduleEntries = Dictionary(
+            storedSchedule.map { ($0.token, $0.entry) },
+            uniquingKeysWith: { _, latest in latest }
+        )
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(baseline, forKey: .baseline)
         try container.encode(entries.map { StoredEntry(token: $0.key, entry: $0.value) }, forKey: .entries)
+        if !scheduleEntries.isEmpty {
+            try container.encode(
+                scheduleEntries.map { StoredEntry(token: $0.key, entry: $0.value) },
+                forKey: .scheduleEntries
+            )
+        }
     }
 
     var blockedTokens: Set<Token> {
@@ -45,14 +63,32 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
     }
 
     mutating func set(_ tokens: some Sequence<Token>, blocked: Bool, at date: Date) {
+        let next = ManualEntry(isBlocked: blocked, date: date)
         for token in tokens {
-            entries[token] = ManualEntry(isBlocked: blocked, date: date)
+            entries[token] = next
+            if let preserved = scheduleEntries[token], next.supersedes(preserved) {
+                scheduleEntries.removeValue(forKey: token)
+            }
+        }
+    }
+
+    mutating func setScheduleIfNewer(_ next: ManualEntry, for tokens: some Sequence<Token>) {
+        for token in tokens {
+            if let current = scheduleEntries[token], !next.supersedes(current) { continue }
+            scheduleEntries[token] = next
+        }
+    }
+
+    mutating func clearScheduleUnblocks(for id: UUID) {
+        scheduleEntries = scheduleEntries.filter { _, entry in
+            entry.isBlocked || entry.scheduleID != id
         }
     }
 
     mutating func reset(blocking tokens: some Sequence<Token>, at date: Date) {
         baseline = ManualEntry(isBlocked: false, date: date)
         entries = [:]
+        scheduleEntries = [:]
         set(tokens, blocked: true, at: date)
     }
 }
@@ -86,6 +122,13 @@ nonisolated struct ManualBlockState: Codable, Equatable {
 
     mutating func unblock(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
         set(selection, customDomains: domains, blocked: false, at: date)
+    }
+
+    mutating func clearScheduleUnblocks(for id: UUID) {
+        applications.clearScheduleUnblocks(for: id)
+        webDomains.clearScheduleUnblocks(for: id)
+        categories.clearScheduleUnblocks(for: id)
+        customDomains.clearScheduleUnblocks(for: id)
     }
 
     private mutating func set(
@@ -259,6 +302,21 @@ nonisolated enum ShieldResolver {
         unblock.startDate ?? unblock.endDate.addingTimeInterval(-maxTimedUnblockDuration)
     }
 
+    static func materializeSchedule(
+        _ schedule: ScheduleDTO,
+        into manual: inout ManualBlockState,
+        at date: Date,
+        calendar: Calendar = .current
+    ) {
+        guard let activeClaim = claim(for: schedule, migratedAt: manual.migratedAt, at: date, calendar: calendar)
+        else { return }
+        let entry = ManualEntry(isBlocked: activeClaim.isBlocked, date: activeClaim.date, scheduleID: schedule.id)
+        manual.applications.setScheduleIfNewer(entry, for: activeClaim.selection.applicationTokens)
+        manual.webDomains.setScheduleIfNewer(entry, for: activeClaim.selection.webDomainTokens)
+        manual.categories.setScheduleIfNewer(entry, for: activeClaim.selection.categoryTokens)
+        manual.customDomains.setScheduleIfNewer(entry, for: activeClaim.customDomains)
+    }
+
     private static func claim(
         for schedule: ScheduleDTO,
         migratedAt: Date?,
@@ -269,9 +327,13 @@ nonisolated enum ShieldResolver {
             schedule.isTimed
             ? schedule.activeWindowStart(at: date, calendar: calendar)
             : schedule.latestStart(atOrBefore: date, calendar: calendar)
+        guard let start else { return nil }
+        if let startsAfter = schedule.startsAfter, start <= startsAfter { return nil }
         let activation = schedule.activatedAt ?? (schedule.isTimed ? nil : migratedAt) ?? .distantPast
-        guard let start,
-            schedule.isTimed || start.addingTimeInterval(TimeInterval(schedule.durationMinutes * 60)) > activation,
+        guard
+            schedule.isTimed
+                || (activation <= date
+                    && start.addingTimeInterval(TimeInterval(schedule.durationMinutes * 60)) > activation),
             let selection = try? FamilyActivitySelection.fromData(schedule.selectionData)
         else { return nil }
         return Claim(
@@ -304,6 +366,7 @@ nonisolated enum ShieldResolver {
         _ tokens: KeyPath<Claim, Set<Token>>
     ) -> Set<Token> {
         var candidates = Set(manual.entries.keys)
+        candidates.formUnion(manual.scheduleEntries.keys)
         for claim in claims {
             candidates.formUnion(claim[keyPath: tokens])
         }
@@ -311,27 +374,16 @@ nonisolated enum ShieldResolver {
             let covering = claims.filter { $0.coversEverything || $0[keyPath: tokens].contains(token) }
             let timedUnblocks = covering.filter(\.isTimedUnblock)
             var winner = manual.entry(for: token)
+            if timedUnblocks.isEmpty, let preserved = manual.scheduleEntries[token], preserved.supersedes(winner) {
+                winner = preserved
+            }
             for claim in timedUnblocks.isEmpty ? covering : timedUnblocks {
-                if claim.date > winner.date || (claim.date == winner.date && claim.isBlocked) {
-                    winner = ManualEntry(isBlocked: claim.isBlocked, date: claim.date)
+                let candidate = ManualEntry(isBlocked: claim.isBlocked, date: claim.date)
+                if candidate.supersedes(winner) {
+                    winner = candidate
                 }
             }
             return winner.isBlocked
         }
-    }
-}
-
-nonisolated extension ScheduleDTO {
-    func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
-        let startOfToday = calendar.startOfDay(for: date)
-        for dayOffset in 0...7 {
-            guard let day = calendar.date(byAdding: .day, value: -dayOffset, to: startOfToday),
-                let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: day)
-            else { continue }
-            if start <= date, weekdays.contains(calendar.component(.weekday, from: start)) {
-                return start
-            }
-        }
-        return nil
     }
 }

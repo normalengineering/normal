@@ -55,6 +55,7 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let isTimed: Bool
     let isEnabled: Bool?
     let activatedAt: Date?
+    let startsAfter: Date?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
@@ -73,7 +74,8 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
         isTimed: Bool,
         customDomains: [String]? = nil,
         isEnabled: Bool? = nil,
-        activatedAt: Date? = nil
+        activatedAt: Date? = nil,
+        startsAfter: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -87,6 +89,7 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
         encodedCustomDomains = customDomains
         self.isEnabled = isEnabled
         self.activatedAt = activatedAt
+        self.startsAfter = startsAfter
     }
 }
 
@@ -99,12 +102,29 @@ nonisolated extension ScheduleDTO {
         activeWindowStart(at: date, calendar: calendar) != nil
     }
 
+    func hasStartedTimedUnblock(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard isTimed, !shouldBlock else { return false }
+        if isActive(at: date, calendar: calendar) { return true }
+        guard let activatedAt, let start = latestStart(atOrBefore: date, calendar: calendar) else { return false }
+        return start >= activatedAt
+    }
+
     func activeWindowStart(at date: Date, calendar: Calendar = .current) -> Date? {
         ScheduleWindow.start(
             containing: date,
             startHour: startHour,
             startMinute: startMinute,
             durationMinutes: durationMinutes,
+            weekdays: weekdays,
+            calendar: calendar
+        )
+    }
+
+    func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
+        ScheduleWindow.latestStart(
+            atOrBefore: date,
+            startHour: startHour,
+            startMinute: startMinute,
             weekdays: weekdays,
             calendar: calendar
         )
@@ -164,6 +184,25 @@ nonisolated enum ScheduleWindow {
             if weekdays.contains(calendar.component(.weekday, from: start)),
                 date >= start, date < end
             {
+                return start
+            }
+        }
+        return nil
+    }
+
+    static func latestStart(
+        atOrBefore date: Date,
+        startHour: Int,
+        startMinute: Int,
+        weekdays: Set<Int>,
+        calendar: Calendar = .current
+    ) -> Date? {
+        let startOfToday = calendar.startOfDay(for: date)
+        for dayOffset in 0...7 {
+            guard let day = calendar.date(byAdding: .day, value: -dayOffset, to: startOfToday),
+                let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: day)
+            else { continue }
+            if start <= date, weekdays.contains(calendar.component(.weekday, from: start)) {
                 return start
             }
         }

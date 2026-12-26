@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -64,32 +65,57 @@ struct ScheduleServiceTests {
         #expect(throws: (any Error).self) { try service.sync(makeSchedule()) }
     }
 
-    @Test func removeStopsMonitoringPersistsRemainingAndReconciles() {
-        let (service, activity, store) = makeService()
-        let screenTime = FakeScreenTimeService()
-        let removed = makeSchedule()
-        let kept = makeSchedule()
+    @Test func removingScheduleEndsOnlyItsOwnBlockAndRegistration() throws {
+        let h = BlockingHarness()
+        let removed = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let kept = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
+        let container = try InMemoryModelContainer.make(storing: h.main, removed, kept)
+        let removedID = removed.id
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked == h.apps(1, 2))
 
-        service.remove(removed, remaining: [kept], screenTimeService: screenTime)
+        try h.delete(removed)
 
-        #expect(activity.stopCalls.last == [DeviceActivityName(SharedConstants.scheduleActivityName(for: removed.id))])
-        #expect(store.schedules.map(\.id) == [kept.id])
-        #expect(screenTime.reconcileCallCount == 1)
+        #expect(h.blocked == h.apps(2))
+        #expect(h.store.schedules.map(\.id) == [kept.id])
+        #expect(!h.activity.monitoredActivityNames.contains(SharedConstants.scheduleActivityName(for: removedID)))
+        #expect(try container.mainContext.fetch(FetchDescriptor<BlockSchedule>()).map(\.id) == [kept.id])
+        let reader = ModelContext(container)
+        #expect(try reader.fetch(FetchDescriptor<BlockSchedule>()).map(\.id) == [kept.id])
     }
 
-    @Test func toggleEnabledFlipsStatePersistsAndReconciles() throws {
-        let (service, _, store) = makeService()
-        let screenTime = FakeScreenTimeService()
-        let schedule = makeSchedule(isEnabled: true)
+    @Test func togglingATimedScheduleAppliesItsCurrentWindowImmediately() throws {
+        let h = BlockingHarness()
+        let schedule = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.wake(at: h.at(9, 15))
 
-        try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: screenTime)
+        try h.toggle(schedule)
         #expect(!schedule.isEnabled)
-        #expect(store.schedules.first?.isEnabled == false)
+        #expect(h.store.schedules.first?.isEnabled == false)
+        #expect(h.blocked.isEmpty)
 
-        try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: screenTime)
+        try h.toggle(schedule)
         #expect(schedule.isEnabled)
-        #expect(store.schedules.first?.isEnabled == true)
-        #expect(screenTime.reconcileCallCount == 2)
+        #expect(h.store.schedules.first?.isEnabled == true)
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func unavailableStoreKeepsATimedScheduleRunningWhenSwitchedOff() throws {
+        let h = BlockingHarness()
+        let schedule = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.wake(at: h.at(9, 15))
+        let monitor = SharedConstants.scheduleActivityName(for: schedule.id)
+        h.store.lockURL = URL.temporaryDirectory
+
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+            try h.toggle(schedule)
+        }
+        #expect(schedule.isEnabled)
+        #expect(h.store.schedules.first?.isEnabled == true)
+        #expect(h.activity.monitoredActivityNames.contains(monitor))
+        h.store.lockURL = FakeSharedStore.testLockURL
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func toggleEnabledPersistsEvenWhenMonitoringFails() {
@@ -154,19 +180,18 @@ struct ScheduleServiceTests {
         #expect(store.schedules.first?.activatedAt == nil)
     }
 
-    @Test func registerAllReRegistersEnabledOnlyPersistsAllAndReconciles() {
-        let (service, activity, store) = makeService()
-        let screenTime = FakeScreenTimeService()
-        let enabled = makeSchedule(isEnabled: true)
-        let disabled = makeSchedule(isEnabled: false)
+    @Test func registrationSkipsDisabledSchedulesAndAppliesTheCurrentWindow() throws {
+        let h = BlockingHarness()
+        let enabled = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let disabled = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
+        disabled.isEnabled = false
+        h.passTime(to: h.at(9, 15))
 
-        service.registerAll([enabled, disabled], screenTimeService: screenTime)
-
-        #expect(store.schedules.count == 2)
-        #expect(
-            activity.startCalls.map(\.name.rawValue).filter { $0.hasPrefix("schedule_") }
-                == [SharedConstants.scheduleActivityName(for: enabled.id)])
-        #expect(screenTime.reconcileCallCount == 1)
+        #expect(h.scheduleService.registerAll(h.schedules, screenTimeService: h.screenTime))
+        #expect(h.blocked == h.apps(1))
+        #expect(h.store.schedules.map(\.isEnabled) == [true, false])
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.scheduleActivityName(for: enabled.id)))
+        #expect(!h.activity.monitoredActivityNames.contains(SharedConstants.scheduleActivityName(for: disabled.id)))
     }
 
     private var heartbeatName: String {
@@ -300,19 +325,18 @@ struct ScheduleServiceTests {
                 )))
     }
 
-    @Test func disableAllTogglesEverySchedulePersistsAndReconciles() {
-        let (service, activity, store) = makeService()
-        let screenTime = FakeScreenTimeService()
-        let first = makeSchedule(isEnabled: true)
-        let second = makeSchedule(isEnabled: true)
+    @Test func disableAllClearsActiveTimedSchedulesAndTheirMonitors() throws {
+        let h = BlockingHarness()
+        let first = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let second = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked == h.apps(1, 2))
 
-        service.disableAll([first, second], screenTimeService: screenTime)
-
-        #expect(!first.isEnabled)
-        #expect(!second.isEnabled)
-        #expect(activity.startCalls.isEmpty)
-        #expect(store.schedules.allSatisfy { $0.isEnabled == false })
-        #expect(screenTime.reconcileCallCount == 1)
+        #expect(h.scheduleService.disableAll(h.schedules, screenTimeService: h.screenTime))
+        #expect(!first.isEnabled && !second.isEnabled)
+        #expect(h.blocked.isEmpty)
+        #expect(h.store.schedules.map(\.isEnabled) == [false, false])
+        #expect(!h.activity.monitoredActivityNames.contains { $0.hasPrefix("schedule_") })
     }
 
     // MARK: - isActive(at:)

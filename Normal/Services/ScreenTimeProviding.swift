@@ -29,6 +29,8 @@ protocol ScreenTimeProviding: AnyObject {
         customDomains newDomains: [String],
         addedBlockedAsOf addedDate: Date
     ) -> Bool
+    @discardableResult
+    func preserveSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool
     func removeAllRestrictions() -> Bool
     @discardableResult
     func reconcile(at date: Date?) -> Bool

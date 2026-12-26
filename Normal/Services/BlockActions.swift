@@ -131,10 +131,10 @@ enum BlockActions {
         usageLimitService: UsageLimitService,
         recordUse: () -> Void
     ) -> Bool {
-        let stoppedTimers: [String]? = timedUnblockService.withLock {
+        let stoppedTimers: [String]? = try? timedUnblockService.withLock {
+            try scheduleService.disableAllStored(schedules)
             recordUse()
             let timerNames = timedUnblockService.clearStoredTimers()
-            scheduleService.disableAllStored(schedules)
             usageLimitService.overrideToday()
             _ = screenTimeService.removeAllRestrictions()
             return timerNames
