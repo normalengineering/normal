@@ -13,7 +13,9 @@ private struct LiveActivitySyncModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: timedUnblockService.activeUnblocks) { _, _ in reconcile() }
-            .onChange(of: groups.map(\.name)) { _, _ in LiveActivityManager.updateTitles(groups: groups) }
+            .onChange(of: groups.map(\.name)) { _, _ in
+                LiveActivityManager.updateTitles(groups: groups, activeUnblocks: timedUnblockService.activeUnblocks)
+            }
             .onChange(of: liveActivityEnabled) { _, _ in reconcile() }
             .onAppear { reconcile() }
     }

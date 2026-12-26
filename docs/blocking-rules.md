@@ -117,6 +117,7 @@ Unless noted otherwise, all examples below use this shared setup:
 
 ### Timed unblocks
 
+- **Rename a group during a break.** Only Social is blocked. You replace a 15-minute break with a 30-minute break, then rename Social to Friends. The running Live Activity shows Friends and the end time of the 30-minute break. Renaming the group does not restart a dismissed activity.
 - **Timed `Unblock All` vs. group timed unblock:** Social, Games, and Mail are blocked manually, and Work is blocking YouTube.
   - **Timed `Unblock All` (15m):** All five apps (Instagram, TikTok, YouTube, Chess, and Mail) unblock for 15 minutes, then re-block. This includes Mail (not in any group) and YouTube (blocked only by Work).
   - **Timed Social group unblock (15m):** Only Instagram and TikTok unblock for 15 minutes, then re-block. YouTube, Chess, and Mail stay blocked.
