@@ -23,6 +23,83 @@ struct GroupAndKeySafetyTests {
         return true
     }
 
+    @Test func aNewGroupCannotBeSavedAsABlockStartsDuringAnEditSession() throws {
+        let container = try InMemoryModelContainer.make()
+        let context = container.mainContext
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let session = EditSessionService(defaults: defaults, notificationCenter: NotificationCenter())
+        session.unblock(for: .permanent, grant: try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil))))
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        let h = BlockingHarness(mainApps: [1])
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.passTime(to: h.at(9))
+
+        let saved = BlockActions.saveGroupSelection(
+            SelectionConstraint(main: h.main, customDomainsEnabled: true),
+            for: h.group([1]), insertingInto: context,
+            timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
+            hasEditAccess: {
+                !session.access(mode: .requireKey, keys: keys, activeShieldCount: h.screenTime.activeShieldCount()).isBlocked
+            }
+        )
+        try context.save()
+
+        #expect(!saved)
+        #expect(try context.fetchCount(FetchDescriptor<AppGroup>()) == 0)
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func editingAGroupAtTheStartOfABlockCannotAddTheBlockedApp() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = h.group([1])
+        try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
+        h.passTime(to: h.at(9))
+
+        let saved = BlockActions.saveGroupSelection(
+            h.mainConstraint,
+            for: group,
+            timedUnblockService: h.timedUnblock,
+            screenTimeService: h.screenTime,
+            hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
+        )
+
+        #expect(!saved)
+        #expect(group.selection.applicationTokens == h.apps(1))
+        #expect(h.blocked == h.apps(2))
+    }
+
+    @Test func deletingAGroupAsItsBreakExpiresKeepsItsKey() throws {
+        let container = try InMemoryModelContainer.make()
+        let context = container.mainContext
+        let h = BlockingHarness(mainApps: [1])
+        let group = h.group([1])
+        let key = Key(name: "Social", type: .qr, rawValue: "G", groupID: group.id)
+        context.insert(group)
+        context.insert(key)
+        try context.save()
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(10, 30))
+
+        let deleted = BlockActions.deleteGroup(
+            group,
+            keys: [key],
+            from: context,
+            timedUnblockService: h.timedUnblock,
+            screenTimeService: h.screenTime,
+            hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
+        )
+        try context.save()
+
+        #expect(!deleted)
+        #expect(h.blocked == h.apps(1))
+        #expect(try context.fetchCount(FetchDescriptor<AppGroup>()) == 1)
+        #expect(try context.fetchCount(FetchDescriptor<Key>()) == 1)
+    }
+
     @Test func editingGroupDuringTimedUnblockNeverExpandsUnblockToAddedBlockedApps() throws {
         let h = BlockingHarness(mainApps: [1, 2, 3])
         let group = h.group([1, 2])
@@ -37,7 +114,7 @@ struct GroupAndKeySafetyTests {
             h.timedUnblock.updateGroupSelection(
                 groupId: group.id,
                 selection: TokenFixtures.selection(apps: [1, 3]),
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
 
@@ -65,7 +142,7 @@ struct GroupAndKeySafetyTests {
             h.timedUnblock.updateGroupSelection(
                 groupId: group.id,
                 selection: TokenFixtures.selection(apps: [2]),
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
 
@@ -106,7 +183,7 @@ struct GroupAndKeySafetyTests {
                 groupId: group.id,
                 selection: TokenFixtures.selection(apps: [1, 2]),
                 customDomains: ["reddit.com"],
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
         #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
@@ -139,7 +216,7 @@ struct GroupAndKeySafetyTests {
                 groupId: group.id,
                 selection: TokenFixtures.selection(apps: [1]),
                 customDomains: ["reddit.com"],
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
         #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
@@ -161,7 +238,7 @@ struct GroupAndKeySafetyTests {
                 groupId: group.id,
                 selection: TokenFixtures.selection(apps: [1, 2]),
                 customDomains: ["reddit.com"],
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
         #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
@@ -198,7 +275,7 @@ struct GroupAndKeySafetyTests {
                 keys: [groupKey],
                 from: context,
                 timedUnblockService: h.timedUnblock,
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
         try context.save()
@@ -235,7 +312,7 @@ struct GroupAndKeySafetyTests {
                 keys: [],
                 from: context,
                 timedUnblockService: h.timedUnblock,
-                screenTimeService: h.screenTime
+                screenTimeService: h.screenTime, hasEditAccess: { true }
             )
         )
         #expect(h.timedUnblock.isGroupUnblockActive(groupId: group.id))
@@ -376,7 +453,7 @@ struct GroupAndKeySafetyTests {
         )
         #expect(timed.isGroupUnblockActive(groupId: groupID))
 
-        #expect(timed.cancelGroup(groupId: groupID, screenTimeService: screenTime))
+        #expect(timed.cancelGroup(groupId: groupID, screenTimeService: screenTime, hasEditAccess: { screenTime.activeShieldCount() == 0 }))
 
         #expect(!timed.isGroupUnblockActive(groupId: groupID))
         #expect(store.timedUnblocks.isEmpty)
@@ -421,7 +498,7 @@ struct GroupAndKeySafetyTests {
             timed.updateGroupSelection(
                 groupId: groupID,
                 selection: TokenFixtures.selection(apps: [1]),
-                screenTimeService: screenTime
+                screenTimeService: screenTime, hasEditAccess: { screenTime.activeShieldCount() == 0 }
             )
         )
 

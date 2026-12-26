@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct SchedulesView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(\.navigationCoordinator) private var navigation
@@ -18,16 +19,12 @@ struct SchedulesView: View {
         selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: keys)
     }
 
     private var blockedMessage: LocalizedStringKey? {
-        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+        BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     private var canAdd: Bool {
@@ -37,6 +34,11 @@ struct SchedulesView: View {
     var body: some View {
         NavigationStack {
             content
+                .editProtectionBar(editState, unblockAllMessage: BlockedMessage.schedules) {
+                    if let message = blockedMessage, !schedules.isEmpty {
+                        FooterMessage(text: message)
+                    }
+                }
                 .navigationTitle("Schedules")
                 .settingsToolbar()
                 .toolbar {
@@ -64,11 +66,6 @@ struct SchedulesView: View {
                     ScheduleCardView(schedule: schedule)
                 }, onMove: move
             )
-            .bottomFooter {
-                if let message = blockedMessage {
-                    FooterMessage(text: message)
-                }
-            }
         }
     }
 
@@ -94,7 +91,7 @@ struct SchedulesView: View {
                 Button("Go to Keys") { navigation.show(.keys) }
                     .buttonStyle(.borderedProminent)
             }
-        } else if isBlocked {
+        } else if editState == .requiresUnblockAll {
             ContentUnavailableView(
                 "Apps Blocked",
                 systemImage: "lock.fill",
