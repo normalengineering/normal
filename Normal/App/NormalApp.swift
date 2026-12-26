@@ -98,7 +98,7 @@ struct NormalApp: App {
         modelContainer = container
         services = AppServices()
         if isFreshInstall && !configuration.isStoredInMemoryOnly {
-            services.screenTime.startFresh()
+            _ = services.screenTime.startFresh()
         }
 
         let blockPerformer: any BlockIntentPerforming = AppBlockIntentPerformer(

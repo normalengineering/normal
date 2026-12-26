@@ -35,7 +35,7 @@ struct BlockActionsTests {
     @Test func blockAllAppliesShieldWithGatedDomains() {
         let main = SelectedApps(selection: FamilyActivitySelection(), customDomains: ["example.com"])
 
-        BlockActions.blockAll(
+        _ = BlockActions.blockAll(
             mainSelection: main,
             settings: makeSettings(customDomains: false, preventsAppDelete: false),
             screenTimeService: screenTime,
@@ -50,7 +50,7 @@ struct BlockActionsTests {
     @Test func blockAllIncludesDomainsAndPreventsDeleteWhenEnabled() {
         let main = SelectedApps(selection: FamilyActivitySelection(), customDomains: ["example.com"])
 
-        BlockActions.blockAll(
+        _ = BlockActions.blockAll(
             mainSelection: main,
             settings: makeSettings(customDomains: true, preventsAppDelete: true),
             screenTimeService: screenTime,
@@ -70,7 +70,7 @@ struct BlockActionsTests {
             selection: FamilyActivitySelection(),
             screenTimeService: screenTime
         )
-        BlockActions.blockAll(
+        _ = BlockActions.blockAll(
             mainSelection: SelectedApps(selection: FamilyActivitySelection()),
             settings: makeSettings(),
             screenTimeService: screenTime,
@@ -86,7 +86,7 @@ struct BlockActionsTests {
     @Test func blockGroupAddsToShieldsWhenNoTimedUnblock() {
         let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["x.com"])
 
-        BlockActions.blockGroup(
+        _ = BlockActions.blockGroup(
             group,
             settings: makeSettings(customDomains: true),
             screenTimeService: screenTime,
@@ -107,8 +107,9 @@ struct BlockActionsTests {
             selection: group.selection,
             screenTimeService: screenTime
         )
+        activity.stopCalls.removeAll()
 
-        BlockActions.blockGroup(
+        _ = BlockActions.blockGroup(
             group,
             settings: makeSettings(),
             screenTimeService: screenTime,
@@ -168,14 +169,15 @@ struct BlockActionsTests {
         timedUnblock: TimedUnblockService? = nil,
         usageLimit: UsageLimitService? = nil
     ) {
-        BlockActions.emergencyUnblock(
+        _ = BlockActions.emergencyUnblock(
             schedules: schedules,
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock ?? makeTimedUnblock(),
             scheduleService: makeSchedule(),
             usageLimitService: usageLimit
                 ?? UsageLimitService(
-                    activityCenter: activity, sharedStore: store, ledger: InMemoryUsageLimitLedger(), limitShield: InMemoryDailyLimitShield())
+                    activityCenter: activity, sharedStore: store, ledger: InMemoryUsageLimitLedger(), limitShield: InMemoryDailyLimitShield()),
+            recordUse: {}
         )
     }
 

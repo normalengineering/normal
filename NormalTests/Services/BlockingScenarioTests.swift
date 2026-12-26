@@ -497,7 +497,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 4]), screenTimeService: h.screenTime)
+        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 4]), screenTimeService: h.screenTime)
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(10, 30))
@@ -512,7 +512,7 @@ struct BlockingScenarioTests {
         try h.unblockAllTimed(.thirtyMinutes)
 
         h.passTime(to: h.at(10, 5))
-        h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 3, 4]), screenTimeService: h.screenTime)
+        _ = h.timedUnblock.updateMainSelection(TokenFixtures.selection(apps: [1, 2, 3, 4]), screenTimeService: h.screenTime)
 
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 4))
@@ -562,7 +562,7 @@ struct BlockingScenarioTests {
 
     @Test func categoriesAndWebDomainsFollowTheSameRules() throws {
         let h = BlockingHarness()
-        h.screenTime.blockAll(
+        _ = h.screenTime.blockAll(
             selection: TokenFixtures.selection(apps: [], categories: [1, 2], webDomains: [3]),
             blockAllPreventsAppDelete: false
         )
