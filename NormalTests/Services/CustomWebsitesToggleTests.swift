@@ -50,6 +50,19 @@ struct CustomWebsitesToggleTests {
         #expect(h.blockedDomains.isEmpty)
     }
 
+    @Test func enablingWebsitesAfterAnUpgradeDoesNotRestoreHiddenManualBlocks() throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com"])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.settings.enableCustomDomains = false
+        h.store.setCustomDomainsEnabled(false)
+        h.openApp(at: h.at(10))
+
+        #expect(h.setCustomDomainsEnabled(true))
+        #expect(h.blockedDomains.isEmpty)
+    }
+
     @Test func removingASiteDuringAnUnblockRestoresOnlyTheRemainingManualBlock() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["news.com"])
         h.blockAll()

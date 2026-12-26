@@ -116,7 +116,7 @@ final class BlockingHarness {
         return editor.save(main, selection: selection, domains: domains, settings: settings)
     }
 
-    private var editor: MainSelectionEditor {
+    var editor: MainSelectionEditor {
         MainSelectionEditor(screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules)
     }
 

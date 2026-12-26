@@ -137,25 +137,53 @@ final class ScreenTimeService: ScreenTimeProviding {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 
+    func blockAllItems(in old: SelectionConstraint, at date: Date) -> ShieldPlan {
+        guard let state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
+        let baseline = state.applications.baseline.date
+        guard baseline > .distantPast else { return ShieldPlan() }
+        let monitored = activityCenter.monitoredActivityNames
+        let unblocks = sharedStore.loadSchedules().filter {
+            !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitored)
+        }
+        let underlying = ShieldResolver.plan(
+            manual: state,
+            enabledSchedules: unblocks,
+            timedUnblocks: [],
+            customDomainsEnabled: old.customDomainsEnabled,
+            at: date
+        )
+        let entry = ManualEntry(isBlocked: true, date: baseline)
+        func held<T>(_ selected: Set<T>, in layer: ManualLayer<T>, blocked: Set<T>) -> Set<T> {
+            selected.intersection(blocked).filter { layer.entries[$0] == entry }
+        }
+
+        return ShieldPlan(
+            applications: held(old.selection.applicationTokens, in: state.applications, blocked: underlying.applications),
+            webDomains: held(old.selection.webDomainTokens, in: state.webDomains, blocked: underlying.webDomains),
+            categories: held(old.selection.categoryTokens, in: state.categories, blocked: underlying.categories),
+            customDomains: held(old.domains, in: state.customDomains, blocked: underlying.customDomains)
+        )
+    }
+
     func updateMainList(
         from old: SelectionConstraint,
         to new: SelectionConstraint,
-        mainUnblockStart: Date?,
+        inherited: ShieldPlan,
         at date: Date
-    ) {
+    ) -> Bool {
         reconcile(at: date) { state in
-            let removed = old.selection.subtracting(new.selection)
-            state.applications.remove(removed.applicationTokens)
-            state.webDomains.remove(removed.webDomainTokens)
-            state.categories.remove(removed.categoryTokens)
-            state.customDomains.remove(old.domains.subtracting(new.domains))
-            if let mainUnblockStart {
-                state.block(
-                    new.selection.subtracting(old.selection),
-                    customDomains: Array(new.domains.subtracting(old.domains)),
-                    at: mainUnblockStart.addingTimeInterval(-1)
+            if old.selection != new.selection {
+                state.applications.retain(new.selection.applicationTokens)
+                state.webDomains.retain(new.selection.webDomainTokens)
+                state.categories.retain(new.selection.categoryTokens)
+            }
+            if !new.onlyAddsWebsites(to: old) {
+                state.customDomains.retain(
+                    Set(new.customDomains.compactMap(DomainNormalizer.normalize)),
+                    keepManualEntries: old.customDomainsEnabled && new.customDomainsEnabled
                 )
             }
+            state.block(inherited.selection, customDomains: Array(inherited.customDomains), at: state.applications.baseline.date)
             if new.isEmpty {
                 state.clearBlockAllOwnedAppDeletion(at: date)
             }

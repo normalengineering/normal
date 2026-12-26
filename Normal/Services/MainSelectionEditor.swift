@@ -47,6 +47,7 @@ struct MainSelectionEditor {
             }
             guard new.onlyAddsWebsites(to: old) || canEdit(at: now) else { return false }
 
+            let inherited = inheritedBlockAll(from: old, to: new, duringMainBreak: timer != nil, at: now)
             let previousUpdate = main?.lastUpdated
             let listChanged = new.selection != old.selection || new.customDomains != old.customDomains
             if listChanged {
@@ -78,11 +79,35 @@ struct MainSelectionEditor {
                 }
             }
 
-            screenTime.updateMainList(from: old, to: new, mainUnblockStart: timer?.effectiveStartDate, at: now)
-            return true
+            if !new.onlyAddsWebsites(to: old) {
+                stopped += timers.pruneGroupTimers(from: old, to: new, at: now)
+            }
+            return screenTime.updateMainList(from: old, to: new, inherited: inherited, at: now)
         }
         if !disabled.isEmpty { scheduleService.stopAllMonitoring(disabled) }
         if !stopped.isEmpty { timers.stopMonitoring(activityNames: stopped) }
         return saved == true
+    }
+
+    private func inheritedBlockAll(
+        from old: SelectionConstraint, to new: SelectionConstraint, duringMainBreak: Bool, at date: Date
+    ) -> ShieldPlan {
+        let added = new.selection.subtracting(old.selection)
+        let domains = new.domains.subtracting(old.domains)
+        let removed = old.selection.subtracting(new.selection)
+        guard !added.isEmpty || !domains.isEmpty, duringMainBreak || !removed.isEmpty else { return ShieldPlan() }
+
+        let held = screenTime.blockAllItems(in: old, at: date)
+        let includeAdditions = duringMainBreak && held.shieldedCount > 0
+        func inherits<T>(_ removed: Set<T>, from blocked: Set<T>) -> Bool {
+            removed.isEmpty ? includeAdditions : !removed.isDisjoint(with: blocked)
+        }
+
+        return ShieldPlan(
+            applications: inherits(removed.applicationTokens, from: held.applications) ? added.applicationTokens : [],
+            webDomains: inherits(removed.webDomainTokens, from: held.webDomains) ? added.webDomainTokens : [],
+            categories: inherits(removed.categoryTokens, from: held.categories) ? added.categoryTokens : [],
+            customDomains: includeAdditions ? domains : []
+        )
     }
 }
