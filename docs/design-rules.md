@@ -33,7 +33,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 ## Visual system and SwiftUI
 
 - **Native first:** Use standard `List`, `Form`, `NavigationStack`, `Section`, SF Symbols, and semantic styles.
-- **Tokens & shared components:** Use `DS` (`DesignTokens.swift`) instead of hardcoded spacing/radii/opacities. Reuse `GlassCard`, `PrimaryActionButton`, `SecondaryTextButton`, `AdaptiveStack`, `AdaptivePickerStyle`, `CloseButton`, `FooterMessage`, `MessageView`, `SummaryRow`, `CountRow`, `CountChevronRow`, `KeyProtectedToggle`, `ReorderableListView`, and `SelectionIconRow`.
+- **Tokens & shared components:** Use `DS` (`DesignTokens.swift`) instead of hardcoded spacing/radii/opacities. Reuse `GlassCard`, `PrimaryActionButton`, `SecondaryTextButton`, `AdaptiveStack`, `AdaptivePickerStyle`, `CloseButton`, `FooterMessage`, `MessageView`, `SummaryRow`, `CountRow`, `CountChevronRow`, `KeyProtectedToggle`, `ReorderableListView`, `SelectionIconRow`, `UnblockingDefaultsSection`, `editProtectionBar`, `activeEditSessionBar`, and `editUnblockHost`.
 - **Semantic colors:** `.tint`/`.blue` (primary actions, Block All, info), `.red` (destructive, Unblock All, errors, Block Radius, reached limits), `.orange` (warnings, pauses, cooldowns), `.green` (verified states, Unblock Radius).
 - **iOS 17.4–26 & iPad:** Minimum target is iOS/iPadOS 17.4. Gate iOS 18+ (`Tab`, Control Center) and iOS 26+ (`.glassEffect`, `Button(role: .close)`, `.buttonStyle(.glass)`, `app.shadow`) with `#available` fallbacks. Check hardware capabilities for iPad (e.g., hide NFC when unavailable).
 

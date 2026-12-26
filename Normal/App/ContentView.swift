@@ -24,6 +24,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             MainTabView(selectedTab: $navigationCoordinator.selectedTab)
+                .editUnblockHost()
             if onboardingService.isOnboardingActive {
                 OnboardingOverlayView()
             }
