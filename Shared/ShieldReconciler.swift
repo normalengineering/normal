@@ -89,18 +89,19 @@ nonisolated enum ShieldReconciler {
         plan: ShieldPlan,
         customDomainsEnabled: Bool
     ) {
-        var targetsByID: [String: (selectionData: Data, customDomains: [String])] = [:]
-        for unblock in timedUnblocks where unblock.isGroupUnblock {
-            targetsByID[unblock.id] = (unblock.selectionData, unblock.customDomains)
+        var groups = sharedStore.loadWidgetGroupSelections()
+        let savedCount = groups.count
+        for timer in timedUnblocks where timer.isGroupUnblock {
+            guard let id = UUID(uuidString: timer.id), !groups.contains(where: { $0.id == id }) else { continue }
+            groups.append(WidgetGroupSelectionDTO(id: id, selectionData: timer.selectionData, customDomains: timer.customDomains))
         }
-        for group in sharedStore.loadWidgetGroupSelections() {
-            targetsByID[group.id.uuidString] = (group.selectionData, group.customDomains)
-        }
-        guard !targetsByID.isEmpty else { return }
+        if groups.count != savedCount { sharedStore.saveWidgetGroupSelections(groups) }
+        guard !groups.isEmpty else { return }
 
         var statuses = sharedStore.loadWidgetBlockStatuses()
         var changed = false
-        for (id, target) in targetsByID {
+        for target in groups {
+            let id = target.id.uuidString
             guard let selection = try? FamilyActivitySelection.fromData(target.selectionData) else { continue }
             let domains = customDomainsEnabled ? target.customDomains : []
             let nextStatus = plan.widgetBlockStatus(for: selection, customDomains: domains)
