@@ -330,6 +330,57 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
     }
 
+    @Test func aPendingBlockPreventsChangingAGroup() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingWorkAfterFailedLaunch()
+        let group = next.group([1])
+
+        let saved = BlockActions.saveGroupSelection(
+            next.mainConstraint, for: group, timedUnblockService: next.timedUnblock,
+            screenTimeService: next.screenTime, hasEditAccess: { next.blocked.isEmpty }
+        )
+
+        #expect(!saved)
+        #expect(group.selection.applicationTokens == next.apps(1))
+        #expect(next.blocked == next.apps(1))
+    }
+
+    @Test func blockingAGroupKeepsAPendingBlockOnAnotherApp() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingWorkAfterFailedLaunch()
+
+        next.blockGroup(next.group([2]))
+
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
+    @Test func permanentlyUnblockingAGroupKeepsAPendingBlockOnAnotherApp() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockGroup(h.group([2]))
+        let next = try pendingWorkAfterFailedLaunch()
+        let group = next.group([2])
+        let grant = try #require(UnblockGrant(.group(group), proof: KeyProof(keyGroupID: group.id)))
+
+        try BlockActions.unblock(
+            grant, for: .permanent, settings: h.settings, screenTimeService: next.screenTime, timedUnblockService: next.timedUnblock
+        )
+
+        #expect(next.blocked == next.apps(1))
+    }
+
+    @Test func blockAllCannotRestartAnOldScheduleForARemovedApp() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        h.main.selection = TokenFixtures.selection(apps: [2])
+        try persist(work)
+        let next = relaunchSnapshot()
+
+        next.blockAll()
+        next.wake(at: h.at(10))
+
+        #expect(next.blocked == next.apps(2))
+    }
+
     @Test func aPendingBlockPreventsLoweringEditProtection() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.editProtectionMode = .requireKey
