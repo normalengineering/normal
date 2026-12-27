@@ -240,6 +240,50 @@ struct BlockingMigrationTests {
         #expect(h.blockedDomains.isEmpty)
     }
 
+    private func missedRegistration(at hour: Int) throws -> (BlockingHarness, BlockSchedule, ModelContainer) {
+        let container = try InMemoryModelContainer.make()
+        let pending = PendingEdits(container: container, directory: .temporaryDirectory.appending(path: UUID().uuidString))
+        let h = BlockingHarness(mainApps: [2, 4], startingAt: hour, pendingEdits: pending)
+        legacyShields(h, apps: [2])
+        let mail = try legacyMailUnblock(h)
+        container.mainContext.insert(h.main)
+        container.mainContext.insert(h.settings)
+        container.mainContext.insert(mail)
+        try container.mainContext.save()
+
+        h.store.lockURL = nil
+        h.timedUnblock.reconcile(screenTimeService: h.screenTime)
+        try #require(!h.scheduleService.registerAll([mail], selection: h.mainConstraint, screenTimeService: h.screenTime))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        return (h, mail, container)
+    }
+
+    @Test func firstBreakAfterRegistrationFailureOnlyRestoresSelectedApps() throws {
+        let (h, mail, _) = try missedRegistration(at: 8)
+
+        try h.unblockAllTimed(.fifteenMinutes)
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(8, 15))
+
+        #expect(h.blocked == h.apps(2, 4))
+        #expect(!mail.isEnabled)
+    }
+
+    @Test func firstRefreshAfterMigrationEndsAStaleUnblockBeforeAGroupBreak() throws {
+        let (h, _, container) = try missedRegistration(at: 13)
+        h.wake(at: h.at(13))
+
+        h.timedUnblock.refresh(screenTimeService: h.screenTime)
+        #expect(h.blocked == h.apps(2, 4))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<BlockSchedule>()).first?.isEnabled == false)
+
+        try h.unblockGroupTimed(h.group([2]), .fifteenMinutes)
+        #expect(h.blocked == h.apps(4))
+        h.wake(at: h.at(13, 15))
+        #expect(h.blocked == h.apps(2, 4))
+    }
+
     @Test func deletingAnOldUnblockAfterStorageRecoversOnlyRestoresSelectedApps() throws {
         let h = BlockingHarness(mainApps: [4], startingAt: 13)
         let mail = try legacyMailUnblock(h)
