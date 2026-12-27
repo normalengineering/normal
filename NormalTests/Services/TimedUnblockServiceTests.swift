@@ -22,46 +22,33 @@ struct TimedUnblockServiceTests {
         return (service, activity, store)
     }
 
-    @Test func startMainPersistsAndReconciles() throws {
-        let (service, activity, store) = makeService()
-        let screenTime = FakeScreenTimeService()
+    @Test func startingAMainBreakClearsAllBlocksAndRegistersExpiry() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
 
-        try service.startMain(
-            duration: .fifteenMinutes,
-            selection: FamilyActivitySelection(),
-            screenTimeService: screenTime
-        )
+        try h.unblockAllTimed(.fifteenMinutes)
 
-        #expect(screenTime.reconcileCallCount == 1)
-        #expect(
-            activity.startCalls.map(\.name.rawValue) == [
-                SharedConstants.mainTimedUnblockActivityName,
-                SharedConstants.reblockHeartbeatActivityName,
-            ])
-        #expect(store.timedUnblocks.count == 1)
-        #expect(service.isMainUnblockActive)
+        #expect(h.blocked.isEmpty)
+        #expect(h.timedUnblock.isMainUnblockActive)
+        #expect(h.store.timedUnblocks.map(\.id) == [TimedUnblockService.mainID])
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.mainTimedUnblockActivityName))
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.reblockHeartbeatActivityName))
     }
 
-    @Test func startGroupPersistsAndReconciles() throws {
-        let (service, activity, store) = makeService()
-        let screenTime = FakeScreenTimeService()
-        let groupId = UUID()
+    @Test func startingAGroupBreakKeepsOtherAppsBlockedAndRegistersExpiry() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
 
-        try service.startGroup(
-            duration: .fifteenMinutes,
-            groupId: groupId,
-            selection: FamilyActivitySelection(),
-            screenTimeService: screenTime
-        )
+        try h.unblockGroupTimed(group, .fifteenMinutes)
 
-        #expect(screenTime.reconcileCallCount == 1)
-        #expect(
-            activity.startCalls.map(\.name.rawValue) == [
-                SharedConstants.groupTimedUnblockActivityName(for: groupId),
-                SharedConstants.reblockHeartbeatActivityName,
-            ])
-        #expect(store.timedUnblocks.count == 1)
-        #expect(service.isGroupUnblockActive(groupId: groupId))
+        #expect(h.blocked == h.apps(2))
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: group.id))
+        #expect(h.store.timedUnblocks.map(\.id) == [group.id.uuidString])
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.groupTimedUnblockActivityName(for: group.id)))
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.reblockHeartbeatActivityName))
     }
 
     private struct RegistrationFailed: Error {}

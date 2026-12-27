@@ -263,6 +263,9 @@ final class TimedUnblockService {
         screenTimeService: any ScreenTimeProviding
     ) throws -> UnblockTiming {
         let selectionData = try selection.toData()
+        if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+            throw BlockActionError.reconciliationFailed
+        }
         guard let stored = withLock({ sharedStore.loadTimedUnblocks() }) else {
             throw BlockActionError.reconciliationFailed
         }

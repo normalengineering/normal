@@ -60,6 +60,22 @@ struct BlockingMigrationTests {
             ))
     }
 
+    @Test func firstBreakAfterStorageRecoversRestoresOnlyPreviouslyBlockedItems() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        legacyShields(h, apps: [1])
+        h.settings.blockAllPreventsAppDelete = true
+        h.store.lockURL = nil
+        h.wake(at: h.at(8))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        try h.unblockAllTimed(.fifteenMinutes)
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(8, 15))
+
+        #expect(h.blocked == h.apps(1))
+        #expect(!h.appDeletionBlocked)
+    }
+
     @Test func existingShieldsCarryOverUnchangedWhenNoWindowIsOpen() {
         let h = BlockingHarness()
         legacyShields(h, apps: [1, 2], deny: true)
