@@ -364,6 +364,37 @@ struct TimerExpiryLockTests {
         #expect(store.loadTimedUnblocks().isEmpty)
     }
 
+    @Test func expiredBreakReblocksEvenIfSavingItsReplacementFails() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.activity.activityLimit = 1
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        h.passTime(to: h.at(8, 16))
+        let unavailable = makeMissingLockURL()
+        h.activity.didStart = { [store = h.store] name in
+            if name.rawValue == SharedConstants.mainTimedUnblockActivityName { store.lockURL = unavailable }
+        }
+        #expect(throws: BlockActionError.reconciliationFailed) { try h.unblockAllTimed(.oneHour) }
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func oldCallbackCannotEndAReplacementCoveredByTheHeartbeat() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+        h.passTime(to: h.at(8, 5))
+        h.activity.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
+        #expect(try h.unblockAllTimed(.oneHour) == .mayEndLate)
+
+        h.wake(at: h.at(8, 16))
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func failedRestartKeepsTheOnlyExpiryMonitor() throws {
         let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
         let store = FakeSharedStore()
