@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 import UIKit
 
 struct EditUnblockGrant: Identifiable {
@@ -138,7 +139,8 @@ final class EditSessionService {
     }
 
     func requestModeChange(
-        to mode: EditProtectionMode, settings: Settings, keys: [Key], screenTime: any ScreenTimeProviding, timers: TimedUnblockService
+        to mode: EditProtectionMode, settings: Settings, keys: [Key], screenTime: any ScreenTimeProviding, timers: TimedUnblockService,
+        onSaveFailure: @escaping () -> Void = {}
     ) -> ProtectedAction? {
         let current = settings.editProtectionMode
         guard mode != current, mode != .requireKey || Key.hasUsableGlobalKey(in: keys) else { return nil }
@@ -148,8 +150,19 @@ final class EditSessionService {
         }
 
         func apply() {
+            guard let context = settings.modelContext else {
+                onSaveFailure()
+                return
+            }
+            let original = settings.editProtectionRawValue
             settings.editProtectionMode = mode
-            block()
+            do {
+                try context.save()
+                block()
+            } catch {
+                settings.editProtectionRawValue = original
+                onSaveFailure()
+            }
         }
 
         guard mode == .unblockAll else {
