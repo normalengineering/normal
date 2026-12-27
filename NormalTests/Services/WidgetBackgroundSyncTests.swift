@@ -156,6 +156,15 @@ struct WidgetBackgroundSyncTests {
         #expect(
             widgetStore.groupState(forGroupId: groupID, now: expiry.addingTimeInterval(5)) == .unblocked(until: nil)
         )
+
+        let scheduleEnd = try #require(calendar.date(bySettingHour: 11, minute: 0, second: 0, of: dayStart))
+        ShieldReconciler.reconcile(
+            sharedStore: store,
+            shields: shields,
+            monitoredActivities: [SharedConstants.scheduleActivityName(for: scheduleID)],
+            at: scheduleEnd
+        )
+        #expect(widgetStore.groupState(forGroupId: groupID, now: scheduleEnd) == .blocked)
     }
 
     @Test func reconcileUpdatesWidgetBlockStatusesWhenScheduleStartsAndEnds() throws {
