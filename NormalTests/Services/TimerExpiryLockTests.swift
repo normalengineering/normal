@@ -424,6 +424,7 @@ struct TimerExpiryLockTests {
         h.blockAll()
         h.passTime(to: h.at(8, 1))
         try h.unblockAllTimed(.fifteenMinutes)
+        let original = h.store.timedUnblocks
         let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
         h.activity.stopMonitoring([heartbeat])
         h.activity.didStart = { [weak activity = h.activity] name in
@@ -435,8 +436,7 @@ struct TimerExpiryLockTests {
         h.passTime(to: h.at(8, 5))
         #expect(throws: FlakyStartError.self) { try h.unblockAllTimed(.oneHour) }
         #expect(h.activity.monitoredActivityNames == [heartbeat.rawValue])
-        h.wake(at: h.at(8, 15))
-        #expect(h.blocked.isEmpty)
+        #expect(h.store.timedUnblocks == original)
         h.wake(at: h.at(8, 16))
         #expect(h.blocked == h.apps(1))
     }
