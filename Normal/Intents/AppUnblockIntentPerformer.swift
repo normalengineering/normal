@@ -106,9 +106,9 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
     private func readiness(for request: UnblockRequest) throws -> Readiness {
         let settings = try intents.validatedSettings(requiringKey: false)
         let store = intents.timedUnblockService.sharedStore
-        let widgetBefore = reloadTimelines == nil ? nil : store.widgetTimelineState
+        let widgetBefore = store.widgetTimelineState
         intents.timedUnblockService.refresh(screenTimeService: intents.screenTimeService)
-        if let widgetBefore, widgetBefore != store.widgetTimelineState {
+        if widgetBefore != store.widgetTimelineState {
             reloadTimelines?()
         }
         let target = try intents.target(groupID: request.groupID, settings: settings)
