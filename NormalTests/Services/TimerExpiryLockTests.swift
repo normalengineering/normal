@@ -410,7 +410,7 @@ struct TimerExpiryLockTests {
         let previousStored = store.timedUnblocks
 
         now = base.addingTimeInterval(60)
-        activity.nextStartError = FlakyStartError()
+        activity.nextStartErrorAfterDroppingMonitor = FlakyStartError()
         #expect(throws: FlakyStartError.self) {
             try service.startMain(
                 duration: .oneHour,
