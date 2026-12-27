@@ -10,6 +10,7 @@ struct EditProtectionView: View {
     let settings: Settings
 
     @State private var authAction: ProtectedAction?
+    @State private var unblockAlert: UnblockAlert?
 
     private var globalKeyTypes: [KeyType] {
         KeyType.selectable(registered: Key.scoped(keys, toGroup: nil).map(\.type))
@@ -36,6 +37,7 @@ struct EditProtectionView: View {
         .animation(.default, value: settings.editProtectionMode)
         .navigationTitle("Edit Protection")
         .navigationBarTitleDisplayMode(.inline)
+        .unblockAlert($unblockAlert)
         .keySelect(
             action: $authAction,
             defaultKeyType: settings.resolvedEditDefaultKeyType
@@ -79,7 +81,9 @@ struct EditProtectionView: View {
         ) {
             authAction = editSessionService.requestModeChange(
                 to: mode, settings: settings, keys: keys, screenTime: screenTimeService, timers: timedUnblockService
-            )
+            ) {
+                unblockAlert = .updateFailed
+            }
         }
         .opacity(isDisabled ? DS.Opacity.dim : 1)
         .disabled(isDisabled)
