@@ -293,12 +293,16 @@ struct StorageLockPropagationTests {
 
         s.store.lockURL = FakeSharedStore.testLockURL
         now = base.addingTimeInterval(60)
-        #expect(s.screenTime.reconcile())
+        let relaunched = ScreenTimeService(
+            defaults: s.defaults, shield: s.shields, sharedStore: s.store, activityCenter: s.activity, clock: { now }
+        )
+        #expect(relaunched.reconcile())
         #expect(s.shields.currentShields().applications.isEmpty)
         #expect(!s.shields.denyAppRemoval)
         #expect(s.store.loadManualBlockState()?.applications.blockedTokens.isEmpty == true)
 
-        #expect(s.screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: true))
+        #expect(relaunched.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: true))
+        #expect(relaunched.reconcile())
         #expect(s.shields.currentShields().applications == selection.applicationTokens)
         #expect(s.shields.denyAppRemoval)
     }
