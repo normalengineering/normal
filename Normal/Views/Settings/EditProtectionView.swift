@@ -10,7 +10,7 @@ struct EditProtectionView: View {
     let settings: Settings
 
     @State private var authAction: ProtectedAction?
-    @State private var unblockAlert: UnblockAlert?
+    @State private var saveFailed = false
 
     private var globalKeyTypes: [KeyType] {
         KeyType.selectable(registered: Key.scoped(keys, toGroup: nil).map(\.type))
@@ -37,7 +37,6 @@ struct EditProtectionView: View {
         .animation(.default, value: settings.editProtectionMode)
         .navigationTitle("Edit Protection")
         .navigationBarTitleDisplayMode(.inline)
-        .unblockAlert($unblockAlert)
         .keySelect(
             action: $authAction,
             defaultKeyType: settings.resolvedEditDefaultKeyType
@@ -61,6 +60,9 @@ struct EditProtectionView: View {
         } header: {
             Text("Allow Editing")
         } footer: {
+            if saveFailed {
+                MessageView(text: Text("Couldn't Save"), color: .red)
+            }
             if isUnblockAllDisabled {
                 Text("Unblock all apps to change this setting.")
             } else if globalKeyTypes.isEmpty {
@@ -79,10 +81,11 @@ struct EditProtectionView: View {
             subtitle: LocalizedStringKey(mode.description),
             isSelected: isSelected
         ) {
+            saveFailed = false
             authAction = editSessionService.requestModeChange(
                 to: mode, settings: settings, keys: keys, screenTime: screenTimeService, timers: timedUnblockService
             ) {
-                unblockAlert = .updateFailed
+                saveFailed = true
             }
         }
         .opacity(isDisabled ? DS.Opacity.dim : 1)

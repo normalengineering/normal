@@ -210,7 +210,11 @@ struct EditSessionServiceTests {
         #expect(saved.editProtectionMode == .requireKey)
     }
 
-    @Test func failedModeChangeKeepsKeyProtectionAndTheSession() throws {
+    @Test(arguments: [
+        (EditProtectionMode.requireKey, EditProtectionMode.unblockAll, EditSessionState.permanent),
+        (.unblockAll, .requireKey, .blocked),
+    ])
+    func failedModeChangeKeepsOnlyAValidSession(from: EditProtectionMode, to: EditProtectionMode, expected: EditSessionState) throws {
         let (service, suite, defaults, _, _, _) = try makeService()
         defer { defaults.removePersistentDomain(forName: suite) }
         let h = BlockingHarness()
@@ -219,28 +223,29 @@ struct EditSessionServiceTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "settings.store")
         func openStore(allowsSave: Bool) throws -> ModelContainer {
-            try ModelContainer(for: Settings.self, configurations: ModelConfiguration(url: url, allowsSave: allowsSave))
+            let schema = Schema(NormalApp.models)
+            return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave))
         }
         do {
-            let writer = try openStore(allowsSave: true)
+            let writer = try ModelContext(openStore(allowsSave: true))
             let initial = Settings()
-            initial.editProtectionMode = .requireKey
-            writer.mainContext.insert(initial)
-            try writer.mainContext.save()
+            initial.editProtectionMode = from
+            writer.insert(initial)
+            try writer.save()
         }
-        let reader = try openStore(allowsSave: false)
-        let settings = try #require(reader.mainContext.fetch(FetchDescriptor<Settings>()).first)
+        let reader = try ModelContext(openStore(allowsSave: false))
+        let settings = try #require(reader.fetch(FetchDescriptor<Settings>()).first)
         let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
         service.unblock(for: .permanent, grant: try globalGrant())
         var failed = false
 
-        _ = service.requestModeChange(to: .unblockAll, settings: settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock) {
+        _ = service.requestModeChange(to: to, settings: settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock) {
             failed = true
         }
 
         #expect(failed)
-        #expect(settings.editProtectionMode == .requireKey)
-        #expect(EditSessionService(defaults: defaults).state == .permanent)
+        #expect(settings.editProtectionMode == from)
+        #expect(EditSessionService(defaults: defaults).state == expected)
     }
 
     @Test func aBlockStartingDuringKeyVerificationPreventsChangingToUnblockAll() throws {
@@ -280,8 +285,8 @@ struct EditSessionServiceTests {
         h.passTime(to: h.at(9))
         _ = service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock)
 
-        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Settings>()).first)
-        #expect(saved.editProtectionMode == .requireKey)
+        #expect(h.settings.editProtectionMode == .requireKey)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
     @Test func accessReflectsLiveSessionAndClock() throws {
