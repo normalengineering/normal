@@ -1,10 +1,9 @@
 import Foundation
 
 nonisolated protocol SharedStoreProviding: Sendable {
+    var lockURL: URL? { get }
     func loadTimedUnblocks() -> [TimedUnblockDTO]
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO])
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO)
-    func removeTimedUnblock(id: String)
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO?
     func saveSchedules(_ dtos: [ScheduleDTO])
     func loadSchedules() -> [ScheduleDTO]
@@ -32,7 +31,43 @@ nonisolated protocol SharedStoreProviding: Sendable {
     func loadManualBlockState() -> ManualBlockState?
 }
 
-extension SharedStoreProviding {
+nonisolated extension SharedStoreProviding {
+    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
+        mutateTimedUnblocks { current in
+            current.removeAll { $0.id == unblock.id }
+            current.append(unblock)
+            return true
+        }
+    }
+
+    func removeTimedUnblock(id: String) {
+        mutateTimedUnblocks { current in
+            current.removeAll { $0.id == id }
+            return true
+        }
+    }
+
+    func removeTimedUnblocks(matching expired: [TimedUnblockDTO]) {
+        guard !expired.isEmpty else { return }
+        let expiredByID = Dictionary(expired.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        mutateTimedUnblocks { current in
+            let originalCount = current.count
+            current.removeAll { stored in
+                guard let candidate = expiredByID[stored.id] else { return false }
+                return stored == candidate
+            }
+            return current.count != originalCount
+        }
+    }
+
+    private func mutateTimedUnblocks(_ transform: (inout [TimedUnblockDTO]) -> Bool) {
+        SharedFileLock.withLock(at: lockURL) {
+            var current = loadTimedUnblocks()
+            guard transform(&current) else { return }
+            saveTimedUnblocks(current)
+        }
+    }
+
     var usagePeriod: UsagePeriod {
         loadUsageLimitConfig().period
     }

@@ -30,13 +30,19 @@ protocol ScreenTimeProviding: AnyObject {
         addedBlockedAsOf addedDate: Date
     )
     func removeAllRestrictions()
-    func reconcile()
+    @discardableResult
+    func reconcile(at date: Date?) -> Bool
     func activeShieldCount() -> Int
     func blockStatus(selection: FamilyActivitySelection?, customDomains: [String]?) -> BlockStatus
     func hasActiveCustomDomainFilter() -> Bool
 }
 
 extension ScreenTimeProviding {
+    @discardableResult
+    func reconcile() -> Bool {
+        reconcile(at: nil)
+    }
+
     func ifAuthorized(_ action: @MainActor @escaping () -> Void) {
         Task {
             if await ensureAuthorized() {

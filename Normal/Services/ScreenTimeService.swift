@@ -194,20 +194,25 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func reconcile() {
-        reconcile { _ in }
+    @discardableResult
+    func reconcile(at date: Date? = nil) -> Bool {
+        reconcile(at: date) { _ in }
     }
 
-    private func reconcile(_ update: (inout ManualBlockState) -> Void) {
+    @discardableResult
+    private func reconcile(at date: Date? = nil, _ update: (inout ManualBlockState) -> Void) -> Bool {
         let plan = ShieldReconciler.reconcile(
             sharedStore: sharedStore,
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
-            at: clock(),
+            at: date ?? clock(),
             update: update
         )
-        CallbackLog.record("app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, data protected")")
+        CallbackLog.record(
+            "app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, shields.lock unavailable")"
+        )
         notifyUpdate()
+        return plan != nil
     }
 
     func activeShieldCount() -> Int {

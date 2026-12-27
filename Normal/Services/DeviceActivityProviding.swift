@@ -15,7 +15,7 @@ extension DeviceActivityProviding {
         let needed =
             sharedStore.loadSchedules().contains { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
             || dailyLimitsNeeded
-            || sharedStore.loadTimedUnblocks().contains { $0.endDate > date }
+            || !sharedStore.loadTimedUnblocks().isEmpty
         let heartbeat = DeviceActivityScheduleFactory.heartbeat()
         let current = registeredSchedule(for: name)
         if needed {

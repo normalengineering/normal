@@ -25,9 +25,14 @@ nonisolated enum SharedConstants {
     }
 
     static let mainTimedUnblockActivityName = "timedUnblock_main"
+    private static let groupTimedUnblockActivityPrefix = "timedUnblock_group_"
 
     static func groupTimedUnblockActivityName(for groupId: UUID) -> String {
-        "timedUnblock_group_\(groupId.uuidString)"
+        groupTimedUnblockActivityPrefix + groupId.uuidString
+    }
+
+    static func isTimedUnblockActivityName(_ name: String) -> Bool {
+        name == mainTimedUnblockActivityName || name.hasPrefix(groupTimedUnblockActivityPrefix)
     }
 
     static func scheduleActivityName(for id: UUID) -> String {

@@ -30,7 +30,7 @@ struct AppUnblockIntentPerformerTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpiration: {}
+            onExpirationAt: { _ in }
         )
         location = FakeLocationProvider(
             outcome: .location(Self.fix(latitude: 37.3349, longitude: -122.0090, at: now)),

@@ -62,14 +62,12 @@ final class NormalMonitor: DeviceActivityMonitor {
             CallbackLog.record("monitor \(callback) \(label(for: activity)): skipped while daily limits are re-registered")
             return
         }
-        let now = Date.now
         let before = store.currentShields()
         guard
             let plan = ShieldReconciler.reconcile(
                 sharedStore: sharedStore,
                 shields: store,
-                monitoredActivities: Set(center.activities.map(\.rawValue)),
-                at: now
+                monitoredActivities: Set(center.activities.map(\.rawValue))
             )
         else { return }
         CallbackLog.record(

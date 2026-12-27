@@ -1,7 +1,7 @@
 import FamilyControls
 import Foundation
 
-nonisolated struct TimedUnblockDTO: Codable, Sendable, Identifiable {
+nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let selectionData: Data
     let endDate: Date
