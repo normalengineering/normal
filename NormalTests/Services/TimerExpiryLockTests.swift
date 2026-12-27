@@ -385,11 +385,12 @@ struct TimerExpiryLockTests {
         h.blockAll()
         h.passTime(to: h.at(8, 1))
         try h.unblockAllTimed(.fifteenMinutes)
+        let oldCallback = try h.registeredEnd(of: SharedConstants.mainTimedUnblockActivityName)
         h.passTime(to: h.at(8, 5))
         h.activity.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
         #expect(try h.unblockAllTimed(.oneHour) == .mayEndLate)
 
-        h.wake(at: h.at(8, 16))
+        h.wake(at: oldCallback)
         #expect(h.blocked.isEmpty)
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(1))
@@ -434,8 +435,9 @@ struct TimerExpiryLockTests {
         h.passTime(to: h.at(8, 5))
         #expect(throws: FlakyStartError.self) { try h.unblockAllTimed(.oneHour) }
         #expect(h.activity.monitoredActivityNames == [heartbeat.rawValue])
+        h.wake(at: h.at(8, 15))
         #expect(h.blocked.isEmpty)
-        h.wake(at: h.at(8, 30))
+        h.wake(at: h.at(8, 16))
         #expect(h.blocked == h.apps(1))
     }
 
