@@ -7,6 +7,29 @@ import Testing
 
 @MainActor
 struct WidgetBackgroundSyncTests {
+    @Test func widgetUsesTheAppliedBlockWhenTheStoreRejectsAChange() throws {
+        final class UnchangedShields: ShieldApplying {
+            func currentShields() -> ShieldPlan { ShieldPlan() }
+            func apply(_ plan: ShieldPlan) {}
+        }
+
+        let suite = "widget-rejected-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        let id = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(id: id, selectionData: try selection.toData(), customDomains: [])
+        ])
+        ShieldReconciler.reconcile(sharedStore: store, shields: UnchangedShields(), monitoredActivities: [], at: now) {
+            $0.block(selection, customDomains: [], at: now)
+        }
+        #expect(widget.groupState(forGroupId: id, now: now) == .unblocked(until: nil))
+    }
+
     @Test func reconcileUpdatesWidgetBlockStatusWhenGroupTimerExpires() throws {
         let suiteName = "widget-expiry-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -345,14 +368,20 @@ struct WidgetBackgroundSyncTests {
                 settings: settings,
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
 
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
-        #expect(store.loadWidgetGroupSelections().first?.id == group.id)
-        #expect(store.loadWidgetGroupSelections().first?.customDomains == ["x.com"])
+
+        store.setCustomDomainsEnabled(true)
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        ShieldReconciler.reconcile(
+            sharedStore: store, shields: InMemoryShieldStore(startBlocked: false), monitoredActivities: [], at: now
+        ) {
+            $0.block(TokenFixtures.selection(apps: [1]), customDomains: [], at: now)
+        }
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .partial)
     }
 
     @Test func widgetSyncKeepsGroupCustomDomainsWhenCustomDomainsToggleIsOff() throws {
@@ -378,8 +407,7 @@ struct WidgetBackgroundSyncTests {
                 settings: settings,
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
 
@@ -449,12 +477,37 @@ struct WidgetBackgroundSyncTests {
                 settings: Settings(),
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
         #expect(store.loadWidgetGroupSelections().isEmpty)
+    }
+
+    @Test func failedIntentGroupReadPreservesWidgetState() throws {
+        let suite = "widget-intent-unreadable-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        let id = UUID()
+        widget.saveGroups([WidgetGroupDTO(id: id, name: "Work", sortIndex: 0)])
+        store.saveWidgetBlockStatuses([id.uuidString: .unblocked])
+        let intents = IntentContext(
+            container: try InMemoryModelContainer.make(),
+            screenTimeService: FakeScreenTimeService(),
+            timedUnblockService: TimedUnblockService(activityCenter: FakeDeviceActivityCenter(), sharedStore: store, onExpirationAt: { _ in })
+        )
+        var statusOnReload: WidgetBlockStatus?
+        let synced = intents.syncExternalSurfaces(
+            settings: Settings(),
+            widgetStore: widget,
+            fetchGroups: { _ in throw CocoaError(.fileReadUnknown) },
+            reloadTimelines: { statusOnReload = widget.blockStatus(forGroupId: id) }
+        )
+        #expect(!synced)
+        #expect(widget.group(id: id)?.name == "Work")
+        #expect(statusOnReload == .unblocked)
     }
 
     @Test func intentSyncReloadsTimelinesWhenFollowUpWidgetSyncLockFails() throws {
