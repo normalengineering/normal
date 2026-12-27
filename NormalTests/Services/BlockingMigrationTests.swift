@@ -296,6 +296,27 @@ struct BlockingMigrationTests {
         return next
     }
 
+    @Test func blockAfterLegacyUnblockAllDoesNotSpreadToAnAddedWebsite() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        legacyShields(h, apps: [1])
+        h.store.scheduleOverrideActive = true
+        h.wake(at: h.at(8))
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        try #require(h.updateMain(domains: ["first.com", "added.com"]))
+        h.wake(at: h.at(8, 16))
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains.isEmpty)
+
+        h.blockAll()
+        h.passTime(to: h.at(8, 17))
+        try h.unblockAllTimed(.fifteenMinutes)
+        try #require(h.updateMain(domains: ["first.com", "added.com", "later.com"]))
+        h.wake(at: h.at(8, 32))
+        #expect(h.blockedDomains == ["first.com", "added.com", "later.com"])
+    }
+
     @Test func firstWebsiteAdditionDuringALegacyBreakDoesNotInventABlock() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
         try legacyTimedUnblock(h, apps: [1], group: false, endDate: h.at(9))
