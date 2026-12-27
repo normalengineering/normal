@@ -29,7 +29,7 @@ final class BlockingHarness {
     let main: SelectedApps
     private(set) var schedules: [BlockSchedule] = []
 
-    init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8) {
+    init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8, pendingEdits: PendingEdits? = nil) {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
         day = Calendar.current.startOfDay(for: tomorrow)
         let clock = Clock(Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day)!)
@@ -43,7 +43,7 @@ final class BlockingHarness {
             clock: { clock.now }
         )
         self.screenTime = screenTime
-        scheduleService = ScheduleService(activityCenter: activity, sharedStore: store, clock: { clock.now })
+        scheduleService = ScheduleService(activityCenter: activity, sharedStore: store, pendingEdits: pendingEdits, clock: { clock.now })
         timedUnblock = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,

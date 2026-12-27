@@ -22,8 +22,6 @@ protocol ScreenTimeProviding: AnyObject {
     func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
     func block(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
-    @discardableResult
-    func preserveSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool
     func removeAllRestrictions() -> Bool
     @discardableResult
     func reconcile(at date: Date?) -> Bool
