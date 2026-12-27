@@ -12,6 +12,8 @@ Every PR needs an issue. Search the existing issues before opening a new one:
   PR. No silent behavior or rule changes.
 - Say how you tested it: the tests you added or ran, and a screen recording for UI changes.
 - Say what you couldn't test. Screen Time, NFC and real location don't work in the simulator.
+- Add review updates as separate commits so reviewers can see what changed.
+  Follow the [PR history rules](../AGENTS.md#commits-and-prs). We squash on merge.
 - CI must pass.
 
 Build, test and project-file notes are in [AGENTS.md](../AGENTS.md).
