@@ -153,6 +153,9 @@ final class ScreenTimeService: ScreenTimeProviding {
         guard let state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
         let baseline = state.applications.baseline.date
         guard baseline > .distantPast else { return ShieldPlan() }
+        if sharedStore.isScheduleOverrideActive(), baseline == (sharedStore.loadScheduleOverrideSince() ?? state.migratedAt) {
+            return ShieldPlan()
+        }
         let monitored = activityCenter.monitoredActivityNames
         let unblocks = sharedStore.loadSchedules().filter {
             !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitored)
