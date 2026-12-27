@@ -200,4 +200,44 @@ struct AppBlockIntentPerformerTests {
 
         #expect(outcome.wasAlreadyBlocked)
     }
+
+    @Test func blockAllThrowsAndPreservesActiveTimerWhenLockUnavailable() throws {
+        try seed()
+        try timedUnblock.startMain(
+            duration: .fifteenMinutes,
+            selection: FamilyActivitySelection(),
+            screenTimeService: screenTime
+        )
+        store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockIntentError.blockFailed) {
+            try performer.blockAll()
+        }
+        #expect(timedUnblock.isMainUnblockActive)
+        #expect(store.timedUnblocks.count == 1)
+    }
+
+    @Test func blockGroupThrowsAndPreservesActiveTimerWhenLockUnavailable() throws {
+        try seed()
+        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        context.insert(group)
+        try context.save()
+        try timedUnblock.startGroup(
+            duration: .fifteenMinutes,
+            groupId: group.id,
+            selection: group.selection,
+            screenTimeService: screenTime
+        )
+        store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockIntentError.blockFailed) {
+            try performer.blockGroup(id: group.id)
+        }
+        #expect(timedUnblock.isGroupUnblockActive(groupId: group.id))
+        #expect(store.timedUnblocks.count == 1)
+    }
 }

@@ -148,12 +148,14 @@ private struct WidgetActionResponder: ViewModifier {
     }
 
     private func block(_ group: AppGroup) {
-        BlockActions.blockGroup(
+        if !BlockActions.blockGroup(
             group,
             settings: allSettings.unwrapped,
             screenTimeService: screenTimeService,
             timedUnblockService: timedUnblockService
-        )
+        ) {
+            unblockAlert = .blockFailed
+        }
     }
 }
 

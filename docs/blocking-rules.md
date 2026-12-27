@@ -9,7 +9,7 @@ Expected behavior, precedence, and invariants for Normal's blocking engine, keys
   - Exception: **Max Daily Limits** work standalone without keys. Key blocking (opt-in unblocks) is the intended default, with Max Daily Limits as a backup layer for extra strictness. Normal encourages pairing them, but does not enforce it.
 - **Tighten freely, prove to weaken.** Tightening (blocking, adding custom websites, adding/lowering a daily limit, enabling Adult Content or Prevent App Deletion) never requires proving a key (only that a usable key exists on the device). Weakening always requires proof: a scoped key, unblocking all apps to edit, a daily-limit cooldown, or Emergency Unblock.
 - **External barrier only.** Regular unblocking must require something outside the phone (NFC tag, QR/barcode, or Location), never an on-phone bypass like "5 more minutes" or tapping through a prompt (only break-glass Emergency Unblock or a preset schedule can lift a block without a key).
-- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running. If acquiring `shields.lock` fails (such as a missing App Group container, `EPERM`/`EACCES` while locked or file-descriptor errors), reconciliation is skipped and current shields stay unchanged (including an expired timer remaining unblocked until the lock succeeds); starting a new timed unblock fails with an alert.
+- **Fail closed.** When something fails or ties, keep apps blocked: exact timestamp ties go to **Block**; at iOS's 20-activity cap, timed unblocks require `reblockHeartbeat` to be running. If acquiring `shields.lock` fails (such as a missing App Group container, `EPERM`/`EACCES` while locked or file-descriptor errors), reconciliation is skipped and current shields stay unchanged (including an expired timer remaining unblocked until the lock succeeds); manual actions (blocking, unblocking, restriction toggles, active-timer edits, and Emergency Unblock) are rejected with an alert and not retried.
 - **Never trap a user without a key.** Even `.tighten` (blocking) refuses to run if no usable scoped key exists on the device (e.g., NFC-only on iPad), and the last global key cannot be deleted.
 - **On-device only.** No accounts, network calls, or remote overrides.
 
@@ -82,7 +82,7 @@ When `activeShieldCount() > 0` in the default store:
 ## Prevent App Deletion and Emergency Unblock
 
 - **Prevent App Deletion (`denyAppRemoval`):** Enforced by **Apple's `application.denyAppRemoval`** (blocks uninstalling any app). Standalone Home toggle (global key to disable); unlinked from `Block All` by default (`blockAllPreventsAppDelete == false`). When linked in Settings, `Block All` turns it on, permanent `Unblock All` turns it off, and a timed `Unblock All` lifts it unless re-enabled after `startDate`.
-- **Emergency Unblock:** Default/max **3 uses**, each replenishing independently after a rolling 6-month (`180`-day) window, merged with Keychain (`AfterFirstUnlockThisDeviceOnly`) across reinstalls. Discards all timed unblocks, disables all schedules, overrides daily limits for today (keeping monitoring armed), and clears all default-store restrictions (including Adult Content and Prevent App Deletion).
+- **Emergency Unblock:** Default/max **3 uses**, each replenishing independently after a rolling 6-month (`180`-day) window, merged with Keychain (`AfterFirstUnlockThisDeviceOnly`) across reinstalls. Discards all timed unblocks, disables all schedules, overrides daily limits for today (keeping monitoring armed), and clears all default-store restrictions (including Adult Content and Prevent App Deletion). If `shields.lock` is unavailable, Emergency Unblock fails with an alert without spending a use or clearing restrictions.
 
 ## Extensions, widgets, Shortcuts, and Live Activities
 
@@ -101,7 +101,7 @@ When `activeShieldCount() > 0` in the default store:
 | `DeviceActivityEvent` threshold / warning | 5m min / 3m warning | Enforces 5m daily limit floor; pins warning below minimum |
 | Live Activity lifetime | 8 hours (`ActivityKit`) | Warns on >8h durations; re-blocking still fires on schedule |
 | `FamilyActivityPicker` tokens | Opaque per edit | Warns before edits; marks affected Groups/Schedules `needsSync` |
-| `shields.lock` unavailable | Missing App Group container, `EPERM`/`EACCES` or `open`/`flock` error | Skips reconciliation and keeps current shields unchanged; the app retries expired timer cleanup and `NormalMonitor` tries again at its next callback |
+| `shields.lock` unavailable | Missing App Group container, `EPERM`/`EACCES` or `open`/`flock` error | Skips reconciliation and keeps current shields unchanged; manual actions fail with an alert without retrying, while the app retries expired timer cleanup and fresh-install resets, and `NormalMonitor` tries again at its next callback |
 
 ## Examples
 

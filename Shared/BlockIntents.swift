@@ -17,6 +17,7 @@ enum BlockIntentError: Error, Equatable, CustomLocalizedStringResourceConvertibl
     case noGlobalKey
     case noAppsSelected
     case groupNotFound
+    case blockFailed
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
@@ -25,6 +26,7 @@ enum BlockIntentError: Error, Equatable, CustomLocalizedStringResourceConvertibl
         case .noGlobalKey: "Add a key in Normal before blocking apps."
         case .noAppsSelected: "Select apps in Normal first."
         case .groupNotFound: "That group no longer exists."
+        case .blockFailed: "Couldn't block those apps. Open Normal and try again."
         }
     }
 }

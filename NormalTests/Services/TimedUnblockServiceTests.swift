@@ -179,7 +179,7 @@ struct TimedUnblockServiceTests {
         )
         let mainStart = try #require(store.timedUnblocks.first?.startDate)
 
-        service.updateMainSelection(FamilyActivitySelection(), customDomains: ["x.com"], screenTimeService: FakeScreenTimeService())
+        _ = service.updateMainSelection(FamilyActivitySelection(), customDomains: ["x.com"], screenTimeService: FakeScreenTimeService())
 
         let updated = try #require(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
         #expect(updated.startDate == mainStart)
@@ -192,7 +192,7 @@ struct TimedUnblockServiceTests {
             screenTimeService: FakeScreenTimeService()
         )
         let groupStart = try #require(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate)
-        service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection())
+        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection())
         #expect(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate == groupStart)
     }
 
@@ -331,7 +331,7 @@ struct TimedUnblockServiceTests {
         )
         let originalEnd = store.timedUnblocks.first?.endDate
 
-        service.updateMainSelection(FamilyActivitySelection(), screenTimeService: FakeScreenTimeService())
+        _ = service.updateMainSelection(FamilyActivitySelection(), screenTimeService: FakeScreenTimeService())
 
         #expect(store.timedUnblocks.first?.endDate == originalEnd)
     }
@@ -743,7 +743,7 @@ struct TimedUnblockServiceTests {
         let endDate = service.groupUnblockEndDate(groupId: groupId)
 
         // User edits the group mid-unblock and removes the domain.
-        service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection(), customDomains: [])
+        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection(), customDomains: [])
 
         let dto = store.timedUnblocks.first { $0.id == groupId.uuidString }
         #expect(dto?.customDomains == [], "Reblock payload reflects the removed domain")

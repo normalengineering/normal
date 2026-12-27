@@ -61,51 +61,65 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return authorizationState == .authorized
     }
 
-    func enablePreventAppDelete() {
+    func enablePreventAppDelete() -> Bool {
+        guard reconcileResult else { return false }
         enablePreventAppDeleteCalled = true
+        return true
     }
 
-    func disablePreventAppDelete(_: KeyProof) {
+    func disablePreventAppDelete(_: KeyProof) -> Bool {
+        guard reconcileResult else { return false }
         disablePreventAppDeleteCalled = true
+        return true
     }
 
     func blockAll(
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
+        guard reconcileResult else { return false }
         blockAllCalled = true
         blockAllSelection = selection
         blockAllCustomDomains = customDomains
         self.blockAllPreventsAppDelete = blockAllPreventsAppDelete
         if blockAllPreventsAppDelete {
-            enablePreventAppDelete()
+            enablePreventAppDeleteCalled = true
         }
+        return true
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
+        guard reconcileResult else { return false }
         unblockAllCalled = true
         unblockAllPreventsAppDelete = blockAllPreventsAppDelete
         if blockAllPreventsAppDelete {
             disablePreventAppDeleteCalled = true
         }
+        return true
     }
 
-    func removeAllRestrictions() {
+    func removeAllRestrictions() -> Bool {
+        guard reconcileResult else { return false }
         removeAllRestrictionsCalled = true
         disablePreventAppDeleteCalled = true
+        return true
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    func block(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
+        guard reconcileResult else { return false }
         blockCalled = true
         blockSelection = selection
         blockCustomDomains = customDomains
+        return true
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
+        guard reconcileResult else { return false }
         unblockCalled = true
         unblockSelection = selection
         unblockCustomDomains = customDomains
+        return true
     }
 
     func updateMainList(
@@ -114,7 +128,9 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         to _: FamilyActivitySelection,
         customDomains _: [String],
         addedBlockedAsOf _: Date
-    ) {}
+    ) -> Bool {
+        reconcileResult
+    }
 
     @discardableResult
     func reconcile(at _: Date?) -> Bool {
