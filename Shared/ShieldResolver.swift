@@ -208,12 +208,24 @@ nonisolated enum ShieldResolver {
         state.migratedAt = date
         let shieldedSince = scheduleOverrideActive ? (scheduleOverrideSince ?? date) : .distantPast
         state.blockAll(current.selection, customDomains: Array(current.customDomains), at: shieldedSince)
+        let activeBreaks = timedUnblocks.compactMap { claim(for: $0, at: date) }
+        for timer in activeBreaks.sorted(by: { $0.date < $1.date }) where timer.date > shieldedSince {
+            var overlap = current.selection
+            var domains = current.customDomains
+            if !timer.coversEverything {
+                overlap.applicationTokens.formIntersection(timer.selection.applicationTokens)
+                overlap.webDomainTokens.formIntersection(timer.selection.webDomainTokens)
+                overlap.categoryTokens.formIntersection(timer.selection.categoryTokens)
+                domains.formIntersection(timer.customDomains)
+            }
+            state.block(overlap, customDomains: Array(domains), at: timer.date)
+        }
         state.block(restored.selection, customDomains: Array(restored.customDomains), at: .distantPast)
         let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
             !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
         }
         if let deny = current.denyAppRemoval {
-            state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: .distantPast)
+            state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: deny ? date : .distantPast)
         } else if mainUnblockLiftsAppDeletion {
             state.setAppDeletionBlocked(true, at: .distantPast)
         }

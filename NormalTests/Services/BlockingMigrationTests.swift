@@ -61,8 +61,9 @@ struct BlockingMigrationTests {
     }
 
     @Test func firstBreakAfterStorageRecoversRestoresOnlyPreviouslyBlockedItems() throws {
-        let h = BlockingHarness(mainApps: [1, 2])
+        let h = BlockingHarness(mainApps: [1, 2, 3])
         legacyShields(h, apps: [1])
+        try legacyTimedUnblock(h, apps: [3], group: true, endDate: h.at(9))
         h.settings.blockAllPreventsAppDelete = true
         h.store.lockURL = nil
         h.wake(at: h.at(8))
@@ -72,8 +73,25 @@ struct BlockingMigrationTests {
         #expect(h.blocked.isEmpty)
         h.wake(at: h.at(8, 15))
 
-        #expect(h.blocked == h.apps(1))
+        #expect(h.blocked == h.apps(1, 3))
         #expect(!h.appDeletionBlocked)
+    }
+
+    @Test func firstGroupBreakPreservesAnAppBlockedAgainDuringAnOlderBreak() throws {
+        struct RegistrationError: Error {}
+        let h = BlockingHarness()
+        legacyShields(h, apps: [1, 2])
+        try legacyTimedUnblock(h, apps: [2, 3], group: true, endDate: h.at(9))
+        let other = h.group([1])
+        h.activity.startError = RegistrationError()
+        #expect(throws: RegistrationError.self) { try h.unblockGroupTimed(other, .fifteenMinutes) }
+        #expect(h.blocked == h.apps(1, 2))
+
+        h.activity.startError = nil
+        try h.unblockGroupTimed(other, .fifteenMinutes)
+        #expect(h.blocked == h.apps(2))
+        h.wake(at: h.at(9))
+        #expect(h.blocked == h.apps(1, 2, 3))
     }
 
     @Test func existingShieldsCarryOverUnchangedWhenNoWindowIsOpen() {
@@ -159,14 +177,15 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(1))
     }
 
-    @Test func mainTimedUnblockWithoutStartDateExpiresIntoTheMainList() throws {
+    @Test(arguments: [false, true])
+    func mainTimedUnblockWithoutStartDateExpiresIntoTheMainList(deletionBlockedAgain: Bool) throws {
         let h = BlockingHarness()
-        legacyShields(h, apps: [], deny: false)
+        legacyShields(h, apps: [], deny: deletionBlockedAgain)
         try legacyTimedUnblock(h, apps: [1, 2, 3], group: false, endDate: h.at(10, 30), preventsAppDelete: true)
 
         h.wake(at: h.at(10))
         #expect(h.blocked.isEmpty)
-        #expect(!h.appDeletionBlocked)
+        #expect(h.appDeletionBlocked == deletionBlockedAgain)
 
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 3))
