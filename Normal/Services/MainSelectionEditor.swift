@@ -46,7 +46,11 @@ struct MainSelectionEditor {
             if timer == nil, timers.isMainUnblockActive {
                 timers.clearStaleMainTimer()
             }
-            guard new.onlyAddsWebsites(to: old) || canEdit(at: now) else { return false }
+            if new.onlyAddsWebsites(to: old) {
+                guard screenTime.reconcile(at: now) else { return false }
+            } else {
+                guard canEdit(at: now) else { return false }
+            }
 
             let inherited = inheritedBlockAll(from: old, to: new, duringMainBreak: timer != nil, at: now)
             let previousUpdate = main?.lastUpdated
