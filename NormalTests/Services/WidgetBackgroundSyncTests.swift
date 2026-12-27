@@ -487,6 +487,32 @@ struct WidgetBackgroundSyncTests {
         #expect(store.loadWidgetGroupSelections().isEmpty)
     }
 
+    @Test func failedIntentGroupReadPreservesWidgetState() throws {
+        let suite = "widget-intent-unreadable-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        let id = UUID()
+        widget.saveGroups([WidgetGroupDTO(id: id, name: "Work", sortIndex: 0)])
+        store.saveWidgetBlockStatuses([id.uuidString: .unblocked])
+        let intents = IntentContext(
+            container: try InMemoryModelContainer.make(),
+            screenTimeService: FakeScreenTimeService(),
+            timedUnblockService: TimedUnblockService(activityCenter: FakeDeviceActivityCenter(), sharedStore: store, onExpirationAt: { _ in })
+        )
+        var statusOnReload: WidgetBlockStatus?
+        let synced = intents.syncExternalSurfaces(
+            settings: Settings(),
+            widgetStore: widget,
+            fetchGroups: { _ in throw CocoaError(.fileReadUnknown) },
+            reloadTimelines: { statusOnReload = widget.blockStatus(forGroupId: id) }
+        )
+        #expect(!synced)
+        #expect(widget.group(id: id)?.name == "Work")
+        #expect(statusOnReload == .unblocked)
+    }
+
     @Test func intentSyncReloadsTimelinesWhenFollowUpWidgetSyncLockFails() throws {
         let suiteName = "intent-sync-locked-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
