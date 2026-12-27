@@ -72,6 +72,10 @@ Folders are synchronized groups. Target membership comes from exception lists in
 ## Commits and PRs
 - Every PR needs an issue. Link it with `Closes #N`.
 - Keep changes to what the issue asks for.
+- Keep the history of open PRs intact. Add review updates as separate commits.
+  Never amend or rebase published commits or force-push to the PR branch.
+  If the base branch changes, merge it into the PR branch as needed.
+  We squash commits when merging the PR.
 - Commits are authored by the human's account only. Never add an AI as author or
   co-author of a commit, including `Co-authored-by` trailers. Put
   `Co-authored-by: <agent> (<model>)` in the PR description instead.
