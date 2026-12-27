@@ -67,22 +67,23 @@ struct IntentContext {
         fetchGroups: (ModelContext) throws -> [AppGroup] = { try $0.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)])) },
         reloadTimelines: @MainActor () -> Void = { WidgetSync.reloadTimelines() }
     ) -> Bool {
-        defer { reloadTimelines() }
-        guard let groups = try? fetchGroups(context), let keys = try? keys() else { return false }
-        let synced = WidgetSync.sync(
+        let groups = try? fetchGroups(context)
+        defer {
+            reloadTimelines()
+            LiveActivityManager.reconcile(
+                timedUnblockService: timedUnblockService,
+                groups: groups ?? [],
+                isEnabled: settings.showTimedUnblockLiveActivity
+            )
+        }
+        guard let groups, let keys = try? keys() else { return false }
+        return WidgetSync.sync(
             groups: groups,
             keys: keys,
             settings: settings,
             screenTimeService: screenTimeService,
             sharedStore: timedUnblockService.sharedStore,
-            widgetStore: widgetStore,
-            reloadsTimelines: false
+            widgetStore: widgetStore
         )
-        LiveActivityManager.reconcile(
-            timedUnblockService: timedUnblockService,
-            groups: groups,
-            isEnabled: settings.showTimedUnblockLiveActivity
-        )
-        return synced
     }
 }

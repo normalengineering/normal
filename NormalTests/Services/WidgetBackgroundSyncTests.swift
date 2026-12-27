@@ -368,8 +368,7 @@ struct WidgetBackgroundSyncTests {
                 settings: settings,
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
 
@@ -408,8 +407,7 @@ struct WidgetBackgroundSyncTests {
                 settings: settings,
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
 
@@ -479,8 +477,7 @@ struct WidgetBackgroundSyncTests {
                 settings: Settings(),
                 screenTimeService: screenTime,
                 sharedStore: store,
-                widgetStore: widgetStore,
-                reloadsTimelines: false
+                widgetStore: widgetStore
             )
         )
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
