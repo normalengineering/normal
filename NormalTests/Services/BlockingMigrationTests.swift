@@ -296,6 +296,20 @@ struct BlockingMigrationTests {
         return next
     }
 
+    @Test func firstWebsiteAdditionDuringALegacyBreakDoesNotInventABlock() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        try legacyTimedUnblock(h, apps: [1], group: false, endDate: h.at(9))
+        h.store.lockURL = nil
+        h.wake(at: h.at(8))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        try #require(h.updateMain(domains: ["first.com", "added.com"]))
+        h.wake(at: h.at(9))
+
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains.isEmpty)
+    }
+
     @Test func legacyCustomDomainFilterCarriesOver() {
         let h = BlockingHarness(customDomains: ["b.com"])
         legacyShields(h, apps: [1], domains: ["b.com"])
