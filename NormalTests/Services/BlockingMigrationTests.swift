@@ -77,23 +77,6 @@ struct BlockingMigrationTests {
         #expect(!h.appDeletionBlocked)
     }
 
-    @Test func firstGroupBreakPreservesAnAppBlockedAgainDuringAnOlderBreak() throws {
-        struct RegistrationError: Error {}
-        let h = BlockingHarness()
-        legacyShields(h, apps: [1, 2])
-        try legacyTimedUnblock(h, apps: [2, 3], group: true, endDate: h.at(9))
-        let other = h.group([1])
-        h.activity.startError = RegistrationError()
-        #expect(throws: RegistrationError.self) { try h.unblockGroupTimed(other, .fifteenMinutes) }
-        #expect(h.blocked == h.apps(1, 2))
-
-        h.activity.startError = nil
-        try h.unblockGroupTimed(other, .fifteenMinutes)
-        #expect(h.blocked == h.apps(2))
-        h.wake(at: h.at(9))
-        #expect(h.blocked == h.apps(1, 2, 3))
-    }
-
     @Test func existingShieldsCarryOverUnchangedWhenNoWindowIsOpen() {
         let h = BlockingHarness()
         legacyShields(h, apps: [1, 2], deny: true)
@@ -192,10 +175,11 @@ struct BlockingMigrationTests {
         #expect(h.appDeletionBlocked)
     }
 
-    @Test func groupTimedUnblockAtMigrationReblocksAtExpiry() throws {
+    @Test(arguments: [true, false])
+    func migrationKeepsAppsBlockedAgainDuringAnOlderBreak(group: Bool) throws {
         let h = BlockingHarness()
         legacyShields(h, apps: [2, 3])
-        try legacyTimedUnblock(h, apps: [1], group: true, endDate: h.at(10, 30))
+        try legacyTimedUnblock(h, apps: [1, 2], group: group, endDate: h.at(10, 30))
 
         h.wake(at: h.at(10))
         #expect(h.blocked == h.apps(2, 3))
