@@ -387,6 +387,27 @@ struct TimerExpiryLockTests {
         #expect(store.timedUnblocks == stored)
     }
 
+    @Test func heartbeatEndsOriginalBreakWhenRestartAndRestoreBothFail() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
+        h.activity.stopMonitoring([heartbeat])
+        h.activity.didStart = { [weak activity = h.activity] name in
+            guard name == heartbeat else { return }
+            activity?.nextStartErrorAfterDroppingMonitor = FlakyStartError()
+            activity?.startError = FlakyStartError()
+        }
+
+        h.passTime(to: h.at(8, 5))
+        #expect(throws: FlakyStartError.self) { try h.unblockAllTimed(.oneHour) }
+        #expect(h.activity.monitoredActivityNames == [heartbeat.rawValue])
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(8, 30))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func startMainRestoresPreviousScheduleWhenStartMonitoringFails() throws {
         let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var now = base
