@@ -64,8 +64,7 @@ final class NormalMonitor: DeviceActivityMonitor {
             return
         }
         let before = store.currentShields()
-        let timedUnblocksBefore = sharedStore.loadTimedUnblocks()
-        let widgetStatusesBefore = sharedStore.loadWidgetBlockStatuses()
+        let widgetBefore = sharedStore.widgetTimelineState
         guard
             let plan = ShieldReconciler.reconcileFromMonitor(
                 sharedStore: sharedStore,
@@ -74,8 +73,7 @@ final class NormalMonitor: DeviceActivityMonitor {
             )
         else { return }
         if plan.differs(from: before)
-            || sharedStore.loadTimedUnblocks() != timedUnblocksBefore
-            || sharedStore.loadWidgetBlockStatuses() != widgetStatusesBefore
+            || sharedStore.widgetTimelineState != widgetBefore
             || SharedConstants.isTimedUnblockActivity(activity)
             || SharedConstants.isScheduleActivity(activity)
         {

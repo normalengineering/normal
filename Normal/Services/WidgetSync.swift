@@ -8,8 +8,7 @@ enum WidgetSync {
         settings: Settings?,
         screenTimeService: any ScreenTimeProviding,
         sharedStore: any SharedStoreProviding = SharedStore(),
-        widgetStore: WidgetSharedStore = WidgetSharedStore(),
-        reloadsTimelines: Bool = true
+        widgetStore: WidgetSharedStore = WidgetSharedStore()
     ) -> Bool {
         let customDomainsEnabled = settings?.enableCustomDomains ?? false
         let groupDTOs = groups.map {
@@ -22,31 +21,25 @@ enum WidgetSync {
         let keyTypes = KeyType.selectable(registered: keys.map(\.type)).map(\.rawValue)
         let durations = (settings?.unblockDurations ?? TimedUnblockDuration.presets).map(\.seconds)
 
-        let synced =
-            SharedFileLock.withLock(at: sharedStore.lockURL) {
-                let blockStatuses = Dictionary(
-                    uniqueKeysWithValues: groups.map { group in
-                        (
-                            group.id.uuidString,
-                            screenTimeService.blockStatus(
-                                selection: group.selection,
-                                customDomains: customDomainsEnabled ? group.customDomains : []
-                            ).widget
-                        )
-                    }
-                )
-                widgetStore.saveGroups(groupDTOs)
-                sharedStore.saveWidgetGroupSelections(groupSelections)
-                widgetStore.saveKeyTypes(keyTypes)
-                sharedStore.saveWidgetBlockStatuses(blockStatuses)
-                widgetStore.saveUnblockDurations(durations)
-                return true
-            } ?? false
-
-        if synced && reloadsTimelines {
-            reloadTimelines()
-        }
-        return synced
+        return SharedFileLock.withLock(at: sharedStore.lockURL) {
+            let blockStatuses = Dictionary(
+                uniqueKeysWithValues: groups.map { group in
+                    (
+                        group.id.uuidString,
+                        screenTimeService.blockStatus(
+                            selection: group.selection,
+                            customDomains: customDomainsEnabled ? group.customDomains : []
+                        ).widget
+                    )
+                }
+            )
+            widgetStore.saveGroups(groupDTOs)
+            sharedStore.saveWidgetGroupSelections(groupSelections)
+            widgetStore.saveKeyTypes(keyTypes)
+            sharedStore.saveWidgetBlockStatuses(blockStatuses)
+            widgetStore.saveUnblockDurations(durations)
+            return true
+        } ?? false
     }
 
     static func reloadTimelines() {
