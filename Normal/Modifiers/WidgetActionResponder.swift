@@ -95,6 +95,9 @@ private struct WidgetActionResponder: ViewModifier {
             screenTimeService: screenTimeService,
             sharedStore: timedUnblockService.sharedStore
         )
+        if synced || widgetSyncRetryToken == nil {
+            WidgetSync.reloadTimelines()
+        }
         widgetSyncRetryToken = synced ? nil : UUID()
     }
 
