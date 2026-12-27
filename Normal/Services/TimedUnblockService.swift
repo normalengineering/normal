@@ -251,10 +251,10 @@ final class TimedUnblockService {
         )
     }
 
-    func pruneGroupTimers(from old: SelectionConstraint, to new: SelectionConstraint, at date: Date) -> [String] {
+    func pruneGroupTimers(from old: SelectionConstraint, to new: SelectionConstraint, at date: Date, startedBy: Date) -> [String] {
         let apps = new.selection == old.selection ? nil : new.selection
         var stopped: [String] = []
-        for timer in sharedStore.loadTimedUnblocks() where timer.isGroupUnblock && timer.endDate > date {
+        for timer in sharedStore.loadTimedUnblocks() where timer.isGroupUnblock && timer.endDate > date && timer.effectiveStartDate <= startedBy {
             guard let groupID = UUID(uuidString: timer.id) else { continue }
             if let kept = try? timer.narrowed(to: apps, domains: new.effectiveCustomDomains) {
                 if kept != timer { sharedStore.upsertTimedUnblock(kept) }

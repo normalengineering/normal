@@ -173,6 +173,26 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1))
     }
 
+    @Test(arguments: [false, true])
+    func anInterruptedLunchRepairCannotHideABlockFromAppSelect(saving: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
+        h.blockGroup(h.group([1]))
+        h.wake(at: h.at(9, 10))
+        try h.update(lunch) { $0.isTimed = false }
+        h.main.selection = TokenFixtures.selection(apps: [1])
+        lunch.selection = h.main.selection
+        lunch.isEnabled = false
+        try persist(lunch)
+
+        if saving {
+            #expect(!h.updateMain(apps: []))
+        } else {
+            #expect(!h.editor.canOpenPicker())
+        }
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func anUnavailableRecoveryFileDoesNotCommitTheChange() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
@@ -188,6 +208,121 @@ struct InterruptedEditTests {
         #expect(saved.selection.applicationTokens == h.apps(1))
         h.wake(at: h.at(10))
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedReplacementOutlastsTheOriginalBreak(mainBreak: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([1, 2])
+        if mainBreak { h.blockAll() } else { h.blockGroup(group) }
+        h.passTime(to: h.at(9))
+        if mainBreak {
+            try h.unblockAllTimed(.thirtyMinutes)
+        } else {
+            try h.unblockGroupTimed(group, .thirtyMinutes)
+        }
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+
+        try reopen(next, at: h.at(9, 31))
+
+        let expected = mainBreak ? next.apps(2, 3) : next.apps(2)
+        #expect(next.blocked == expected)
+    }
+
+    @Test func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: []))
+
+        try reopen(next, at: h.at(9, 10))
+
+        #expect(!next.timedUnblock.isMainUnblockActive)
+        next.wake(at: h.at(9, 31))
+        #expect(next.blocked.isEmpty)
+        #expect(!next.appDeletionBlocked)
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedReplacementCannotOverrideALaterUnblock(all: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+        next.passTime(to: h.at(9, 15))
+        if all {
+            next.unblockAllPermanently()
+        } else {
+            next.unblockGroupPermanently(next.group([3]))
+        }
+
+        try reopen(next, at: h.at(9, 31))
+
+        let expected = all ? next.apps() : next.apps(2)
+        #expect(next.blocked == expected)
+    }
+
+    @Test func anUncommittedReplacementLeavesTheOriginalBlockIntact() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+        h.main.selection = TokenFixtures.selection(apps: [1, 2])
+        try container.mainContext.save()
+
+        try reopen(next, at: h.at(9, 31))
+
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
+    @Test func aClockChangeCannotUndoALiveSelectionEdit() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.passTime(to: h.at(8, 59))
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(8, 55))
+
+        try #require(h.updateMain(apps: [2, 3]))
+        h.wake(at: h.at(9, 30))
+
+        #expect(h.blocked == h.apps(2, 3))
+    }
+
+    @Test func delayedRecoveryLeavesAScheduleForANewlySelectedAppEnabled() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+        next.main.selection = h.main.selection
+        next.passTime(to: h.at(8, 15))
+        let later = try next.addSchedule([3], from: (9, 0), minutes: 45, block: true)
+        try persist(later)
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(next.blocked == next.apps(3))
+    }
+
+    @Test func removingAnAppDisablesWorkBeforeForegroundRegistration() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2]))
+
+        next.passTime(to: h.at(9, 5))
+
+        #expect(next.editor.canOpenPicker())
+        #expect(next.blocked.isEmpty)
     }
 
     private func persist(_ schedule: BlockSchedule) throws {
@@ -222,6 +357,10 @@ struct InterruptedEditTests {
         let selection = try SelectionConstraint(in: reader, customDomainsEnabled: false)
         let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
         next.passTime(to: now)
+        try #require(
+            MainSelectionEditor.recoverPendingEdits(
+                screenTime: next.screenTime, timers: next.timedUnblock, scheduleService: next.scheduleService
+            ))
         next.timedUnblock.reconcile(screenTimeService: next.screenTime)
         try #require(next.scheduleService.registerAll(schedules, selection: selection, screenTimeService: next.screenTime))
     }

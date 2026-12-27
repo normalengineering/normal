@@ -177,27 +177,27 @@ final class ScreenTimeService: ScreenTimeProviding {
         )
     }
 
-    func updateMainList(
-        from old: SelectionConstraint,
-        to new: SelectionConstraint,
-        inherited: ShieldPlan,
-        at date: Date
-    ) -> Bool {
-        reconcile(at: date) { state in
+    func updateMainList(_ edit: SelectionEdit, at date: Date, through cutoff: Date) -> Bool {
+        let old = edit.original
+        let new = edit.target
+        return reconcile(at: date) { state in
             if old.selection != new.selection {
-                state.applications.retain(new.selection.applicationTokens)
-                state.webDomains.retain(new.selection.webDomainTokens)
-                state.categories.retain(new.selection.categoryTokens)
+                state.applications.retain(new.selection.applicationTokens, through: cutoff)
+                state.webDomains.retain(new.selection.webDomainTokens, through: cutoff)
+                state.categories.retain(new.selection.categoryTokens, through: cutoff)
             }
             if !new.onlyAddsWebsites(to: old) {
                 state.customDomains.retain(
                     Set(new.customDomains.compactMap(DomainNormalizer.normalize)),
-                    keepManualEntries: old.customDomainsEnabled && new.customDomainsEnabled
+                    through: cutoff, keepManualEntries: old.customDomainsEnabled && new.customDomainsEnabled
                 )
             }
-            state.block(inherited.selection, customDomains: Array(inherited.customDomains), at: state.applications.baseline.date)
-            if new.isEmpty {
-                state.clearBlockAllOwnedAppDeletion(at: date)
+            state.applications.inheritBlockAll(edit.inherited.applicationTokens, through: cutoff)
+            state.webDomains.inheritBlockAll(edit.inherited.webDomainTokens, through: cutoff)
+            state.categories.inheritBlockAll(edit.inherited.categoryTokens, through: cutoff)
+            state.customDomains.inheritBlockAll(edit.domains, through: cutoff)
+            if new.isEmpty, let restriction = state.appDeletionBlocked, restriction.date <= cutoff {
+                state.clearBlockAllOwnedAppDeletion(at: edit.date)
             }
         }
     }

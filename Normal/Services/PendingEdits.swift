@@ -10,6 +10,10 @@ struct PendingEdits {
         EditFile(url: directory.appending(path: "pending-schedule.plist"))
     }
 
+    var selection: EditFile<SelectionEdit> {
+        EditFile(url: directory.appending(path: "pending-selection.plist"))
+    }
+
     struct EditFile<Value: Codable> {
         let url: URL
 
@@ -83,8 +87,7 @@ struct PendingEdits {
         let main: SelectionConstraint
         do {
             current = try reader.fetch(query).first
-            let websites = try reader.fetch(FetchDescriptor<Settings>()).first?.enableCustomDomains ?? false
-            main = try SelectionConstraint(in: reader, customDomainsEnabled: websites)
+            main = try SelectionConstraint(in: reader)
         } catch {
             throw ScheduleRegistrationError.storageUnavailable
         }

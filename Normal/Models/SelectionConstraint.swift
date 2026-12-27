@@ -2,7 +2,7 @@ import FamilyControls
 import Foundation
 import SwiftData
 
-struct SelectionConstraint: Equatable {
+struct SelectionConstraint: Codable, Equatable {
     let selection: FamilyActivitySelection
     let customDomains: [String]
     let customDomainsEnabled: Bool
