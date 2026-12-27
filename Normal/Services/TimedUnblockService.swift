@@ -549,7 +549,8 @@ final class TimedUnblockService {
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
     }
 
-    func refresh(screenTimeService: any ScreenTimeProviding) {
+    @discardableResult
+    func refresh(screenTimeService: any ScreenTimeProviding) -> Bool {
         reconcile(screenTimeService: screenTimeService)
     }
 
@@ -560,12 +561,14 @@ final class TimedUnblockService {
         }
     }
 
-    func reconcile(screenTimeService: any ScreenTimeProviding) {
-        _ = prepareSchedules(self)
+    @discardableResult
+    func reconcile(screenTimeService: any ScreenTimeProviding) -> Bool {
+        let prepared = prepareSchedules(self)
+        var reconciled = false
         let result: (activeToSchedule: [(String, Date)], activeActivityNames: Set<String>)? = withLock {
             let now = clock()
             let expired = sharedStore.loadTimedUnblocks().filter { $0.endDate <= now }
-            screenTimeService.reconcile(at: now)
+            reconciled = screenTimeService.reconcile(at: now)
             sharedStore.removeTimedUnblocks(matching: expired)
             let stored = sharedStore.loadTimedUnblocks()
             let storedIDs = Set(stored.map(\.id))
@@ -607,6 +610,7 @@ final class TimedUnblockService {
                 scheduleExpirationRetry(id: id)
             }
         }
+        return prepared && reconciled
     }
 }
 
