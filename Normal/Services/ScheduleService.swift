@@ -37,15 +37,21 @@ final class ScheduleService {
         return recovered == true
     }
 
-    func repairStaleSchedules(screenTimeService: any ScreenTimeProviding) -> Bool {
+    func repairStaleSchedules(screenTimeService: any ScreenTimeProviding, beforeEditing target: BlockSchedule? = nil) -> Bool {
         guard let pendingEdits else { return true }
         do {
-            let context = pendingEdits.container.mainContext
-            let main = try SelectionConstraint(in: ModelContext(pendingEdits.container))
-            let schedules = try context.fetch(FetchDescriptor<BlockSchedule>())
-            guard schedules.contains(where: { $0.isEnabled && main.needsSync($0) }) else { return true }
-            guard !context.hasChanges else { return false }
-            return registerAll(schedules, selection: main, screenTimeService: screenTimeService)
+            let reader = ModelContext(pendingEdits.container)
+            let main = try SelectionConstraint(in: reader)
+            let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
+            let stale = schedules.filter { $0.isEnabled && main.needsSync($0) }
+            guard stale.contains(where: { $0.id != target?.id }) else { return true }
+            guard registerAll(schedules, selection: main, screenTimeService: screenTimeService) else { return false }
+            let context = target?.modelContext ?? pendingEdits.container.mainContext
+            for disabled in stale {
+                let schedule = context.model(for: disabled.persistentModelID) as? BlockSchedule
+                schedule?.isEnabled = false
+            }
+            return true
         } catch {
             return false
         }
@@ -199,6 +205,7 @@ final class ScheduleService {
         screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool
     ) throws {
+        try prepareEdit(of: schedule, screenTimeService: screenTimeService)
         let activity = activityName(for: schedule)
         let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
             let id = schedule.id
@@ -239,6 +246,7 @@ final class ScheduleService {
         hasEditAccess: () -> Bool,
         edit: (BlockSchedule) -> Void
     ) throws {
+        try prepareEdit(of: schedule, screenTimeService: screenTimeService)
         let snapshot = BlockSchedule.Snapshot(schedule)
         edit(schedule)
         do {
@@ -325,6 +333,7 @@ final class ScheduleService {
         hasEditAccess: () -> Bool,
         replacing original: BlockSchedule.Snapshot? = nil
     ) throws {
+        if original == nil { try prepareEdit(of: schedule, screenTimeService: screenTimeService) }
         let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
             if let main {
                 if let original, main.needsSync(selection: original.selection, customDomains: original.customDomains) {
@@ -375,6 +384,12 @@ final class ScheduleService {
             try context?.save()
         } catch {
             onFailure()
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+    }
+
+    private func prepareEdit(of schedule: BlockSchedule, screenTimeService: any ScreenTimeProviding) throws {
+        guard repairStaleSchedules(screenTimeService: screenTimeService, beforeEditing: schedule) else {
             throw ScheduleRegistrationError.storageUnavailable
         }
     }

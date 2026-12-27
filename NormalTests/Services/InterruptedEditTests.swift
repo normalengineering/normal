@@ -65,9 +65,7 @@ struct InterruptedEditTests {
         }
     }
 
-    @Test(arguments: [false, true])
-    func pendingWorkProtectsAppSelectWhenStartupCouldNotGetTheLock(saving: Bool) throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func pendingWorkAfterFailedLaunch() throws -> BlockingHarness {
         let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
         try h.toggle(work)
         try persist(work)
@@ -77,6 +75,13 @@ struct InterruptedEditTests {
         next.store.lockURL = nil
         next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime)
         next.store.lockURL = FakeSharedStore.testLockURL
+        return next
+    }
+
+    @Test(arguments: [false, true])
+    func pendingWorkProtectsAppSelectWhenStartupCouldNotGetTheLock(saving: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingWorkAfterFailedLaunch()
 
         if saving {
             #expect(!next.updateMain(apps: [2]))
@@ -323,6 +328,74 @@ struct InterruptedEditTests {
 
         #expect(next.editor.canOpenPicker())
         #expect(next.blocked.isEmpty)
+    }
+
+    @Test func aPendingBlockPreventsLoweringEditProtection() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.editProtectionMode = .requireKey
+        let next = try pendingWorkAfterFailedLaunch()
+
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = EditSessionService(defaults: defaults)
+        service.grantEmergencyAccess()
+        _ = service.requestModeChange(
+            to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+            screenTime: next.screenTime, timers: next.timedUnblock
+        )
+
+        #expect(next.blocked == next.apps(1))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+    }
+
+    @Test func editingAnotherScheduleCannotRepublishAStaleBlock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        let evening = try h.addSchedule([2], from: (18, 0), minutes: 60, block: true)
+        try persist(work)
+        h.main.selection = TokenFixtures.selection(apps: [2])
+        try persist(evening)
+        let next = relaunchSnapshot()
+        next.store.lockURL = nil
+        next.timedUnblock.reconcile(screenTimeService: next.screenTime)
+        next.store.lockURL = FakeSharedStore.testLockURL
+
+        try next.scheduleService.update(
+            evening, allSchedules: [work, evening], screenTimeService: next.screenTime,
+            hasEditAccess: { next.blocked.isEmpty }, edit: { $0.name = "Dinner" }
+        )
+        next.wake(at: h.at(10))
+
+        #expect(next.blocked.isEmpty)
+        let saved = try ModelContext(container).fetch(FetchDescriptor<BlockSchedule>())
+        #expect(saved.first { $0.id == work.id }?.isEnabled == false)
+        #expect(saved.first { $0.id == evening.id }?.name == "Dinner")
+    }
+
+    @Test func aRejectedRenameCannotRestoreTheStaleUnblockThatJustTurnedOff() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
+        h.blockGroup(h.group([2]))
+        try persist(work)
+        h.main.selection = TokenFixtures.selection(apps: [2])
+        try persist(lunch)
+        h.wake(at: h.at(10))
+        try #require(h.blocked.isEmpty)
+        let oldName = lunch.name
+
+        #expect(throws: ScheduleRegistrationError.editingBlocked) {
+            try h.scheduleService.update(
+                lunch, allSchedules: [work, lunch], screenTimeService: h.screenTime,
+                hasEditAccess: { h.blocked.isEmpty }, edit: { $0.name = "Changed" }
+            )
+        }
+
+        #expect(h.blocked == h.apps(2))
+        #expect(lunch.name == oldName)
+        #expect(!lunch.isEnabled)
+        #expect(!work.isEnabled)
     }
 
     private func persist(_ schedule: BlockSchedule) throws {
