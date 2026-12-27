@@ -47,6 +47,7 @@ struct BlockingMigrationTests {
         apps: [UInt8],
         group: Bool,
         endDate: Date,
+        domains: [String]? = nil,
         preventsAppDelete: Bool? = nil
     ) throws {
         try h.store.timedUnblocks.append(
@@ -56,7 +57,8 @@ struct BlockingMigrationTests {
                 endDate: endDate,
                 activityName: group ? "timedUnblock_group" : SharedConstants.mainTimedUnblockActivityName,
                 isGroupUnblock: group,
-                blockAllPreventsAppDelete: preventsAppDelete
+                blockAllPreventsAppDelete: preventsAppDelete,
+                customDomains: domains
             ))
     }
 
@@ -176,15 +178,17 @@ struct BlockingMigrationTests {
     }
 
     @Test(arguments: [true, false])
-    func migrationKeepsAppsBlockedAgainDuringAnOlderBreak(group: Bool) throws {
-        let h = BlockingHarness()
-        legacyShields(h, apps: [2, 3])
-        try legacyTimedUnblock(h, apps: [1, 2], group: group, endDate: h.at(10, 30))
+    func migrationKeepsItemsBlockedAgainDuringAnOlderBreak(group: Bool) throws {
+        let h = BlockingHarness(customDomains: ["news.com", "video.com"])
+        legacyShields(h, apps: [2, 3], domains: ["www.news.com"])
+        try legacyTimedUnblock(h, apps: [1, 2], group: group, endDate: h.at(10, 30), domains: ["news.com", "video.com"])
 
         h.wake(at: h.at(10))
         #expect(h.blocked == h.apps(2, 3))
+        #expect(h.blockedDomains == ["news.com"])
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 3))
+        #expect(h.blockedDomains == ["news.com", "video.com"])
     }
 
     @Test func schedulesWithoutEnabledFlagFallBackToMonitoredActivities() throws {
