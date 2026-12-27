@@ -48,16 +48,19 @@ struct BlockingMigrationTests {
         apps: [UInt8],
         group: Bool,
         endDate: Date,
+        domains: [String]? = nil,
         preventsAppDelete: Bool? = nil
     ) throws {
+        let groupID = UUID()
         try h.store.timedUnblocks.append(
             TimedUnblockDTO(
-                id: group ? UUID().uuidString : TimedUnblockService.mainID,
+                id: group ? groupID.uuidString : TimedUnblockService.mainID,
                 selectionData: TokenFixtures.selection(apps: apps).toData(),
                 endDate: endDate,
-                activityName: group ? "timedUnblock_group" : SharedConstants.mainTimedUnblockActivityName,
+                activityName: group ? SharedConstants.groupTimedUnblockActivityName(for: groupID) : SharedConstants.mainTimedUnblockActivityName,
                 isGroupUnblock: group,
-                blockAllPreventsAppDelete: preventsAppDelete
+                blockAllPreventsAppDelete: preventsAppDelete,
+                customDomains: domains
             ))
     }
 
@@ -329,6 +332,20 @@ struct BlockingMigrationTests {
 
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains.isEmpty)
+    }
+
+    @Test(arguments: [("www.www.news.com", "news.com"), ("news.com", "www.www.news.com")])
+    func overlappingLegacyWebsiteBreaksEndAtTheLastDeadline(earlier: String, later: String) throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(9), domains: [earlier])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(10), domains: [later])
+
+        h.wake(at: h.at(8))
+        h.wake(at: h.at(9))
+        #expect(h.blockedDomains.isEmpty)
+
+        h.wake(at: h.at(10))
+        #expect(h.blockedDomains == ["news.com"])
     }
 
     @Test func legacyCustomDomainFilterCarriesOver() {
