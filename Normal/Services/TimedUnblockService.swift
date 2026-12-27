@@ -268,8 +268,14 @@ final class TimedUnblockService {
         }
         let start = clock()
         let name = DeviceActivityName(activityName)
-        let replacing = stored.contains { $0.id == id && $0.endDate > start }
-        let previous = replacing ? activityCenter.registeredSchedule(for: name) : nil
+        var previous: DeviceActivitySchedule?
+        if let existing = stored.first(where: { $0.id == id }) {
+            if existing.endDate > start {
+                previous = activityCenter.registeredSchedule(for: name)
+            } else if !screenTimeService.reconcile(at: start) {
+                throw BlockActionError.reconciliationFailed
+            }
+        }
         if previous != nil {
             try activityCenter.ensureHeartbeat()
         }
