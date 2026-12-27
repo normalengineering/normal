@@ -36,6 +36,10 @@ nonisolated protocol SharedStoreProviding: Sendable {
 }
 
 nonisolated extension SharedStoreProviding {
+    var widgetTimelineState: (timers: [TimedUnblockDTO], statuses: [String: WidgetBlockStatus]) {
+        (loadTimedUnblocks(), loadWidgetBlockStatuses())
+    }
+
     func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
         mutateTimedUnblocks { current in
             current.removeAll { $0.id == unblock.id }

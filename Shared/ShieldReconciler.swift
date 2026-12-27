@@ -66,13 +66,14 @@ nonisolated enum ShieldReconciler {
                 hideBlockedAppsEnabled: sharedStore.isHideBlockedAppsEnabled(),
                 at: date
             )
-            if plan.differs(from: current) {
+            let needsUpdate = plan.differs(from: current)
+            if needsUpdate {
                 shields.apply(plan)
             }
             updateWidgetBlockStatuses(
                 in: sharedStore,
                 for: timedUnblocks,
-                plan: plan,
+                appliedShields: needsUpdate ? shields.currentShields() : current,
                 customDomainsEnabled: customDomainsEnabled
             )
             let expired = timedUnblocks.filter { $0.endDate <= date }
@@ -86,7 +87,7 @@ nonisolated enum ShieldReconciler {
     private static func updateWidgetBlockStatuses(
         in sharedStore: some SharedStoreProviding,
         for timedUnblocks: [TimedUnblockDTO],
-        plan: ShieldPlan,
+        appliedShields: @autoclosure () -> ShieldPlan,
         customDomainsEnabled: Bool
     ) {
         var groups = sharedStore.loadWidgetGroupSelections()
@@ -98,6 +99,7 @@ nonisolated enum ShieldReconciler {
         if groups.count != savedCount { sharedStore.saveWidgetGroupSelections(groups) }
         guard !groups.isEmpty else { return }
 
+        let plan = appliedShields()
         var statuses = sharedStore.loadWidgetBlockStatuses()
         var changed = false
         for target in groups {

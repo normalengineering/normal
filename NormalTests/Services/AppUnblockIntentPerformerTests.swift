@@ -65,7 +65,7 @@ struct AppUnblockIntentPerformerTests {
                 pollInterval: .milliseconds(1),
                 now: { now }
             ),
-            syncsExternalSurfaces: false
+            reloadTimelines: nil
         )
     }
 
@@ -113,6 +113,36 @@ struct AppUnblockIntentPerformerTests {
         screenTime.stubBlockStatus = .none
 
         #expect(try await performer.unblock(request()) == .alreadyUnblocked(name: "All Apps"))
+    }
+
+    @Test func alreadyUnblockedReloadsTheWidgetWhenReadinessExpiresATimer() async throws {
+        try seed()
+        let group = try seedGroup()
+        group.customDomains = ["example.com"]
+        try context.save()
+        let suite = "shortcut-expiry-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let shared = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        shared.saveWidgetBlockStatuses([group.id.uuidString: .unblocked])
+        let end = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        shared.saveTimedUnblocks([
+            try TimedUnblockDTO(
+                id: group.id.uuidString, selectionData: group.selection.toData(), endDate: end,
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id), isGroupUnblock: true, customDomains: group.customDomains
+            )
+        ])
+        let timers = TimedUnblockService(activityCenter: activity, sharedStore: shared, clock: { end }, onExpirationAt: { _ in })
+        var stateOnReload: WidgetGroupState?
+        let shortcut = AppUnblockIntentPerformer(
+            container: container, screenTimeService: screenTime, timedUnblockService: timers,
+            unlockInbox: inbox, locationVerifier: BackgroundLocationVerifier(provider: location),
+            reloadTimelines: { stateOnReload = widget.groupState(forGroupId: group.id, now: end) }
+        )
+        #expect(widget.groupState(forGroupId: group.id, now: end) == .blocked)
+        #expect(try await shortcut.unblock(request(group: group.id)) == .alreadyUnblocked(name: group.name))
+        #expect(stateOnReload == .unblocked(until: nil))
     }
 
     @Test func activeMainUnblockReportsTheRunningTimer() async throws {
