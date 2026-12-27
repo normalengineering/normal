@@ -7,6 +7,29 @@ import Testing
 
 @MainActor
 struct WidgetBackgroundSyncTests {
+    @Test func widgetUsesTheAppliedBlockWhenTheStoreRejectsAChange() throws {
+        final class UnchangedShields: ShieldApplying {
+            func currentShields() -> ShieldPlan { ShieldPlan() }
+            func apply(_ plan: ShieldPlan) {}
+        }
+
+        let suite = "widget-rejected-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        let id = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        store.saveWidgetGroupSelections([
+            WidgetGroupSelectionDTO(id: id, selectionData: try selection.toData(), customDomains: [])
+        ])
+        ShieldReconciler.reconcile(sharedStore: store, shields: UnchangedShields(), monitoredActivities: [], at: now) {
+            $0.block(selection, customDomains: [], at: now)
+        }
+        #expect(widget.groupState(forGroupId: id, now: now) == .unblocked(until: nil))
+    }
+
     @Test func reconcileUpdatesWidgetBlockStatusWhenGroupTimerExpires() throws {
         let suiteName = "widget-expiry-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
@@ -351,8 +374,15 @@ struct WidgetBackgroundSyncTests {
         )
 
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
-        #expect(store.loadWidgetGroupSelections().first?.id == group.id)
-        #expect(store.loadWidgetGroupSelections().first?.customDomains == ["x.com"])
+
+        store.setCustomDomainsEnabled(true)
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        ShieldReconciler.reconcile(
+            sharedStore: store, shields: InMemoryShieldStore(startBlocked: false), monitoredActivities: [], at: now
+        ) {
+            $0.block(TokenFixtures.selection(apps: [1]), customDomains: [], at: now)
+        }
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .partial)
     }
 
     @Test func widgetSyncKeepsGroupCustomDomainsWhenCustomDomainsToggleIsOff() throws {
