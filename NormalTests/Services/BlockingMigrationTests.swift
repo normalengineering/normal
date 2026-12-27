@@ -336,16 +336,18 @@ struct BlockingMigrationTests {
 
     @Test(arguments: [("www.www.news.com", "news.com"), ("news.com", "www.www.news.com")])
     func overlappingLegacyWebsiteBreaksEndAtTheLastDeadline(earlier: String, later: String) throws {
-        let h = BlockingHarness(mainApps: [], customDomains: ["news.com"])
-        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(9), domains: [earlier])
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com", "video.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(9), domains: [earlier, "video.com"])
         try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(10), domains: [later])
 
         h.wake(at: h.at(8))
-        h.wake(at: h.at(9))
         #expect(h.blockedDomains.isEmpty)
 
+        h.wake(at: h.at(9))
+        #expect(h.blockedDomains == ["video.com"])
+
         h.wake(at: h.at(10))
-        #expect(h.blockedDomains == ["news.com"])
+        #expect(h.blockedDomains == ["news.com", "video.com"])
     }
 
     @Test func legacyCustomDomainFilterCarriesOver() {
