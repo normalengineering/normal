@@ -158,7 +158,7 @@ final class EditSessionService {
             settings.editProtectionMode = mode
             do {
                 try context.save()
-                block()
+                if mode == .unblockAll { block() }
             } catch {
                 settings.editProtectionRawValue = original
                 onSaveFailure()
@@ -166,6 +166,7 @@ final class EditSessionService {
         }
 
         guard mode == .unblockAll else {
+            block()
             apply()
             return nil
         }
