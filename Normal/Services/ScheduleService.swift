@@ -165,11 +165,11 @@ final class ScheduleService {
         guard !stale.isEmpty else { return (main, false) }
         let enabled = FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.isEnabled })
         stale.subtract(try reader.fetch(enabled).map(\.id))
-        guard !stale.isEmpty else { return (main, false) }
         if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile(at: now) {
             throw ScheduleRegistrationError.storageUnavailable
         }
-        repairManualState(discarding: stale)
+        let repaired = repairManualState(discarding: stale, selection: main, confirmLegacyBlocks: false)
+        guard !stale.isEmpty else { return (main, repaired != nil) }
         sharedStore.saveSchedules(stored.filter { !stale.contains($0.id) })
         return (main, true)
     }
