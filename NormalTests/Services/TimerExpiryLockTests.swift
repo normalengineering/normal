@@ -364,6 +364,30 @@ struct TimerExpiryLockTests {
         #expect(store.loadTimedUnblocks().isEmpty)
     }
 
+    @Test func failedRestartKeepsTheOnlyExpiryMonitor() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        activity.activityLimit = 1
+        let group = UUID()
+        let name = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: group))
+        let service = TimedUnblockService(
+            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in }
+        )
+        let selection = TokenFixtures.selection(apps: [1])
+        let screenTime = FakeScreenTimeService()
+        try service.startGroup(duration: .fifteenMinutes, groupId: group, selection: selection, screenTimeService: screenTime)
+        let previous = try #require(activity.registeredSchedule(for: name))
+        let stored = store.timedUnblocks
+        activity.startError = FlakyStartError()
+
+        #expect(throws: FlakyStartError.self) {
+            try service.startGroup(duration: .oneHour, groupId: group, selection: selection, screenTimeService: screenTime)
+        }
+        #expect(activity.registeredSchedule(for: name) == previous)
+        #expect(store.timedUnblocks == stored)
+    }
+
     @Test func startMainRestoresPreviousScheduleWhenStartMonitoringFails() throws {
         let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var now = base
@@ -384,6 +408,15 @@ struct TimerExpiryLockTests {
         )
         let mainActivity = DeviceActivityName(SharedConstants.mainTimedUnblockActivityName)
         let previousSchedule = try #require(activity.registeredSchedule(for: mainActivity))
+        store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: selection.toData(),
+                endDate: base.addingTimeInterval(900),
+                activityName: mainActivity.rawValue,
+                isGroupUnblock: false
+            )
+        ]
         let previousStored = store.timedUnblocks
 
         now = base.addingTimeInterval(60)
