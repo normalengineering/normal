@@ -379,9 +379,8 @@ struct TimerExpiryLockTests {
         try service.startGroup(duration: .fifteenMinutes, groupId: group, selection: selection, screenTimeService: screenTime)
         let previous = try #require(activity.registeredSchedule(for: name))
         let stored = store.timedUnblocks
-        activity.startError = FlakyStartError()
 
-        #expect(throws: FlakyStartError.self) {
+        #expect(throws: DeviceActivityCenter.MonitoringError.excessiveActivities) {
             try service.startGroup(duration: .oneHour, groupId: group, selection: selection, screenTimeService: screenTime)
         }
         #expect(activity.registeredSchedule(for: name) == previous)
@@ -408,15 +407,6 @@ struct TimerExpiryLockTests {
         )
         let mainActivity = DeviceActivityName(SharedConstants.mainTimedUnblockActivityName)
         let previousSchedule = try #require(activity.registeredSchedule(for: mainActivity))
-        store.timedUnblocks = [
-            try TimedUnblockDTO(
-                id: TimedUnblockService.mainID,
-                selectionData: selection.toData(),
-                endDate: base.addingTimeInterval(900),
-                activityName: mainActivity.rawValue,
-                isGroupUnblock: false
-            )
-        ]
         let previousStored = store.timedUnblocks
 
         now = base.addingTimeInterval(60)
@@ -462,6 +452,15 @@ struct TimerExpiryLockTests {
             store.lockURL = nil
             store.timedUnblocks = []
         } else {
+            store.timedUnblocks = [
+                try TimedUnblockDTO(
+                    id: groupID.uuidString,
+                    selectionData: selection.toData(),
+                    endDate: base.addingTimeInterval(900),
+                    activityName: groupActivity.rawValue,
+                    isGroupUnblock: true
+                )
+            ]
             let unavailable = makeMissingLockURL()
             activity.didStart = { name in
                 if name == groupActivity { store.lockURL = unavailable }
