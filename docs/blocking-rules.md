@@ -86,9 +86,31 @@ When `activeShieldCount() > 0` in the default store:
 
 ## Extensions, widgets, Shortcuts, and Live Activities
 
-- **App Group (`group.com.normalengineering.block`):** Extensions never open SwiftData; shared state uses `SharedStore`/`WidgetSharedStore` serialized by `shields.lock` (`flock`). `NormalWidget` has no FamilyControls entitlement.
-- **`NormalMonitor` & `NormalShield`:** Monitor reconciles the default store on callbacks (pruning expired timed unblocks and recomputing group widget statuses from the shields the store reports under `shields.lock` without stopping `reblockHeartbeat`), reloads widget timelines when shields, timed unblocks, or widget statuses change (or on timed-unblock or schedule callbacks), and enforces/repairs daily limits (skipping main-store reconcile during heartbeat repair). Shield is `ShieldConfigurationDataSource` only (iOS renders UI using Normal's copy, distinguishing `reachedUsageLimits()` from key-blocked items; Custom Websites use browser restriction pages).
-- **Widgets, Controls, Shortcuts, Live Activities:** `WidgetSync` writes group metadata, group selection snapshots, and cached widget statuses under `shields.lock` when groups, keys, statuses, or Custom Websites change, or when returning to the foreground (if the lock is unavailable, request a timeline reload on the first failure and retry the write every 5s while Normal is open; Shortcuts keep the previous widget data and still reload timelines if the follow-up sync cannot read groups or keys or acquire the lock). If an Unblock Shortcut updates a timer or widget status during its initial checks, refresh the widget even when no further action is needed. Control Center block controls validate onboarding, Screen Time auth, and a scoped key; group widgets reload `.after(end)` for group timers. When all group items are blocked, the widget offers Unblock even if its timer still runs. A partial block keeps the countdown. If a group has no saved snapshot after an upgrade, keep the group timer’s items when the timer expires. Use them for later schedule changes until the app saves the full group. Never replace a full snapshot with a timer’s items. Unblock Shortcuts run silently in the background **only** for Location + Always/Precise + non-ask duration; otherwise hand off via `UnlockRequestInbox` (120s TTL). Live Activities run in-app via `ActivityKit` (`NormalMonitor` cannot update them), updating titles in place via `ContentState` on group renames and flipping locally to `"Blocked"` via `TimelineView`/`staleDate` with a non-launching Dismiss intent.
+### What you see
+
+- **Group widget.** If every item is blocked during a break, the widget shows **Unblock**. Otherwise, it counts down and requests a refresh when the break ends.
+- **Block screen.** iOS uses [`NormalShield`](../NormalShield/ShieldConfigurationExtension.swift) to explain whether you reached a daily limit or need a key. Custom Websites use the browser's restriction page.
+- **Live Activity.** Renaming a group updates the title. The [countdown](../NormalWidget/TimedUnblockLiveActivity.swift) switches to **Blocked** when the break ends. **Dismiss** works without opening Normal.
+
+### Control Center and Shortcuts
+
+- Blocking from Control Center requires completed setup, Screen Time access, and a key for that action.
+- An Unblock Shortcut runs silently only with a Location key, **Always** location access, **Precise Location**, and a duration other than **Ask**. If it needs your input, the Shortcut sends a [request](../Normal/Services/UnlockRequestInbox.swift) to Normal. You have 2 minutes to respond.
+
+<details>
+<summary>How background updates and retries work</summary>
+
+Extensions use the App Group `group.com.normalengineering.block` without opening SwiftData. [`shields.lock`](../Shared/SharedFileLock.swift) prevents simultaneous writes. `NormalWidget` has no Family Controls entitlement.
+
+- On Screen Time events, [`NormalMonitor`](../NormalMonitor/NormalMonitor.swift) updates the main store and removes expired timers. Each group's status reflects the blocks that store reports.
+- It requests a widget refresh on timer and schedule events or when blocks, timers, or group statuses change.
+- The monitor enforces daily limits and keeps `reblockHeartbeat` running. It skips main-store updates while the heartbeat repairs daily limits.
+- [`WidgetSync`](../Normal/Services/WidgetSync.swift) saves group details, items, and statuses when Normal resumes or when groups, keys, blocks, or Custom Websites change. If the lock is unavailable, Normal requests one refresh and retries the save every 5 seconds while open.
+- If a group's saved list is missing after an upgrade, keep the timer's items after expiry. Use them for schedule changes until Normal saves the full list.
+- Unblock Shortcuts refresh widgets even if only their initial checks change a timer or status. If a Shortcut cannot read groups or keys or get the lock after an action, it refreshes widgets with the previous data.
+- Only [the app](../Normal/Services/LiveActivityManager.swift) can update Live Activities.
+
+</details>
 
 ## Apple Screen Time constraints
 
