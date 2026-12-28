@@ -184,7 +184,7 @@ final class TimedUnblockService {
                     selectionData: selectionData,
                     customDomains: customDomains,
                     startDate: existing.startDate,
-                    endDate: existing.endDate,
+                    endDate: existing.storedEndDate,
                     activityName: activityName,
                     isGroupUnblock: false,
                     blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
@@ -230,7 +230,7 @@ final class TimedUnblockService {
                     selectionData: selectionData,
                     customDomains: customDomains,
                     startDate: existing.startDate,
-                    endDate: existing.endDate,
+                    endDate: existing.storedEndDate,
                     activityName: activityName,
                     isGroupUnblock: true
                 )
@@ -427,8 +427,7 @@ final class TimedUnblockService {
     }
 
     private static func endDate(of duration: TimedUnblockDuration, from start: Date) -> Date {
-        let end = start.addingTimeInterval(duration.timeInterval).timeIntervalSinceReferenceDate
-        return Date(timeIntervalSinceReferenceDate: end.rounded(.down))
+        SharedConstants.timedUnblockDeadline(for: start.addingTimeInterval(duration.timeInterval))
     }
 
     private func scheduleActivityReplacing(
