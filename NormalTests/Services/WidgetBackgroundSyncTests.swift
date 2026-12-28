@@ -458,18 +458,19 @@ final class WidgetBackgroundSyncTests {
         #expect(statusOnReload == .unblocked)
     }
 
-    @Test func intentSyncReloadsTimelinesWhenFollowUpWidgetSyncLockFails() throws {
-        let container = try InMemoryModelContainer.make()
-        let selection = TokenFixtures.selection(apps: [1])
-        let group = AppGroup(name: "Social", selection: selection)
-        let settings = Settings()
-        container.mainContext.insert(SelectedApps(selection: selection))
-        container.mainContext.insert(group)
-        container.mainContext.insert(settings)
-        try container.mainContext.save()
-
-        store.saveWidgetGroupSelections([
-            WidgetGroupSelectionDTO(id: group.id, selectionData: try selection.toData(), customDomains: [])
+    private func restoreGroupBreakAfterUpgrade(_ group: AppGroup, at now: Date) throws -> (ScreenTimeService, TimedUnblockService) {
+        var manual = ManualBlockState()
+        manual.blockAll(group.selection, customDomains: [], at: now.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.saveTimedUnblocks([
+            try TimedUnblockDTO(
+                id: group.id.uuidString,
+                selectionData: group.selection.toData(),
+                endDate: now.addingTimeInterval(1800),
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id),
+                isGroupUnblock: true,
+                startDate: now.addingTimeInterval(-60)
+            )
         ])
         store.saveWidgetBlockStatuses([group.id.uuidString: .unblocked])
 
@@ -478,9 +479,45 @@ final class WidgetBackgroundSyncTests {
             defaults: defaults,
             shield: InMemoryShieldStore(startBlocked: false),
             sharedStore: store,
-            activityCenter: activity
+            activityCenter: activity,
+            clock: { now }
         )
-        #expect(screenTime.blockAll(selection: selection, customDomains: [], blockAllPreventsAppDelete: false))
+        let timers = TimedUnblockService(activityCenter: activity, sharedStore: store, clock: { now }, onExpirationAt: { _ in })
+        return (screenTime, timers)
+    }
+
+    @Test func widgetReblocksAfterUnblockAllReplacesAGroupBreak() throws {
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let (screenTime, timers) = try restoreGroupBreakAfterUpgrade(group, at: now)
+        defer { timers.clearAll() }
+
+        try timers.startMain(duration: .fifteenMinutes, selection: group.selection, screenTimeService: screenTime)
+        let end = now.addingTimeInterval(900)
+        try #require(screenTime.reconcile(at: end))
+        #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
+    }
+
+    @Test(arguments: [true, false])
+    func blockShortcutShowsBlockedAfterUpgradeWhenWidgetSyncFails(blockAll: Bool) throws {
+        let container = try InMemoryModelContainer.make()
+        let selection = TokenFixtures.selection(apps: [1])
+        let group = AppGroup(name: "Social", selection: selection)
+        let settings = Settings()
+        let main = SelectedApps(selection: selection)
+        container.mainContext.insert(main)
+        container.mainContext.insert(group)
+        container.mainContext.insert(settings)
+        try container.mainContext.save()
+
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let (screenTime, timers) = try restoreGroupBreakAfterUpgrade(group, at: now)
+        if blockAll {
+            try #require(BlockActions.blockAll(mainSelection: main, settings: settings, screenTimeService: screenTime, timedUnblockService: timers))
+        } else {
+            try #require(BlockActions.blockGroup(group, settings: settings, screenTimeService: screenTime, timedUnblockService: timers))
+        }
+        #expect(screenTime.blockStatus(selection: selection) == .all)
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)
 
         let missingLock = FileManager.default.temporaryDirectory
@@ -488,8 +525,9 @@ final class WidgetBackgroundSyncTests {
             .appending(path: "shields.lock")
         let lockedStore = SharedStore(defaults: defaults, lockURL: missingLock)
         let timedUnblock = TimedUnblockService(
-            activityCenter: activity,
+            activityCenter: FakeDeviceActivityCenter(),
             sharedStore: lockedStore,
+            clock: { now },
             onExpirationAt: { _ in }
         )
         let intents = IntentContext(
@@ -498,11 +536,11 @@ final class WidgetBackgroundSyncTests {
             timedUnblockService: timedUnblock
         )
 
-        var statusOnReload: WidgetBlockStatus?
+        var statusOnReload: WidgetGroupState?
         let synced = intents.syncExternalSurfaces(
             settings: settings,
             widgetStore: widgetStore,
-            reloadTimelines: { statusOnReload = widgetStore.blockStatus(forGroupId: group.id) }
+            reloadTimelines: { statusOnReload = widgetStore.groupState(forGroupId: group.id, now: now) }
         )
 
         #expect(!synced)
