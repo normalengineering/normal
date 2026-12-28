@@ -48,16 +48,19 @@ struct BlockingMigrationTests {
         apps: [UInt8],
         group: Bool,
         endDate: Date,
+        domains: [String]? = nil,
         preventsAppDelete: Bool? = nil
     ) throws {
+        let groupID = UUID()
         try h.store.timedUnblocks.append(
             TimedUnblockDTO(
-                id: group ? UUID().uuidString : TimedUnblockService.mainID,
+                id: group ? groupID.uuidString : TimedUnblockService.mainID,
                 selectionData: TokenFixtures.selection(apps: apps).toData(),
                 endDate: endDate,
-                activityName: group ? "timedUnblock_group" : SharedConstants.mainTimedUnblockActivityName,
+                activityName: group ? SharedConstants.groupTimedUnblockActivityName(for: groupID) : SharedConstants.mainTimedUnblockActivityName,
                 isGroupUnblock: group,
-                blockAllPreventsAppDelete: preventsAppDelete
+                blockAllPreventsAppDelete: preventsAppDelete,
+                customDomains: domains
             ))
     }
 
@@ -147,7 +150,7 @@ struct BlockingMigrationTests {
     @Test func mainTimedUnblockWithoutStartDateExpiresIntoTheMainList() throws {
         let h = BlockingHarness()
         legacyShields(h, apps: [], deny: false)
-        try legacyTimedUnblock(h, apps: [1, 2, 3], group: false, endDate: h.at(10, 30), preventsAppDelete: true)
+        try legacyTimedUnblock(h, apps: [1, 2, 3], group: false, endDate: h.at(10, 30).addingTimeInterval(0.6), preventsAppDelete: true)
 
         h.wake(at: h.at(10))
         #expect(h.blocked.isEmpty)
@@ -329,6 +332,22 @@ struct BlockingMigrationTests {
 
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains.isEmpty)
+    }
+
+    @Test(arguments: [("www.www.news.com", "news.com"), ("news.com", "www.www.news.com")])
+    func overlappingLegacyWebsiteBreaksEndAtTheLastDeadline(earlier: String, later: String) throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com", "video.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(9), domains: [earlier, "video.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(10), domains: [later])
+
+        h.wake(at: h.at(8))
+        #expect(h.blockedDomains.isEmpty)
+
+        h.wake(at: h.at(9))
+        #expect(h.blockedDomains == ["video.com"])
+
+        h.wake(at: h.at(10))
+        #expect(h.blockedDomains == ["news.com", "video.com"])
     }
 
     @Test func legacyCustomDomainFilterCarriesOver() {
@@ -529,6 +548,39 @@ struct BlockingMigrationTests {
             clock: { afterWindow }
         )
         return (service, shields, store)
+    }
+
+    @Test func version15GroupBreakReblocksAtItsRegisteredSecond() throws {
+        let suite = "v15-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let group = UUID()
+        let deadline = Date(timeIntervalSinceReferenceDate: 810_001_800)
+        let timer: [String: Any] = [
+            "id": group.uuidString,
+            "activityName": "timedUnblock_group_\(group.uuidString)",
+            "isGroupUnblock": true,
+            "selectionData": try TokenFixtures.selection(apps: [1]).toData(),
+            "encodedCustomDomains": [String](),
+            "startDate": Date(timeIntervalSinceReferenceDate: 810_000_000.6),
+            "endDate": Date(timeIntervalSinceReferenceDate: 810_001_800.6),
+        ]
+        defaults.set(try PropertyListSerialization.data(fromPropertyList: [timer], format: .binary, options: 0), forKey: "timedUnblocks_v1")
+        let store = SharedStore(defaults: defaults)
+        let widget = WidgetSharedStore(defaults: defaults)
+        let shields = InMemoryShieldStore(startBlocked: false)
+        let before = deadline.addingTimeInterval(-1)
+
+        let restored = TimedUnblockService(
+            activityCenter: FakeDeviceActivityCenter(), sharedStore: store, clock: { before }, onExpirationAt: { _ in })
+        #expect(restored.groupUnblockEndDate(groupId: group) == deadline)
+        ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], at: before)
+        #expect(shields.currentShields().applications.isEmpty)
+        #expect(widget.groupState(forGroupId: group, now: before) == .unblocked(until: deadline))
+
+        ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], at: deadline)
+        #expect(shields.currentShields().applications == [TokenFixtures.app(1)])
+        #expect(store.loadTimedUnblocks().isEmpty)
     }
 
     @Test func version15DataMigratesThroughTheRealSharedStore() throws {
