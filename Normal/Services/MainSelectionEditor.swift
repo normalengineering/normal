@@ -49,7 +49,7 @@ struct MainSelectionEditor {
     }
 
     private func canEdit(at date: Date) -> Bool {
-        hasEditAccess() && screenTime.reconcileForEditing(at: date)
+        screenTime.reconcileForEditing(at: date) && hasEditAccess()
     }
 
     func save(
