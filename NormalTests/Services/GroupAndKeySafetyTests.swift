@@ -242,24 +242,29 @@ struct GroupAndKeySafetyTests {
         #expect(try context.fetch(FetchDescriptor<AppGroup>()).count == 1)
     }
 
-    @Test func permanentUnblockAllCancelsActiveGroupTimedUnblocksSoLaterSchedulesRun() throws {
-        let lockURL = FileManager.default.temporaryDirectory.appending(path: "perm-all-\(UUID().uuidString).lock")
+    @Test(arguments: [true, false])
+    func permanentUnblockCancelsOnlyTimersInScope(unblockAll: Bool) throws {
+        let lockURL = FileManager.default.temporaryDirectory.appending(path: "permanent-\(UUID().uuidString).lock")
         defer { try? FileManager.default.removeItem(at: lockURL) }
-        let h = BlockingHarness(mainApps: [1, 2])
+        let h = BlockingHarness(mainApps: [1, 2, 3])
         h.store.lockURL = lockURL
         let group = h.group([1])
+        let other = h.group([3])
         try h.addSchedule([1], from: (10, 10), minutes: 60, block: true)
         h.blockAll()
 
         h.passTime(to: h.at(10))
         try h.unblockGroupTimed(group, .thirtyMinutes)
+        try h.unblockGroupTimed(other, .thirtyMinutes)
 
-        var stopLockStates: [Bool] = []
-        h.activity.stopCalls.removeAll()
-        h.activity.didStop = { _ in stopLockStates.append(self.canAcquireNonBlockingLock(at: lockURL)) }
+        let groupMonitor = SharedConstants.groupTimedUnblockActivityName(for: group.id)
+        let otherMonitor = SharedConstants.groupTimedUnblockActivityName(for: other.id)
+        try #require(h.activity.monitoredActivityNames.contains(groupMonitor))
+        h.activity.didStop = { _ in #expect(self.canAcquireNonBlockingLock(at: lockURL)) }
 
         h.passTime(to: h.at(10, 5))
-        let grant = try #require(UnblockGrant(.all(h.main), proof: KeyProof(keyGroupID: nil)))
+        let target: UnblockTarget = unblockAll ? .all(h.main) : .group(group)
+        let grant = try #require(UnblockGrant(target, proof: KeyProof(keyGroupID: target.group?.id)))
         try BlockActions.unblock(
             grant,
             for: .permanent,
@@ -269,55 +274,15 @@ struct GroupAndKeySafetyTests {
         )
 
         #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
-        #expect(h.store.timedUnblocks.isEmpty)
-        #expect(!stopLockStates.isEmpty)
-        #expect(stopLockStates.allSatisfy { $0 })
-        #expect(
-            h.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
-                .contains(SharedConstants.groupTimedUnblockActivityName(for: group.id))
-        )
+        #expect(h.timedUnblock.isGroupUnblockActive(groupId: other.id) == !unblockAll)
+        #expect(h.store.timedUnblocks.map(\.id) == (unblockAll ? [] : [other.id.uuidString]))
+        #expect(!h.activity.monitoredActivityNames.contains(groupMonitor))
+        #expect(h.activity.monitoredActivityNames.contains(otherMonitor) == !unblockAll)
 
         h.wake(at: h.at(10, 15))
-        #expect(h.blocked == h.apps(1))
-    }
-
-    @Test func permanentGroupUnblockCancelsActiveGroupTimedUnblock() throws {
-        let lockURL = FileManager.default.temporaryDirectory.appending(path: "perm-grp-\(UUID().uuidString).lock")
-        defer { try? FileManager.default.removeItem(at: lockURL) }
-        let h = BlockingHarness(mainApps: [1, 2])
-        h.store.lockURL = lockURL
-        let group = h.group([1])
-        try h.addSchedule([1], from: (10, 10), minutes: 60, block: true)
-        h.blockAll()
-
-        h.passTime(to: h.at(10))
-        try h.unblockGroupTimed(group, .thirtyMinutes)
-
-        var stopLockStates: [Bool] = []
-        h.activity.stopCalls.removeAll()
-        h.activity.didStop = { _ in stopLockStates.append(self.canAcquireNonBlockingLock(at: lockURL)) }
-
-        h.passTime(to: h.at(10, 5))
-        let grant = try #require(UnblockGrant(.group(group), proof: KeyProof(keyGroupID: group.id)))
-        try BlockActions.unblock(
-            grant,
-            for: .permanent,
-            settings: h.settings,
-            screenTimeService: h.screenTime,
-            timedUnblockService: h.timedUnblock
-        )
-
-        #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
-        #expect(h.store.timedUnblocks.isEmpty)
-        #expect(!stopLockStates.isEmpty)
-        #expect(stopLockStates.allSatisfy { $0 })
-        #expect(
-            h.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
-                .contains(SharedConstants.groupTimedUnblockActivityName(for: group.id))
-        )
-
-        h.wake(at: h.at(10, 15))
-        #expect(h.blocked == h.apps(1, 2))
+        #expect(h.blocked == (unblockAll ? h.apps(1) : h.apps(1, 2)))
+        h.wake(at: h.at(10, 30))
+        #expect(h.blocked == (unblockAll ? h.apps(1) : h.apps(1, 2, 3)))
     }
 
     @Test func permanentUnblockFailureKeepsActiveTimer() throws {
@@ -381,6 +346,38 @@ struct GroupAndKeySafetyTests {
         #expect(!timed.isGroupUnblockActive(groupId: groupID))
         #expect(store.timedUnblocks.isEmpty)
         #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [1]).applicationTokens)
+    }
+
+    @Test func narrowingAnOlderBreakKeepsTheOriginalStartAndWidgetItems() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = h.group([1, 2])
+        let yesterday = h.at(10)
+        let deadline = yesterday.addingTimeInterval(.hours(24))
+        h.passTime(to: yesterday.addingTimeInterval(0.3))
+        h.blockAll()
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: group.id.uuidString,
+                selectionData: group.selection.toData(),
+                endDate: deadline.addingTimeInterval(0.6),
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id),
+                isGroupUnblock: true
+            )
+        ]
+
+        h.passTime(to: deadline.addingTimeInterval(-60))
+        try #require(
+            h.timedUnblock.updateGroupSelection(
+                groupId: group.id,
+                selection: TokenFixtures.selection(apps: [1]),
+                screenTimeService: h.screenTime
+            )
+        )
+
+        #expect(h.blocked == h.apps(2))
+        #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
+        h.wake(at: deadline)
+        #expect(h.blocked == h.apps(1, 2))
     }
 
     @Test func narrowingGroupTimerPreservesLegacyMigration() throws {

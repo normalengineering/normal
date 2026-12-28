@@ -28,6 +28,10 @@ nonisolated enum SharedConstants {
     static let mainTimedUnblockActivityName = "timedUnblock_main"
     private static let groupTimedUnblockActivityPrefix = "timedUnblock_group_"
 
+    static func timedUnblockDeadline(for endDate: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: endDate.timeIntervalSinceReferenceDate.rounded(.down))
+    }
+
     static func groupTimedUnblockActivityName(for groupId: UUID) -> String {
         groupTimedUnblockActivityPrefix + groupId.uuidString
     }

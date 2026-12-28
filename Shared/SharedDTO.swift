@@ -10,7 +10,11 @@ nonisolated struct WidgetGroupSelectionDTO: Codable, Equatable, Sendable, Identi
 nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let selectionData: Data
-    let endDate: Date
+    let storedEndDate: Date
+    var endDate: Date {
+        SharedConstants.timedUnblockDeadline(for: storedEndDate)
+    }
+
     let activityName: String
     let isGroupUnblock: Bool
     let blockAllPreventsAppDelete: Bool?
@@ -21,6 +25,11 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 
     let startDate: Date?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
+        case storedEndDate = "endDate"
+    }
 
     init(
         id: String,
@@ -34,7 +43,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     ) {
         self.id = id
         self.selectionData = selectionData
-        self.endDate = endDate
+        storedEndDate = endDate
         self.activityName = activityName
         self.isGroupUnblock = isGroupUnblock
         self.blockAllPreventsAppDelete = blockAllPreventsAppDelete

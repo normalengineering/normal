@@ -299,7 +299,7 @@ nonisolated enum ShieldResolver {
     }
 
     private static func startDate(of unblock: TimedUnblockDTO) -> Date {
-        unblock.startDate ?? unblock.endDate.addingTimeInterval(-maxTimedUnblockDuration)
+        unblock.startDate ?? unblock.storedEndDate.addingTimeInterval(-maxTimedUnblockDuration)
     }
 
     static func materializeSchedule(
