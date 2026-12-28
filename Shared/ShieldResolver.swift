@@ -335,10 +335,6 @@ nonisolated enum ShieldResolver {
         let shieldedSince = scheduleOverrideActive ? (scheduleOverrideSince ?? date) : .distantPast
         state.blockAll(current.selection, customDomains: Array(current.customDomains), at: shieldedSince)
         state.block(restored.selection, customDomains: Array(restored.customDomains), at: .distantPast)
-        state.applications.inferLegacyBlocks(repaired.applications)
-        state.webDomains.inferLegacyBlocks(repaired.webDomains)
-        state.categories.inferLegacyBlocks(repaired.categories)
-        state.customDomains.inferLegacyBlocks(repaired.customDomains)
         let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
             !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
         }
@@ -347,6 +343,10 @@ nonisolated enum ShieldResolver {
         } else if mainUnblockLiftsAppDeletion {
             state.setAppDeletionBlocked(true, at: .distantPast)
         }
+        state.applications.inferLegacyBlocks(repaired.applications)
+        state.webDomains.inferLegacyBlocks(repaired.webDomains)
+        state.categories.inferLegacyBlocks(repaired.categories)
+        state.customDomains.inferLegacyBlocks(repaired.customDomains)
         return state
     }
 
