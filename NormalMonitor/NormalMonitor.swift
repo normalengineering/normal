@@ -2,6 +2,7 @@ import DeviceActivity
 import FamilyControls
 import Foundation
 import ManagedSettings
+import WidgetKit
 import os
 
 final class NormalMonitor: DeviceActivityMonitor {
@@ -63,6 +64,7 @@ final class NormalMonitor: DeviceActivityMonitor {
             return
         }
         let before = store.currentShields()
+        let widgetBefore = sharedStore.widgetTimelineState
         guard
             let plan = ShieldReconciler.reconcile(
                 sharedStore: sharedStore,
@@ -70,6 +72,13 @@ final class NormalMonitor: DeviceActivityMonitor {
                 monitoredActivities: Set(center.activities.map(\.rawValue))
             )
         else { return }
+        if plan.differs(from: before)
+            || sharedStore.widgetTimelineState != widgetBefore
+            || SharedConstants.isTimedUnblockActivity(activity)
+            || SharedConstants.isScheduleActivity(activity)
+        {
+            WidgetCenter.shared.reloadAllTimelines()
+        }
         CallbackLog.record(
             "monitor \(callback) \(label(for: activity)): "
                 + "[shields \(summary(before)) -> \(summary(plan))]"

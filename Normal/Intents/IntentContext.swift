@@ -60,14 +60,30 @@ struct IntentContext {
         return group
     }
 
-    func syncExternalSurfaces(settings: Settings) {
-        let groups = (try? context.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)]))) ?? []
-        let keys = (try? keys()) ?? []
-        WidgetSync.sync(groups: groups, keys: keys, settings: settings, screenTimeService: screenTimeService)
-        LiveActivityManager.reconcile(
-            timedUnblockService: timedUnblockService,
+    @discardableResult
+    func syncExternalSurfaces(
+        settings: Settings,
+        widgetStore: WidgetSharedStore = WidgetSharedStore(),
+        fetchGroups: (ModelContext) throws -> [AppGroup] = { try $0.fetch(FetchDescriptor<AppGroup>(sortBy: [SortDescriptor(\.sortIndex)])) },
+        reloadTimelines: @MainActor () -> Void = { WidgetSync.reloadTimelines() }
+    ) -> Bool {
+        let groups = try? fetchGroups(context)
+        defer {
+            reloadTimelines()
+            LiveActivityManager.reconcile(
+                timedUnblockService: timedUnblockService,
+                groups: groups ?? [],
+                isEnabled: settings.showTimedUnblockLiveActivity
+            )
+        }
+        guard let groups, let keys = try? keys() else { return false }
+        return WidgetSync.sync(
             groups: groups,
-            isEnabled: settings.showTimedUnblockLiveActivity
+            keys: keys,
+            settings: settings,
+            screenTimeService: screenTimeService,
+            sharedStore: timedUnblockService.sharedStore,
+            widgetStore: widgetStore
         )
     }
 }

@@ -34,23 +34,11 @@ extension ShieldPlan {
 
     func status(for selection: FamilyActivitySelection?, customDomains domains: [String]?) -> BlockStatus {
         guard let selection else { return .none }
-        let targetDomains = Set((domains ?? []).compactMap(DomainNormalizer.normalize))
-
-        let disjoint =
-            selection.applicationTokens.isDisjoint(with: applications)
-            && selection.webDomainTokens.isDisjoint(with: webDomains)
-            && selection.categoryTokens.isDisjoint(with: categories)
-            && targetDomains.isDisjoint(with: customDomains)
-        if disjoint {
-            return .none
+        return switch widgetBlockStatus(for: selection, customDomains: domains ?? []) {
+        case .blocked: .all
+        case .partial: .some
+        case .unblocked: .none
         }
-
-        let subset =
-            selection.applicationTokens.isSubset(of: applications)
-            && selection.webDomainTokens.isSubset(of: webDomains)
-            && selection.categoryTokens.isSubset(of: categories)
-            && targetDomains.isSubset(of: customDomains)
-        return subset ? .all : .some
     }
 
     func isShielded(_ token: SelectedTokenKind) -> Bool {
