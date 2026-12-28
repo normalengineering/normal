@@ -364,6 +364,83 @@ struct TimerExpiryLockTests {
         #expect(store.loadTimedUnblocks().isEmpty)
     }
 
+    @Test func expiredBreakReblocksEvenIfSavingItsReplacementFails() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.activity.activityLimit = 1
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        h.passTime(to: h.at(8, 16))
+        let unavailable = makeMissingLockURL()
+        h.activity.didStart = { [store = h.store] name in
+            if name.rawValue == SharedConstants.mainTimedUnblockActivityName { store.lockURL = unavailable }
+        }
+        #expect(throws: BlockActionError.reconciliationFailed) { try h.unblockAllTimed(.oneHour) }
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func oldCallbackCannotEndAReplacementCoveredByTheHeartbeat() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let oldCallback = try h.registeredEnd(of: SharedConstants.mainTimedUnblockActivityName)
+        h.passTime(to: h.at(8, 5))
+        h.activity.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
+        #expect(try h.unblockAllTimed(.oneHour) == .mayEndLate)
+
+        h.wake(at: oldCallback)
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func failedRestartKeepsTheOnlyExpiryMonitor() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        let store = FakeSharedStore()
+        let activity = FakeDeviceActivityCenter()
+        activity.activityLimit = 1
+        let group = UUID()
+        let name = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: group))
+        let service = TimedUnblockService(
+            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in }
+        )
+        let selection = TokenFixtures.selection(apps: [1])
+        let screenTime = FakeScreenTimeService()
+        try service.startGroup(duration: .fifteenMinutes, groupId: group, selection: selection, screenTimeService: screenTime)
+        let previous = try #require(activity.registeredSchedule(for: name))
+        let stored = store.timedUnblocks
+
+        #expect(throws: DeviceActivityCenter.MonitoringError.excessiveActivities) {
+            try service.startGroup(duration: .oneHour, groupId: group, selection: selection, screenTimeService: screenTime)
+        }
+        #expect(activity.registeredSchedule(for: name) == previous)
+        #expect(store.timedUnblocks == stored)
+    }
+
+    @Test func heartbeatEndsOriginalBreakWhenRestartAndRestoreBothFail() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let original = h.store.timedUnblocks
+        let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
+        h.activity.stopMonitoring([heartbeat])
+        h.activity.didStart = { [weak activity = h.activity] name in
+            guard name == heartbeat else { return }
+            activity?.nextStartErrorAfterDroppingMonitor = FlakyStartError()
+            activity?.startError = FlakyStartError()
+        }
+
+        h.passTime(to: h.at(8, 5))
+        #expect(throws: FlakyStartError.self) { try h.unblockAllTimed(.oneHour) }
+        #expect(h.activity.monitoredActivityNames == [heartbeat.rawValue])
+        #expect(h.store.timedUnblocks == original)
+        h.wake(at: h.at(8, 16))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func startMainRestoresPreviousScheduleWhenStartMonitoringFails() throws {
         let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
         var now = base
@@ -387,7 +464,7 @@ struct TimerExpiryLockTests {
         let previousStored = store.timedUnblocks
 
         now = base.addingTimeInterval(60)
-        activity.nextStartError = FlakyStartError()
+        activity.nextStartErrorAfterDroppingMonitor = FlakyStartError()
         #expect(throws: FlakyStartError.self) {
             try service.startMain(
                 duration: .oneHour,
@@ -429,6 +506,15 @@ struct TimerExpiryLockTests {
             store.lockURL = nil
             store.timedUnblocks = []
         } else {
+            store.timedUnblocks = [
+                try TimedUnblockDTO(
+                    id: groupID.uuidString,
+                    selectionData: selection.toData(),
+                    endDate: base.addingTimeInterval(900),
+                    activityName: groupActivity.rawValue,
+                    isGroupUnblock: true
+                )
+            ]
             let unavailable = makeMissingLockURL()
             activity.didStart = { name in
                 if name == groupActivity { store.lockURL = unavailable }
