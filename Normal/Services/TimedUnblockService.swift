@@ -173,6 +173,7 @@ final class TimedUnblockService {
 
     func clearStoredTimers() -> [String] {
         let stored = sharedStore.loadTimedUnblocks()
+        sharedStore.recoverWidgetGroupSelections(from: stored)
         sharedStore.saveTimedUnblocks([])
         let keys = Set(activeUnblocks.keys).union(stored.map(\.id))
         let activityNames = Array(activityNamesFor(stored: stored, keys: keys))
@@ -232,7 +233,7 @@ final class TimedUnblockService {
             selectionData: selectionData,
             customDomains: customDomains,
             startDate: existing.startDate,
-            endDate: existing.endDate,
+            endDate: existing.storedEndDate,
             activityName: existing.activityName,
             isGroupUnblock: false,
             blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
@@ -300,6 +301,8 @@ final class TimedUnblockService {
             guard updated != existing else { return .completed }
             if sharedStore.loadManualBlockState() == nil {
                 guard screenTimeService.reconcile(at: now) else { return .failed }
+            } else {
+                sharedStore.recoverWidgetGroupSelections(from: [existing])
             }
             sharedStore.upsertTimedUnblock(updated)
             guard screenTimeService.reconcile(at: now) else {
@@ -335,14 +338,26 @@ final class TimedUnblockService {
             throw BlockActionError.reconciliationFailed
         }
         let start = clock()
-        let previous = stored.first { $0.id == id && $0.endDate > start }
+        let name = DeviceActivityName(activityName)
+        var previous: DeviceActivitySchedule?
+        if let existing = stored.first(where: { $0.id == id }) {
+            if existing.endDate > start {
+                previous = activityCenter.registeredSchedule(for: name)
+            } else if !screenTimeService.reconcile(at: start) {
+                throw BlockActionError.reconciliationFailed
+            }
+        }
+        if previous != nil {
+            try activityCenter.ensureHeartbeat()
+        }
         let endDate = Self.endDate(of: duration, from: start)
-        let timing = try scheduleActivityReplacing(
-            name: activityName,
-            start: start,
-            endDate: endDate,
-            previous: previous
-        )
+        let timing: UnblockTiming
+        do {
+            timing = try scheduleActivity(name: name, start: start, endDate: endDate)
+        } catch {
+            restoreActivity(previous, name: name)
+            throw error
+        }
 
         let dto = TimedUnblockDTO(
             id: id,
@@ -358,13 +373,20 @@ final class TimedUnblockService {
             let previousStored = sharedStore.loadTimedUnblocks()
             let nextStored =
                 previousStored.filter { $0.id != id && (isGroupUnblock || !$0.isGroupUnblock) } + [dto]
+            let canceled = isGroupUnblock ? [] : previousStored.filter(\.isGroupUnblock)
+            if !canceled.isEmpty {
+                sharedStore.recoverWidgetGroupSelections(from: canceled)
+            }
             sharedStore.saveTimedUnblocks(nextStored)
             screenTimeService.reconcile()
-            return isGroupUnblock ? [] : previousStored.filter(\.isGroupUnblock)
+            return canceled
         }
         guard let canceledGroups else {
-            cancelMonitoring(activityName: activityName)
-            restoreActivity(previous, name: activityName, fallbackStart: start)
+            if previous != nil {
+                restoreActivity(previous, name: name)
+            } else if timing == .exact {
+                activityCenter.stopMonitoring([name])
+            }
             throw BlockActionError.reconciliationFailed
         }
 
@@ -490,44 +512,20 @@ final class TimedUnblockService {
         expirationTasks.removeValue(forKey: id)
     }
 
-    private func cancelMonitoring(activityName: String) {
-        activityCenter.stopMonitoring([DeviceActivityName(activityName)])
-    }
-
     private static func endDate(of duration: TimedUnblockDuration, from start: Date) -> Date {
-        let end = start.addingTimeInterval(duration.timeInterval).timeIntervalSinceReferenceDate
-        return Date(timeIntervalSinceReferenceDate: end.rounded(.down))
+        SharedConstants.timedUnblockDeadline(for: start.addingTimeInterval(duration.timeInterval))
     }
 
-    private func scheduleActivityReplacing(
-        name: String,
-        start: Date,
-        endDate: Date,
-        previous: TimedUnblockDTO?
-    ) throws -> UnblockTiming {
-        cancelMonitoring(activityName: name)
-        do {
-            return try scheduleActivity(name: name, start: start, endDate: endDate)
-        } catch {
-            restoreActivity(previous, name: name, fallbackStart: start)
-            throw error
-        }
+    private func restoreActivity(_ previous: DeviceActivitySchedule?, name: DeviceActivityName) {
+        guard let previous, activityCenter.registeredSchedule(for: name) != previous else { return }
+        try? activityCenter.startMonitoring(name, during: previous, events: [:])
     }
 
-    private func restoreActivity(_ previous: TimedUnblockDTO?, name: String, fallbackStart: Date) {
-        guard let previous, previous.endDate > fallbackStart else { return }
-        _ = try? scheduleActivity(
-            name: name,
-            start: previous.startDate ?? fallbackStart,
-            endDate: previous.endDate
-        )
-    }
-
-    private func scheduleActivity(name: String, start: Date, endDate: Date) throws -> UnblockTiming {
+    private func scheduleActivity(name: DeviceActivityName, start: Date, endDate: Date) throws -> UnblockTiming {
         let schedule = DeviceActivityScheduleFactory.window(from: start, to: endDate)
         do {
             try activityCenter.startMonitoring(
-                DeviceActivityName(name),
+                name,
                 during: schedule,
                 events: [:]
             )
@@ -636,7 +634,7 @@ extension TimedUnblockDTO {
         return try Self(
             id: id,
             selectionData: kept.toData(),
-            endDate: endDate,
+            endDate: storedEndDate,
             activityName: activityName,
             isGroupUnblock: isGroupUnblock,
             blockAllPreventsAppDelete: blockAllPreventsAppDelete,
