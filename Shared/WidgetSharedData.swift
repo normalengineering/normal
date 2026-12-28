@@ -91,7 +91,8 @@ nonisolated struct WidgetSharedStore: Sendable {
             return nil
         }
         let items = (try? PropertyListDecoder().decode([WidgetUnblockStatusDTO].self, from: data)) ?? []
-        return items.first { $0.id == id.uuidString }?.endDate
+        guard let item = items.first(where: { $0.id == id.uuidString }) else { return nil }
+        return SharedConstants.timedUnblockDeadline(for: item.endDate)
     }
 
     func groupState(forGroupId id: UUID, now: Date = Date()) -> WidgetGroupState {

@@ -383,6 +383,38 @@ struct GroupAndKeySafetyTests {
         #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [1]).applicationTokens)
     }
 
+    @Test func narrowingAnOlderBreakKeepsTheOriginalStartAndWidgetItems() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = h.group([1, 2])
+        let yesterday = h.at(10)
+        let deadline = yesterday.addingTimeInterval(.hours(24))
+        h.passTime(to: yesterday.addingTimeInterval(0.3))
+        h.blockAll()
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: group.id.uuidString,
+                selectionData: group.selection.toData(),
+                endDate: deadline.addingTimeInterval(0.6),
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id),
+                isGroupUnblock: true
+            )
+        ]
+
+        h.passTime(to: deadline.addingTimeInterval(-60))
+        try #require(
+            h.timedUnblock.updateGroupSelection(
+                groupId: group.id,
+                selection: TokenFixtures.selection(apps: [1]),
+                screenTimeService: h.screenTime
+            )
+        )
+
+        #expect(h.blocked == h.apps(2))
+        #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
+        h.wake(at: deadline)
+        #expect(h.blocked == h.apps(1, 2))
+    }
+
     @Test func narrowingGroupTimerPreservesLegacyMigration() throws {
         let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
         let suiteName = "legacy-narrow-\(UUID().uuidString)"
