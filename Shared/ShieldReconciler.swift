@@ -90,13 +90,7 @@ nonisolated enum ShieldReconciler {
         appliedShields: @autoclosure () -> ShieldPlan,
         customDomainsEnabled: Bool
     ) {
-        var groups = sharedStore.loadWidgetGroupSelections()
-        let savedCount = groups.count
-        for timer in timedUnblocks where timer.isGroupUnblock {
-            guard let id = UUID(uuidString: timer.id), !groups.contains(where: { $0.id == id }) else { continue }
-            groups.append(WidgetGroupSelectionDTO(id: id, selectionData: timer.selectionData, customDomains: timer.customDomains))
-        }
-        if groups.count != savedCount { sharedStore.saveWidgetGroupSelections(groups) }
+        let groups = sharedStore.recoverWidgetGroupSelections(from: timedUnblocks)
         guard !groups.isEmpty else { return }
 
         let plan = appliedShields()
