@@ -173,7 +173,9 @@ final class EditSessionService {
 
         func applyIfAllowed(verified: Bool) {
             let result: Void? = timers.withRecoveredState {
-                guard screenTime.reconcileForEditing(at: timers.now), verified || !access().isBlocked else { return }
+                guard screenTime.activeShieldCount() == 0,
+                    screenTime.reconcileForEditing(at: timers.now), verified || !access().isBlocked
+                else { return }
                 apply()
             }
             if result == nil { onSaveFailure() }
