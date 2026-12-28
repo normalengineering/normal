@@ -16,6 +16,18 @@ struct MainSelectionEditTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test func openingThePickerRefreshesAnEndedBlockBeforeTheMonitorWakes() throws {
+        let h = BlockingHarness(mainApps: [1])
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        h.wake(at: h.at(9))
+        #expect(!h.editor.canOpenPicker())
+
+        h.passTime(to: h.at(10))
+        try #require(h.blocked == h.apps(1))
+        #expect(h.editor.canOpenPicker())
+        #expect(h.blocked.isEmpty)
+    }
+
     @Test func aWebsiteAdditionCannotBeUsedToReplaceABlockedAppOrRemoveAnotherSite() {
         let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
         h.blockAll()
