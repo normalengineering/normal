@@ -124,6 +124,27 @@ nonisolated struct ShieldPlan: Equatable {
         categories.formUnion(selection.categoryTokens)
         customDomains.formUnion(domains.compactMap(DomainNormalizer.normalize))
     }
+
+    func widgetBlockStatus(
+        for selection: FamilyActivitySelection,
+        customDomains domains: [String]
+    ) -> WidgetBlockStatus {
+        let targetDomains = Set(domains.compactMap(DomainNormalizer.normalize))
+        let disjoint =
+            selection.applicationTokens.isDisjoint(with: applications)
+            && selection.webDomainTokens.isDisjoint(with: webDomains)
+            && selection.categoryTokens.isDisjoint(with: categories)
+            && targetDomains.isDisjoint(with: customDomains)
+        if disjoint {
+            return .unblocked
+        }
+        let subset =
+            selection.applicationTokens.isSubset(of: applications)
+            && selection.webDomainTokens.isSubset(of: webDomains)
+            && selection.categoryTokens.isSubset(of: categories)
+            && targetDomains.isSubset(of: customDomains)
+        return subset ? .blocked : .partial
+    }
 }
 
 nonisolated enum ShieldResolver {

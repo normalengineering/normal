@@ -1,6 +1,12 @@
 import FamilyControls
 import Foundation
 
+nonisolated struct WidgetGroupSelectionDTO: Codable, Equatable, Sendable, Identifiable {
+    let id: UUID
+    let selectionData: Data
+    let customDomains: [String]
+}
+
 nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
     let selectionData: Data
