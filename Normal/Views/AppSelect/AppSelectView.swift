@@ -97,6 +97,11 @@ struct AppSelectView: View {
             .editProtectionBar(editState, unblockAllMessage: "Unblock all apps to edit selection.")
             .navigationTitle("App Select")
             .settingsToolbar()
+            .onAppear {
+                if screenTimeService.isAuthorizedNow {
+                    _ = editor.canOpenPicker()
+                }
+            }
             .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
