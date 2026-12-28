@@ -40,6 +40,18 @@ nonisolated extension SharedStoreProviding {
         (loadTimedUnblocks(), loadWidgetBlockStatuses())
     }
 
+    @discardableResult
+    func recoverWidgetGroupSelections(from timedUnblocks: [TimedUnblockDTO]) -> [WidgetGroupSelectionDTO] {
+        var groups = loadWidgetGroupSelections()
+        let savedCount = groups.count
+        for timer in timedUnblocks where timer.isGroupUnblock {
+            guard let id = UUID(uuidString: timer.id), !groups.contains(where: { $0.id == id }) else { continue }
+            groups.append(WidgetGroupSelectionDTO(id: id, selectionData: timer.selectionData, customDomains: timer.customDomains))
+        }
+        if groups.count != savedCount { saveWidgetGroupSelections(groups) }
+        return groups
+    }
+
     func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
         mutateTimedUnblocks { current in
             current.removeAll { $0.id == unblock.id }
@@ -50,6 +62,7 @@ nonisolated extension SharedStoreProviding {
 
     func removeTimedUnblock(id: String) {
         mutateTimedUnblocks { current in
+            recoverWidgetGroupSelections(from: current.filter { $0.id == id })
             current.removeAll { $0.id == id }
             return true
         }

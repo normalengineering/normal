@@ -113,6 +113,7 @@ final class TimedUnblockService {
 
     func clearStoredTimers() -> [String] {
         let stored = sharedStore.loadTimedUnblocks()
+        sharedStore.recoverWidgetGroupSelections(from: stored)
         sharedStore.saveTimedUnblocks([])
         let keys = Set(activeUnblocks.keys).union(stored.map(\.id))
         let activityNames = Array(activityNamesFor(stored: stored, keys: keys))
@@ -290,9 +291,13 @@ final class TimedUnblockService {
             let previousStored = sharedStore.loadTimedUnblocks()
             let nextStored =
                 previousStored.filter { $0.id != id && (isGroupUnblock || !$0.isGroupUnblock) } + [dto]
+            let canceled = isGroupUnblock ? [] : previousStored.filter(\.isGroupUnblock)
+            if !canceled.isEmpty {
+                sharedStore.recoverWidgetGroupSelections(from: canceled)
+            }
             sharedStore.saveTimedUnblocks(nextStored)
             screenTimeService.reconcile()
-            return isGroupUnblock ? [] : previousStored.filter(\.isGroupUnblock)
+            return canceled
         }
         guard let canceledGroups else {
             cancelMonitoring(activityName: activityName)

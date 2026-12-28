@@ -106,7 +106,7 @@ Extensions use the App Group `group.com.normalengineering.block` without opening
 - The monitor requests widget refreshes for timer and schedule events and changes to blocks, timers, or statuses.
 - The app manages `reblockHeartbeat`. The monitor enforces daily limits and skips main-store updates during heartbeat repairs.
 - [`WidgetSync`](../Normal/Services/WidgetSync.swift) saves group details, items, and statuses when Normal resumes or groups, keys, blocks, or Custom Websites change. If the lock is unavailable, Normal requests one refresh and retries the save every 5 seconds while open.
-- After an upgrade, use a group's own timer only if its saved item list is missing. Keep those items after expiry for schedule updates. Without either source, the widget may stay out of date until the next sync.
+- After an upgrade, if a group has no saved item list, keep the items from its own timer. They let the widget update even after the timer expires, is canceled, or is replaced by Unblock All. Without either source, the widget may stay out of date until the next sync.
 - Unblock Shortcuts refresh widgets whenever initial checks change timers or statuses. If a Shortcut cannot read groups or keys or acquire the lock afterward, it refreshes widgets with saved data.
 - Only [the app](../Normal/Services/LiveActivityManager.swift) can update Live Activities.
 
