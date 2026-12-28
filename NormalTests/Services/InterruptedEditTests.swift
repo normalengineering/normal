@@ -236,6 +236,25 @@ struct InterruptedEditTests {
         #expect(next.blocked == expected)
     }
 
+    @Test func recoveringAnEditDuringAGroupBreakKeepsTheOriginalWidgetItems() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([1, 2])
+        h.blockGroup(group)
+        h.passTime(to: h.at(9))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2]))
+
+        next.store.saveWidgetGroupSelections([])
+        try reopen(next, at: h.at(9, 10))
+        #expect(next.blocked.isEmpty)
+        next.wake(at: h.at(9, 30))
+
+        #expect(next.blocked == next.apps(2))
+        #expect(next.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
+    }
+
     @Test func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.blockAllPreventsAppDelete = true

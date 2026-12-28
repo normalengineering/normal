@@ -15,7 +15,7 @@ final class FakeDeviceActivityCenter: DeviceActivityProviding {
     var didStart: ((DeviceActivityName) -> Void)?
     var didStop: (([DeviceActivityName]) -> Void)?
     var startError: Error?
-    var nextStartError: Error?
+    var nextStartErrorAfterDroppingMonitor: Error?
     var activityLimit: Int?
     var monitoredActivityNames: Set<String> = []
     var registeredSchedules: [String: DeviceActivitySchedule] = [:]
@@ -42,9 +42,10 @@ final class FakeDeviceActivityCenter: DeviceActivityProviding {
         during schedule: DeviceActivitySchedule,
         events: [DeviceActivityEvent.Name: DeviceActivityEvent]
     ) throws {
-        if let nextStartError {
-            self.nextStartError = nil
-            throw nextStartError
+        if let nextStartErrorAfterDroppingMonitor {
+            self.nextStartErrorAfterDroppingMonitor = nil
+            stopMonitoring([activityName])
+            throw nextStartErrorAfterDroppingMonitor
         }
         if let startError {
             throw startError

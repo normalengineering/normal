@@ -313,6 +313,29 @@ struct TimedUnblockServiceTests {
         #expect(store.timedUnblocks.isEmpty)
     }
 
+    @Test func editingMainSelectionKeepsALegacyBreakUntilItsDeadline() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let yesterday = h.at(10)
+        let deadline = yesterday.addingTimeInterval(.hours(24))
+        h.passTime(to: yesterday.addingTimeInterval(0.3))
+        h.blockAll()
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: h.main.selection.toData(),
+                endDate: deadline.addingTimeInterval(0.6),
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false
+            )
+        ]
+
+        h.wake(at: deadline.addingTimeInterval(-60))
+        try #require(h.updateMain(apps: [1]))
+        #expect(h.blocked.isEmpty)
+        h.wake(at: deadline)
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func editingWebsitesPreservesBothTimerBoundaries() throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
         h.blockAll()
