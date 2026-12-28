@@ -347,12 +347,14 @@ final class RecoveryUITests: XCTestCase {
         let app = launch(["-uiTestReplacedSelection", "-uiTestStartBlocked"])
         let unblock = app.buttons["home.unblockAll"]
         require(unblock, "Home must offer recovery when only old tokens are blocked")
+        XCTAssertFalse(app.buttons["home.blockAll"].exists, "Block All could replace the old blocks without a key")
         XCTAssertFalse(app.staticTexts["No Active Blocks"].exists)
         unblock.tap()
         let key = app.buttons["keySelect.row.QR"]
         require(key, "Recovery must require a global key")
         key.tap()
         require(app.staticTexts["No Active Blocks"], "The new selection should remain open")
+        XCTAssertTrue(app.buttons["home.blockAll"].exists, "Block All should return after recovery")
         XCTAssertFalse(unblock.exists)
     }
 
@@ -369,22 +371,23 @@ final class RecoveryUITests: XCTestCase {
         require(preventDelete, "Active Prevent App Deletion should stay reachable on Home")
         XCTAssertEqual(preventDelete.value as? String, "1")
 
-        preventDelete.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
-        let qrKey = app.buttons["keySelect.row.QR"]
-        require(qrKey, "Disabling Prevent App Deletion should prompt for a global key")
-        qrKey.tap()
-        XCTAssertTrue(
-            preventDelete.waitForNonExistence(timeout: timeout),
-            "Prevent App Deletion toggle should disappear cleanly once turned off"
-        )
-
         unblockAll.tap()
+        let qrKey = app.buttons["keySelect.row.QR"]
         require(qrKey, "Unblocking orphaned shields should prompt for a global key")
         qrKey.tap()
         XCTAssertFalse(app.buttons["timedUnblock.confirm"].exists, "Orphaned-shield unblock must be permanent and skip duration selection")
         XCTAssertTrue(
             unblockAll.waitForNonExistence(timeout: timeout),
             "Unblock All should disappear once orphaned shields are cleared"
+        )
+        XCTAssertEqual(preventDelete.value as? String, "1", "Unblock All must keep independently enabled deletion protection")
+
+        preventDelete.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        require(qrKey, "Disabling Prevent App Deletion should prompt for a global key")
+        qrKey.tap()
+        XCTAssertTrue(
+            preventDelete.waitForNonExistence(timeout: timeout),
+            "Prevent App Deletion toggle should disappear cleanly once turned off"
         )
     }
 }
