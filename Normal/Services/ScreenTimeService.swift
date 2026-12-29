@@ -145,10 +145,10 @@ final class ScreenTimeService: ScreenTimeProviding {
     ) -> Bool {
         reconcile(at: date) { state in
             let removed = old.selection.subtracting(new.selection)
-            state.applications.remove(removed.applicationTokens)
-            state.webDomains.remove(removed.webDomainTokens)
-            state.categories.remove(removed.categoryTokens)
-            state.customDomains.remove(old.domains.subtracting(new.domains))
+            state.applications.removeBlocks(for: removed.applicationTokens)
+            state.webDomains.removeBlocks(for: removed.webDomainTokens)
+            state.categories.removeBlocks(for: removed.categoryTokens)
+            state.customDomains.removeBlocks(for: old.domains.subtracting(new.domains))
             if let mainUnblockStart {
                 state.block(
                     new.selection.subtracting(old.selection),

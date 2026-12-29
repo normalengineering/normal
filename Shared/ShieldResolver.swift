@@ -92,10 +92,10 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: date)
     }
 
-    mutating func remove(_ tokens: some Sequence<Token>) {
+    mutating func removeBlocks(for tokens: some Sequence<Token>) {
         for token in tokens {
-            entries.removeValue(forKey: token)
-            scheduleEntries.removeValue(forKey: token)
+            if entries[token]?.isBlocked == true { entries.removeValue(forKey: token) }
+            if scheduleEntries[token]?.isBlocked == true { scheduleEntries.removeValue(forKey: token) }
         }
     }
 }
