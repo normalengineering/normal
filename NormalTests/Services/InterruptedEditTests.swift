@@ -236,6 +236,79 @@ struct InterruptedEditTests {
         #expect(next.blocked == expected)
     }
 
+    @Test(arguments: [false, true])
+    func anInterruptedGroupEditUsesTheSavedSelectionAfterTheBreak(committed: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([1, 2])
+        h.main.selection = TokenFixtures.selection(apps: [1, 2, 3])
+        let work = try h.addSchedule([2], from: (9, 10), minutes: 15, block: true)
+        try persist(work)
+        container.mainContext.insert(group)
+        try container.mainContext.save()
+        h.blockGroup(group)
+        h.passTime(to: h.at(9))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        let items = SelectionConstraint(selection: TokenFixtures.selection(apps: [1, 3]), customDomains: [], customDomainsEnabled: false)
+        try #require(
+            BlockActions.saveGroupSelection(
+                items, for: group, timedUnblockService: h.timedUnblock,
+                screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
+            ))
+        if !committed {
+            group.selection = TokenFixtures.selection(apps: [1, 2])
+            try container.mainContext.save()
+        }
+
+        try reopen(next, at: h.at(9, 15))
+        #expect(next.blocked == (committed ? next.apps(2) : []))
+
+        next.wake(at: h.at(9, 31))
+        let expected = committed ? next.apps(1, 3) : next.apps(1, 2)
+        #expect(next.blocked == expected)
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedGroupDeletionCannotRestoreItsBlockAfterTheBreak(scheduleFirst: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([1, 2])
+        let id = group.id
+        let key = Key(name: "Desk", type: .qr, rawValue: "GROUP", groupID: group.id)
+        container.mainContext.insert(group)
+        container.mainContext.insert(key)
+        try container.mainContext.save()
+        h.blockGroup(group)
+        h.passTime(to: h.at(9))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try #require(
+            BlockActions.deleteGroup(
+                group, keys: [key], from: container.mainContext, timedUnblockService: h.timedUnblock,
+                screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
+            ))
+
+        if scheduleFirst {
+            next.passTime(to: h.at(9, 10))
+            next.store.lockURL = nil
+            next.timedUnblock.reconcile(screenTimeService: next.screenTime)
+            next.store.lockURL = FakeSharedStore.testLockURL
+            try #require(next.timedUnblock.isGroupUnblockActive(groupId: id))
+            try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+            #expect(!next.timedUnblock.isGroupUnblockActive(groupId: id))
+            next.wake(at: h.at(9, 31))
+        } else {
+            next.wake(at: h.at(9, 30))
+            try reopen(next, at: h.at(9, 31))
+        }
+
+        let reader = ModelContext(container)
+        #expect(try reader.fetchCount(FetchDescriptor<AppGroup>()) == 0)
+        #expect(try reader.fetchCount(FetchDescriptor<Key>()) == 0)
+        #expect(next.blocked.isEmpty)
+    }
+
     @Test func recoveringAnEditDuringAGroupBreakKeepsTheOriginalWidgetItems() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let group = h.group([1, 2])
@@ -483,7 +556,7 @@ struct InterruptedEditTests {
         next.store.timedUnblocks = h.store.timedUnblocks
         next.activity.monitoredActivityNames = h.activity.monitoredActivityNames
         let source = directory.appending(path: "active")
-        h.store.didSaveSchedules = {
+        let copyPendingEdits = {
             let files = FileManager.default
             guard files.fileExists(atPath: source.path), !files.fileExists(atPath: snapshot.path) else { return }
             do {
@@ -492,6 +565,8 @@ struct InterruptedEditTests {
                 Issue.record(error)
             }
         }
+        h.store.didSaveSchedules = copyPendingEdits
+        h.store.didSaveManualBlockState = { _ in copyPendingEdits() }
         return next
     }
 

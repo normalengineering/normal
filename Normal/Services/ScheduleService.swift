@@ -11,6 +11,7 @@ final class ScheduleService {
     private let sharedStore: any SharedStoreProviding
     private let clock: () -> Date
     let pendingEdits: PendingEdits?
+    @ObservationIgnored var onGroupTimerRemoved: ((UUID) -> Void)?
 
     init(
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
@@ -418,8 +419,17 @@ final class ScheduleService {
         _ screenTimeService: any ScreenTimeProviding,
         changes: (Date) throws -> Void
     ) throws -> Date {
+        var stopped: DeviceActivityName?
+        defer {
+            if let stopped { activityCenter.stopMonitoring([stopped]) }
+        }
         let applied = try SharedFileLock.withLock(at: sharedStore.lockURL) {
             let now = clock()
+            try pendingEdits?.recoverGroup(in: sharedStore, screenTime: screenTimeService, at: now) { id in
+                sharedStore.removeTimedUnblock(id: id.uuidString)
+                onGroupTimerRemoved?(id)
+                stopped = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: id))
+            }
             _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
             try changes(now)
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }

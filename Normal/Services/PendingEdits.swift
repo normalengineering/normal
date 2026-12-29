@@ -10,6 +10,25 @@ struct PendingEdits {
         EditFile(url: directory.appending(path: "pending-schedule.plist"))
     }
 
+    var group: EditFile<GroupEdit> {
+        EditFile(url: directory.appending(path: "pending-group.plist"))
+    }
+
+    func recoverGroup(
+        in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at now: Date,
+        cancel: (UUID) -> Void
+    ) throws {
+        guard let edit = try group.read() else { return }
+        guard let matches = try? edit.matchesSavedGroup(in: container) else {
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+        if matches {
+            edit.apply(to: store, at: now, cancel: cancel)
+            guard screenTime.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
+        }
+        group.clear()
+    }
+
     var selection: EditFile<SelectionEdit> {
         EditFile(url: directory.appending(path: "pending-selection.plist"))
     }

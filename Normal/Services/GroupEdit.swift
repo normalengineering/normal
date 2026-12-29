@@ -1,18 +1,28 @@
 import FamilyControls
 import Foundation
+import SwiftData
 
-struct GroupEdit {
+struct GroupEdit: Codable {
     let id: UUID
     let block: GroupBlock?
     let timer: TimedUnblockDTO?
     let widget: WidgetGroupSelectionDTO?
     let deleting: Bool
+    private let originalBlock: GroupBlock?
+    private let originalTimer: TimedUnblockDTO?
+
+    var changesRestrictions: Bool { originalBlock != block || originalTimer != timer }
 
     init(
         id: UUID, previous: GroupItems?, target: SelectionConstraint?,
         in store: any SharedStoreProviding, at now: Date
     ) throws {
         self.id = id
+        let manual = store.loadManualBlockState()
+        originalBlock = manual?.groupBlocks?[id]
+        let timers = store.loadTimedUnblocks()
+        let name = SharedConstants.groupTimedUnblockActivityName(for: id)
+        originalTimer = timers.first { $0.activityName == name }
         deleting = target == nil
         guard let target else {
             block = nil
@@ -21,13 +31,10 @@ struct GroupEdit {
             return
         }
 
-        let timers = store.loadTimedUnblocks()
-        let name = SharedConstants.groupTimedUnblockActivityName(for: id)
-        let current = timers.first { $0.activityName == name }
-        let owned = store.loadManualBlockState()?.editedBlock(
+        let owned = manual?.editedBlock(
             id: id, previous: previous, target: target, timers: timers, at: now)
         block = owned
-        timer = try current.flatMap { timer in
+        timer = try originalTimer.flatMap { timer in
             guard timer.endDate > now else { return nil }
             return try timer.narrowed(to: target.selection, domains: target.effectiveCustomDomains, keepDeadline: owned?.added != nil)
         }
@@ -38,8 +45,26 @@ struct GroupEdit {
                 id: id, selectionData: target.selection.toData(), customDomains: target.customDomains)
     }
 
-    func apply(to store: any SharedStoreProviding) {
-        if var manual = store.loadManualBlockState(), manual.groupBlocks?[id] != block {
+    func matchesSavedGroup(in container: ModelContainer) throws -> Bool {
+        let id = id
+        let query = FetchDescriptor<AppGroup>(predicate: #Predicate { $0.id == id })
+        let saved = try ModelContext(container).fetch(query).first
+        if deleting { return saved == nil }
+        guard let saved, let widget else { return false }
+        let selection = try FamilyActivitySelection.fromData(widget.selectionData)
+        return saved.selection == selection && saved.customDomains == widget.customDomains
+    }
+
+    func apply(to store: any SharedStoreProviding, at now: Date, cancel: (UUID) -> Void) {
+        let name = SharedConstants.groupTimedUnblockActivityName(for: id)
+        if store.findTimedUnblock(activityName: name) == originalTimer {
+            if let timer, timer.endDate > now {
+                if timer != originalTimer { store.upsertTimedUnblock(timer) }
+            } else {
+                cancel(id)
+            }
+        }
+        if originalBlock != block, var manual = store.loadManualBlockState(), manual.groupBlocks?[id] == originalBlock {
             manual.groupBlocks?[id] = block
             if manual.groupBlocks?.isEmpty == true { manual.groupBlocks = nil }
             store.saveManualBlockState(manual)
@@ -142,14 +167,18 @@ extension TimedUnblockService {
             let now = self.now
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return false }
             let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, at: now)
-            try commit()
-            if let timer = edit.timer {
-                sharedStore.upsertTimedUnblock(timer)
-            } else {
-                stopped = clearStoredGroupTimer(groupId: id)
+            let pending = edit.changesRestrictions ? pendingEdits?.group : nil
+            try pending?.stage(edit)
+            do {
+                try commit()
+            } catch {
+                pending?.clear()
+                throw error
             }
-            edit.apply(to: sharedStore)
-            return screenTimeService.reconcile(at: now)
+            edit.apply(to: sharedStore, at: now) { stopped = clearStoredGroupTimer(groupId: $0) }
+            guard screenTimeService.reconcile(at: now) else { return false }
+            pending?.clear()
+            return true
         }
         if let stopped { stopMonitoring(activityNames: [stopped]) }
         return saved == true

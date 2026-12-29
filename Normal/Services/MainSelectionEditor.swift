@@ -26,6 +26,9 @@ struct MainSelectionEditor {
         guard let pending = scheduleService.pendingEdits else { return true }
         var stopped: [String] = []
         let recovered = try? timers.withLock {
+            try pending.recoverGroup(in: timers.sharedStore, screenTime: screenTime, at: timers.now) { id in
+                if let name = timers.clearStoredGroupTimer(groupId: id) { stopped.append(name) }
+            }
             guard scheduleService.recoverPendingEdits(screenTimeService: screenTime) else { return false }
             guard let edit = try pending.selection.read() else { return true }
             let reader = ModelContext(pending.container)
