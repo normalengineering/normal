@@ -12,6 +12,11 @@ nonisolated struct GroupItems: Codable, Equatable {
 
     var isEmpty: Bool { selection.isEmpty && domains.isEmpty }
 
+    mutating func formUnion(_ other: Self) {
+        selection = selection.union(other.selection)
+        domains.formUnion(other.domains)
+    }
+
     mutating func subtract(_ other: Self) {
         selection = selection.subtracting(other.selection)
         domains.subtract(other.domains)
