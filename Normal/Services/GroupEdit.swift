@@ -62,12 +62,11 @@ struct GroupEdit: Codable {
             store.saveManualBlockState(manual)
         }
         let name = SharedConstants.groupTimedUnblockActivityName(for: id)
-        if store.findTimedUnblock(activityName: name) == originalTimer {
-            if let timer, timer.endDate > now {
-                if timer != originalTimer { store.upsertTimedUnblock(timer) }
-            } else {
-                cancel(id)
-            }
+        let stored = store.findTimedUnblock(activityName: name)
+        if let timer, timer.endDate > now {
+            if stored == originalTimer, timer != stored { store.upsertTimedUnblock(timer) }
+        } else if stored == nil || stored == originalTimer {
+            cancel(id)
         }
         if deleting || widget != nil {
             var groups = store.loadWidgetGroupSelections().filter { $0.id != id }

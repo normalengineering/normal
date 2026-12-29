@@ -304,25 +304,64 @@ struct InterruptedEditTests {
         #expect(monitor.blocked == monitor.apps(1))
     }
 
-    @Test(arguments: [false, true])
-    func anInterruptedGroupDeletionCannotRestoreItsBlockAfterTheBreak(scheduleFirst: Bool) throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let group = h.group([1, 2])
+    private func interruptedGroupDeletion() throws -> (UUID, BlockingHarness) {
+        let group = try groupOnBreak()
         let id = group.id
-        let key = Key(name: "Desk", type: .qr, rawValue: "GROUP", groupID: group.id)
-        container.mainContext.insert(group)
-        container.mainContext.insert(key)
+        container.mainContext.insert(Key(name: "Desk", type: .qr, rawValue: "GROUP", groupID: id))
         try container.mainContext.save()
-        h.blockGroup(group)
-        h.passTime(to: h.at(9))
-        try h.unblockGroupTimed(group, .thirtyMinutes)
-        h.passTime(to: h.at(9, 5))
         let next = relaunchSnapshot()
         try #require(
             BlockActions.deleteGroup(
                 group, from: container.mainContext, timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
             ))
+        return (id, next)
+    }
+
+    @Test(arguments: [false, true])
+    func recoveryFreesTheMonitorWhenTheStoredTimerWasAlreadyRemoved(scheduleFirst: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (id, next) = try interruptedGroupDeletion()
+        let name = SharedConstants.groupTimedUnblockActivityName(for: id)
+        next.store.manualBlockState = h.store.manualBlockState
+        next.store.timedUnblocks = h.store.timedUnblocks
+        try #require(next.activity.monitoredActivityNames.contains(name))
+        next.passTime(to: h.at(9, 10))
+
+        if scheduleFirst {
+            try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+        } else {
+            next.blockGroup(next.group([1]))
+        }
+        #expect(!next.activity.monitoredActivityNames.contains(name))
+    }
+
+    @Test func recoveringAnExpiredGroupEditKeepsTheNewBreakAndItsMonitor() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+        let next = relaunchSnapshot()
+        try h.editGroup(group, apps: [1])
+        h.passTime(to: h.at(9, 9))
+        h.blockGroup(group)
+        h.passTime(to: h.at(9, 10))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        try #require(h.blocked.isEmpty)
+        next.store.manualBlockState = h.store.manualBlockState
+        next.store.timedUnblocks = h.store.timedUnblocks
+
+        next.passTime(to: h.at(9, 31))
+        try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+
+        #expect(next.blocked.isEmpty)
+        #expect(next.activity.monitoredActivityNames.contains(SharedConstants.groupTimedUnblockActivityName(for: group.id)))
+        next.wake(at: h.at(9, 40))
+        #expect(next.blocked == next.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedGroupDeletionCannotRestoreItsBlockAfterTheBreak(scheduleFirst: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (id, next) = try interruptedGroupDeletion()
 
         if scheduleFirst {
             next.passTime(to: h.at(9, 10))
