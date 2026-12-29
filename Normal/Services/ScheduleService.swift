@@ -365,7 +365,7 @@ final class ScheduleService {
                 }
             let kept = preserves ? previous.flatMap { preservedDTO(for: $0, after: schedule) } : nil
             let manual = try kept.map { try sharedStore.preserving($0, at: now) }
-            let activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: !schedule.isTimed && preserves ? now : nil) : nil
+            let activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: !schedule.isTimed && wasEnabled ? now : nil) : nil
             if let pendingEdits, schedule.modelContext != nil, activates || (wasEnabled && !schedule.isEnabled) {
                 guard let target = activated ?? schedule.toDTO(activatedAt: previous?.activatedAt, startsAfter: previous?.startsAfter)
                 else { throw ScheduleRegistrationError.storageUnavailable }
