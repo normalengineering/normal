@@ -105,9 +105,16 @@ enum BlockActions {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
-    static func validate(isAuthorized: Bool, hasCompletedOnboarding: Bool, keys: [Key], groupID: UUID? = nil) throws {
+    static func validate(
+        isAuthorized: Bool,
+        hasCompletedOnboarding: Bool,
+        keys: [Key],
+        availableKeyTypes: [KeyType]? = nil
+    ) throws {
         try validateSetup(isAuthorized: isAuthorized, hasCompletedOnboarding: hasCompletedOnboarding)
-        guard !Key.scoped(keys, toGroup: groupID).isEmpty else { throw BlockIntentError.noGlobalKey }
+        guard Key.hasUsableGlobalKey(in: keys, availableKeyTypes: availableKeyTypes) else {
+            throw BlockIntentError.noGlobalKey
+        }
     }
 
     static func validateSetup(isAuthorized: Bool, hasCompletedOnboarding: Bool) throws {

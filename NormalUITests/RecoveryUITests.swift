@@ -143,7 +143,7 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(blockAll.waitForExistence(timeout: timeout), "Not Now should stay on Home")
     }
 
-    func testGroupWithItsOwnKeyCanBlock() {
+    func testGroupWithOnlyItsOwnKeyRequiresGlobalKeyToBlock() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
 
         app.mainTab("Groups").tap()
@@ -151,14 +151,72 @@ final class RecoveryUITests: XCTestCase {
         require(block, "Seeded group should show a Block button")
         block.tap()
 
-        let bypass = app.buttons["keySelect.blockWithoutKey"]
-        require(bypass, "A group with its own key should offer the key sheet")
-        bypass.tap()
-        let confirm = app.buttons["keySelect.confirmBlockWithoutKey"]
-        require(confirm, "Blocking without scanning should ask to confirm")
-        confirm.tap()
+        let alert = app.alerts["Add a Key First"]
+        require(alert, "Blocking a group without a global key should explain why")
+        XCTAssertTrue(
+            alert.staticTexts["Group keys only unblock their own group. Add a key in the Keys tab to block."].exists,
+            "The alert should require a global key before blocking"
+        )
+        alert.buttons["Go to Keys"].tap()
 
-        require(app.buttons["group.unblockButton"], "The group should be blocked")
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupsWithoutKeysLinkToTheKeysTab() {
+        let app = launch(["-uiTestNoKeys"])
+
+        app.mainTab("Groups").tap()
+        let goToKeys = app.buttons["Go to Keys"]
+        require(goToKeys, "The No Keys screen should link to the Keys tab")
+        goToKeys.tap()
+
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupCannotBeEditedOrDeletedWithoutGlobalKey() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        require(
+            app.staticTexts["Add a key in the Keys tab to manage groups."],
+            "Groups tab should explain that a global key is needed to manage groups"
+        )
+        app.staticTexts["Test Group"].tap()
+
+        require(app.buttons["Done"], "Existing group should open read-only without a global key")
+        XCTAssertFalse(app.buttons["Update"].exists, "Update should not appear in read-only mode")
+        XCTAssertFalse(app.buttons["Delete Group"].exists, "Delete Group should not appear in read-only mode")
+    }
+
+    func testWebsiteOnlyGroupCanBeCreated() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Groups").tap()
+        let create = app.buttons["Create Group"]
+        require(create, "Website-only selection should allow creating a group")
+        create.tap()
+
+        let nameField = app.textFields["Group Name"]
+        require(nameField, "New Group form should open")
+        nameField.tap()
+        nameField.typeText("Websites")
+
+        let domainsLink = app.buttons["customDomains.subsetLink"]
+        require(domainsLink, "Custom Domains picker link should appear")
+        domainsLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Main selection domain should be selectable")
+        domainRow.tap()
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let save = app.buttons["Save"]
+        require(save, "Save button should be visible")
+        XCTAssertTrue(save.isEnabled, "Website-only group should be savable")
+        save.tap()
+
+        require(app.staticTexts["Websites"], "Saved website-only group should appear in Groups")
     }
 
     func testSchedulesWithoutKeysLinkToTheKeysTab() {

@@ -35,6 +35,14 @@ struct GroupListCardView: View {
         screenTimeService.activeShieldCount() > 0
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: allKeys)
+    }
+
+    private var canManage: Bool {
+        !isBlocked && hasGlobalKey
+    }
+
     private var blockStatus: BlockStatus {
         screenTimeService.blockStatus(selection: appGroup.selection, customDomains: customDomains)
     }
@@ -79,22 +87,10 @@ struct GroupListCardView: View {
             }
         }
         .opacity(needsSync ? DS.Opacity.dim : 1)
-        .onTapGesture {
-            if needsSync {
-                isReselecting = true
-            } else {
-                isEditing = true
-            }
-        }
+        .onTapGesture(perform: openCard)
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
-            onEdit: {
-                if needsSync {
-                    isReselecting = true
-                } else {
-                    isEditing = true
-                }
-            },
+            isDisabled: !canManage,
+            onEdit: openCard,
             onDelete: { showDeleteConfirmation = true }
         )
         .sheet(isPresented: $isEditing) {
@@ -112,9 +108,18 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
+                guard canManage else { return }
                 appGroup.deleteCascading(keys: allKeys, from: modelContext)
             }
         )
+    }
+
+    private func openCard() {
+        if needsSync, canManage {
+            isReselecting = true
+        } else {
+            isEditing = true
+        }
     }
 
     private func requestAction(_ action: ProtectedAction) {
@@ -162,6 +167,7 @@ struct GroupListCardView: View {
     }
 
     private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> Bool {
+        guard canManage else { return false }
         guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return true }
         let effectiveDomains = settings.enableCustomDomains ? newDomains : []
         guard
