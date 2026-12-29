@@ -112,11 +112,20 @@ enum BlockActions {
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
-                try saveGroupChange(in: context ?? group.modelContext) {
-                    group.selection = items.selection
-                    group.customDomains = items.customDomains
-                    group.lastUpdated = .now
-                    context?.insert(group)
+                let original = (group.selection, group.customDomains, group.lastUpdated)
+                group.selection = items.selection
+                group.customDomains = items.customDomains
+                group.lastUpdated = .now
+                context?.insert(group)
+                do {
+                    try (context ?? group.modelContext)?.save()
+                } catch {
+                    if let context {
+                        context.delete(group)
+                    } else {
+                        (group.selection, group.customDomains, group.lastUpdated) = original
+                    }
+                    throw error
                 }
             }
         )
@@ -124,7 +133,6 @@ enum BlockActions {
 
     static func deleteGroup(
         _ group: AppGroup,
-        keys: [Key],
         from context: ModelContext,
         timedUnblockService: TimedUnblockService,
         screenTimeService: any ScreenTimeProviding,
@@ -134,21 +142,8 @@ enum BlockActions {
             groupId: group.id,
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
-            commit: {
-                try saveGroupChange(in: context) { group.deleteCascading(keys: keys, from: context) }
-            }
+            commit: { try group.deleteCascading(from: context) }
         )
-    }
-
-    private static func saveGroupChange(in context: ModelContext?, _ change: () -> Void) throws {
-        if let context, context.hasChanges { try context.save() }
-        change()
-        do {
-            try context?.save()
-        } catch {
-            context?.rollback()
-            throw error
-        }
     }
 
     static func unblockOrphanedShields(

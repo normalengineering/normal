@@ -47,10 +47,15 @@ final class AppGroup: Identifiable {
         }
     }
 
-    func deleteCascading(keys: [Key], from context: ModelContext) {
-        for key in keys where key.groupID == id {
-            context.delete(key)
+    func deleteCascading(from context: ModelContext) throws {
+        if context.hasChanges { try context.save() }
+        let writer = ModelContext(context.container)
+        let groupID = id
+        let keys = FetchDescriptor<Key>(predicate: #Predicate { $0.groupID == groupID })
+        for key in try writer.fetch(keys) {
+            writer.delete(key)
         }
-        context.delete(self)
+        writer.delete(writer.model(for: persistentModelID))
+        try writer.save()
     }
 }

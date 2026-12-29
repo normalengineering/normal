@@ -192,7 +192,6 @@ struct GroupOwnershipTests {
         try #require(
             BlockActions.deleteGroup(
                 other,
-                keys: [],
                 from: context,
                 timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime,

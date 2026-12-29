@@ -113,7 +113,6 @@ struct GroupListCardView: View {
                 }
                 if !BlockActions.deleteGroup(
                     appGroup,
-                    keys: allKeys,
                     from: modelContext,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
