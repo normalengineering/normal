@@ -691,6 +691,26 @@ struct PermanentSchedulePreservationTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test func changingWorkToPermanentUnblockDoesNotExtendABreak() throws {
+        let h = BlockingHarness(mainApps: [1], startingAt: 8)
+        h.blockAll()
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 120, block: true)
+        h.wake(at: h.at(9, 15))
+        try h.unblockAllTimed(.thirtyMinutes)
+
+        h.passTime(to: h.at(9, 20))
+        try h.update(work) {
+            $0.isTimed = false
+            $0.shouldBlock = false
+        }
+        #expect(h.blocked.isEmpty)
+
+        h.wake(at: h.at(9, 45))
+        #expect(h.blocked == h.apps(1))
+        h.wake(at: h.at(9, dayOffset: 1))
+        #expect(h.blocked.isEmpty)
+    }
+
     @Test func makingWorkPermanentKeepsAManualUnblockUntilTheNextStart() throws {
         let h = BlockingHarness(mainApps: [1], startingAt: 8)
         let work = try h.addSchedule([1], from: (9, 0), minutes: 120, block: true)

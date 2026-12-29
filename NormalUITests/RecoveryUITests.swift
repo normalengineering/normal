@@ -19,6 +19,16 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), message)
     }
 
+    private func saveScannedKey(_ name: String, in app: XCUIApplication) {
+        let field = app.textFields["key.nameField"]
+        require(field, "New Key sheet should open")
+        field.tap()
+        field.typeText(name)
+        app.buttons["key.scanButton"].tap()
+        require(app.staticTexts["Key Linked"], "Stubbed scanner should link the key")
+        app.buttons["key.saveButton"].tap()
+    }
+
     private func openEmergencyTab(_ app: XCUIApplication) {
         let settings = app.buttons["nav.settings"]
         require(settings, "Settings button should exist")
@@ -99,13 +109,7 @@ final class RecoveryUITests: XCTestCase {
         let addButton = app.buttons["keys.addButton"]
         require(addButton, "Go to Keys should open the Keys tab")
         addButton.tap()
-        let nameField = app.textFields["key.nameField"]
-        require(nameField, "Key name field should appear in the new-key sheet")
-        nameField.tap()
-        nameField.typeText("Test Key")
-        app.buttons["key.scanButton"].tap()
-        require(app.staticTexts["Key Linked"], "Scan should link a key via the stubbed scanner")
-        app.buttons["key.saveButton"].tap()
+        saveScannedKey("Test Key", in: app)
         require(app.staticTexts["Test Key"], "Saved key should appear in the keys list")
 
         app.mainTab("Home").tap()
@@ -188,7 +192,7 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Delete Group"].exists, "Delete Group should not appear in read-only mode")
     }
 
-    func testWebsiteOnlyGroupCanBeCreated() {
+    func testWebsiteOnlyGroupKeepsItsKeyWhenChoosingWebsites() {
         let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 
         app.mainTab("Groups").tap()
@@ -201,7 +205,14 @@ final class RecoveryUITests: XCTestCase {
         nameField.tap()
         nameField.typeText("Websites")
 
+        let add = app.buttons["Add Key"]
+        if !add.exists || !add.isHittable { app.swipeUp() }
+        add.tap()
+        saveScannedKey("Desk", in: app)
+        require(app.staticTexts["Desk"], "The draft group should include its key")
+
         let domainsLink = app.buttons["customDomains.subsetLink"]
+        if !domainsLink.exists || !domainsLink.isHittable { app.swipeDown() }
         require(domainsLink, "Custom Domains picker link should appear")
         domainsLink.tap()
 
@@ -217,6 +228,11 @@ final class RecoveryUITests: XCTestCase {
         save.tap()
 
         require(app.staticTexts["Websites"], "Saved website-only group should appear in Groups")
+        app.mainTab("Keys").tap()
+        let groupKeys = app.buttons["keys.groupKeysLink"]
+        require(groupKeys, "The group key should survive website selection")
+        groupKeys.tap()
+        require(app.staticTexts["Desk"], "The saved group should still have its key")
     }
 
     func testSchedulesWithoutKeysLinkToTheKeysTab() {
@@ -327,13 +343,7 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(addButton.isEnabled, "Adding a first global key must remain allowed while blocked")
         addButton.tap()
 
-        let nameField = app.textFields["key.nameField"]
-        require(nameField, "New Key sheet should open")
-        nameField.tap()
-        nameField.typeText("Recovery Key")
-        app.buttons["key.scanButton"].tap()
-        require(app.staticTexts["Key Linked"], "Stubbed scanner should link the key")
-        app.buttons["key.saveButton"].tap()
+        saveScannedKey("Recovery Key", in: app)
 
         require(app.staticTexts["Recovery Key"].firstMatch, "First global key should save while blocked")
         require(
