@@ -253,4 +253,16 @@ struct MainSelectionEditTests {
         #expect(h.blocked.isEmpty)
         #expect(h.blockedDomains == ["news.com"])
     }
+
+    @Test func removingAnAppAfterAGroupUnblockCannotRestoreAnOlderScheduleBlock() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        h.wake(at: h.at(11))
+        try #require(h.blocked == h.apps(1))
+        h.unblockGroupPermanently(h.group([1]))
+        h.passTime(to: h.at(11, 5))
+
+        try #require(h.updateMain(apps: [2]))
+        #expect(h.blocked.isEmpty)
+    }
 }

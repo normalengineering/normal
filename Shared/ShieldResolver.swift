@@ -130,8 +130,8 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: date)
     }
 
-    mutating func retain(_ tokens: Set<Token>, keepManualEntries: Bool = true) {
-        entries = keepManualEntries ? entries.filter { tokens.contains($0.key) } : [:]
+    mutating func retain(_ tokens: Set<Token>, keepManualBlocks: Bool = true) {
+        entries = entries.filter { tokens.contains($0.key) && (keepManualBlocks || !$0.value.isBlocked) }
         discardScheduleEntries { token, _ in !tokens.contains(token) }
     }
 
