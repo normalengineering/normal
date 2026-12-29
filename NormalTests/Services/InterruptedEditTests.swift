@@ -320,7 +320,7 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(
             BlockActions.deleteGroup(
-                group, keys: [key], from: container.mainContext, timedUnblockService: h.timedUnblock,
+                group, from: container.mainContext, timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
             ))
 

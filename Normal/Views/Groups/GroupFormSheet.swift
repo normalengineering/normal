@@ -241,7 +241,6 @@ struct GroupFormSheet: View {
         guard
             BlockActions.deleteGroup(
                 existing,
-                keys: allKeys,
                 from: modelContext,
                 timedUnblockService: timedUnblockService,
                 screenTimeService: screenTimeService,

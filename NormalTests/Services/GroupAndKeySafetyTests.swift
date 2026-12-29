@@ -86,7 +86,6 @@ struct GroupAndKeySafetyTests {
 
         let deleted = BlockActions.deleteGroup(
             group,
-            keys: [key],
             from: context,
             timedUnblockService: h.timedUnblock,
             screenTimeService: h.screenTime,
@@ -272,7 +271,6 @@ struct GroupAndKeySafetyTests {
         #expect(
             BlockActions.deleteGroup(
                 group,
-                keys: [groupKey],
                 from: context,
                 timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { true }
@@ -309,7 +307,6 @@ struct GroupAndKeySafetyTests {
         #expect(
             !BlockActions.deleteGroup(
                 group,
-                keys: [],
                 from: context,
                 timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { true }
