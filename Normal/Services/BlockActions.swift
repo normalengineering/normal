@@ -42,7 +42,7 @@ enum BlockActions {
             if let error = main.blockingError(for: group) { throw error }
             let domains = main.customDomainsEnabled ? group.customDomains : []
             let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
-            guard screenTimeService.block(selection: group.selection, customDomains: domains) else {
+            guard screenTimeService.block(groupID: group.id, selection: group.selection, customDomains: domains) else {
                 throw BlockIntentError.blockFailed
             }
             return canceled

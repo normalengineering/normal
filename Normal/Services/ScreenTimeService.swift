@@ -141,8 +141,9 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
-        reconcile { $0.block(selection, customDomains: customDomains, at: clock()) }
+    func block(groupID: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
+        let items = GroupItems(selection, customDomains: customDomains)
+        return reconcile { $0.blockGroup(groupID, items: items, at: clock()) }
     }
 
     func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
@@ -150,7 +151,8 @@ final class ScreenTimeService: ScreenTimeProviding {
     }
 
     func blockAllItems(in old: SelectionConstraint, at date: Date) -> ShieldPlan {
-        guard let state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
+        guard var state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
+        state.groupBlocks = nil
         let baseline = state.applications.baseline.date
         guard baseline > .distantPast else { return ShieldPlan() }
         if sharedStore.isScheduleOverrideActive(), baseline == (sharedStore.loadScheduleOverrideSince() ?? state.migratedAt) {
@@ -184,6 +186,9 @@ final class ScreenTimeService: ScreenTimeProviding {
         let old = edit.original
         let new = edit.target
         return reconcile(at: date) { state in
+            let apps = old.selection != new.selection ? new.selection : nil
+            let sites = new.onlyAddsWebsites(to: old) ? nil : (old.customDomainsEnabled ? new.domains : [])
+            state.updateGroupItems(through: cutoff) { $0.retain(selection: apps, domains: sites) }
             if old.selection != new.selection {
                 state.applications.retain(new.selection.applicationTokens, through: cutoff)
                 state.webDomains.retain(new.selection.webDomainTokens, through: cutoff)

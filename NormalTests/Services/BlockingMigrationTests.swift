@@ -446,6 +446,8 @@ struct BlockingMigrationTests {
         let store = SharedStore(defaults: defaults)
         var state = ManualBlockState()
         state.blockAll(TokenFixtures.selection(apps: [1, 2]), customDomains: ["A.com"], at: Date(timeIntervalSince1970: 100))
+        let items = GroupItems(TokenFixtures.selection(apps: [3], categories: [5], webDomains: [4]), customDomains: ["b.com"])
+        state.blockGroup(UUID(), items: items, at: Date(timeIntervalSince1970: 110))
         state.setAppDeletionBlocked(true, at: Date(timeIntervalSince1970: 100))
 
         store.saveManualBlockState(state)

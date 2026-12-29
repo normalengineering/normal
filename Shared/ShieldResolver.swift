@@ -158,11 +158,13 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     var webDomains = ManualLayer<WebDomainToken>()
     var categories = ManualLayer<ActivityCategoryToken>()
     var customDomains = ManualLayer<String>()
+    var groupBlocks: [UUID: GroupBlock]?
     var appDeletionBlocked: ManualEntry?
     var appDeletionOwnedByBlockAll: Bool?
     var migratedAt: Date?
 
     mutating func blockAll(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
+        groupBlocks = nil
         applications.reset(blocking: selection.applicationTokens, at: date)
         webDomains.reset(blocking: selection.webDomainTokens, at: date)
         categories.reset(blocking: selection.categoryTokens, at: date)
@@ -192,6 +194,8 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     }
 
     mutating func unblock(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
+        let released = GroupItems(selection, customDomains: domains)
+        updateGroupItems { $0.subtract(released) }
         set(selection, customDomains: domains, blocked: false, at: date)
     }
 
@@ -293,6 +297,13 @@ nonisolated enum ShieldResolver {
                 claim(for: $0, migratedAt: manual.migratedAt, at: date, calendar: calendar)
             }
             + timedUnblocks.compactMap { claim(for: $0, at: date) }
+
+        var manual = manual
+        if let blocks = manual.groupBlocks {
+            for block in blocks.values.sorted(by: { $0.date < $1.date }) {
+                manual.block(block.direct.selection, customDomains: Array(block.direct.domains), at: block.date)
+            }
+        }
 
         var plan = ShieldPlan()
         plan.applications = resolve(manual.applications, claims, \.selection.applicationTokens)

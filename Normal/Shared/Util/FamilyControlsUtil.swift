@@ -13,12 +13,6 @@ extension FamilyActivitySelection {
             + categoryTokens.asHashableArray
     }
 
-    var isEmpty: Bool {
-        applicationTokens.isEmpty
-            && webDomainTokens.isEmpty
-            && categoryTokens.isEmpty
-    }
-
     var count: Int {
         applicationTokens.count + webDomainTokens.count + categoryTokens.count
     }
@@ -63,14 +57,6 @@ extension FamilyActivitySelection {
         case 1: return singular()
         default: return plural()
         }
-    }
-
-    func intersection(_ other: FamilyActivitySelection) -> FamilyActivitySelection {
-        var result = self
-        result.applicationTokens.formIntersection(other.applicationTokens)
-        result.webDomainTokens.formIntersection(other.webDomainTokens)
-        result.categoryTokens.formIntersection(other.categoryTokens)
-        return result
     }
 
     func isSubset(of other: FamilyActivitySelection) -> Bool {
