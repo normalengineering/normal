@@ -39,6 +39,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 ## Interaction, safety, and accessibility
 
+- **New Group:** Keep draft keys while the user chooses websites or opens other screens in the sheet. Save them with the group. Swiping the sheet away discards the draft.
 - **Stable prompt hosts:** Attach `.protectedAction(...)` at the list/screen level, never inside reusable rows.
 - **Read-only forms:** Keep existing groups, schedules and keys inspectable when editing is blocked. A group or schedule without a global key remains read-only. Keep adding websites and changing group defaults available. Allow group key deletion when the main store is clear.
 - **Destructive safety & haptics:** Confirm deletions via `deleteConfirmation(...)`, prevent deleting the last global key, discard staged group keys on cancel, and fire `UIImpactFeedbackGenerator(style: .medium)` on block/unblock.
