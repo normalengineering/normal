@@ -598,8 +598,8 @@ final class BlockingUITests: XCTestCase {
         app.buttons["Update"].tap()
 
         app.buttons["nav.settings"].tap()
+        app.swipeUp()
         let toggle = app.switches["Enable Custom Websites"]
-        for _ in 0..<4 where !toggle.isHittable { app.swipeUp() }
         tapSwitch(toggle)
         requireValue("1", of: toggle, "Custom Websites should be on again")
         app.buttons["Close"].tap()
