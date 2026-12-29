@@ -71,7 +71,9 @@ extension ManualBlockState {
         if paused, let previous {
             var added = GroupItems(target.selection, customDomains: target.effectiveCustomDomains)
             added.subtract(previous)
+            guard !added.isEmpty else { return block.isEmpty ? nil : block }
             var eligibility = self
+            eligibility.block(original.direct.selection, customDomains: Array(original.direct.domains), at: original.date)
             for schedule in permanentUnblocks() {
                 ShieldResolver.materializeSchedule(schedule, into: &eligibility, at: now)
             }

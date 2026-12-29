@@ -71,10 +71,15 @@ struct GroupOwnershipTests {
         #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .blocked)
     }
 
-    @Test func aGroupBlockedAfterTheClockMovesBackStillFollowsItsEditedList() throws {
+    @Test(arguments: [true, false])
+    func aGroupBlockedAfterTheClockMovesBackStillFollowsItsEditedList(releasedAll: Bool) throws {
         let h = BlockingHarness(startingAt: 10)
         let group = h.group([1])
-        h.unblockAllPermanently()
+        if releasedAll {
+            h.unblockAllPermanently()
+        } else {
+            h.unblockGroupPermanently(group)
+        }
         h.passTime(to: h.at(9))
         h.blockGroup(group)
         h.passTime(to: h.at(9, 5))
