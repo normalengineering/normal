@@ -176,7 +176,7 @@ Unless noted otherwise, all examples below use this shared setup:
   - **10:00 AM:** Games (Chess) and Mail are blocked, and Social is unblocked. You start a 30m timed `Unblock All` (ends at 10:30 AM). Chess and Mail unblock.
   - **10:10 AM:** You manually block Social. Instagram and TikTok block right away. Chess and Mail stay unblocked.
   - **10:30 AM:** The timer ends. Chess and Mail re-block. Instagram and TikTok stay blocked.
-- **Changing Social during a break.** At 9 AM you take a 30-minute break from a manual block on Social. At 9:10 you replace TikTok with YouTube. At 9:30 Instagram and YouTube block. TikTok stays open unless another rule blocks it. If you used Block All before a timed Unblock All, all the apps still in App Select return instead.
+- **Changing Social during a break.** Work is off. The only block in the main store is a manual block on Social. At 9 AM you take a 30-minute break from Social. The main store is now clear. At 9:10 you replace TikTok with YouTube in Social. At 9:30 Normal blocks Instagram and YouTube. TikTok stays open. If you use Block All and take the same break with Unblock All, Normal blocks every app still in App Select at 9:30, including TikTok.
 - **Overlapping group timers:** Social and Video both start blocked.
   - **Nested timers:** Social starts a 1h timer at 10:00 AM, and Video starts a 15m timer at 10:00 AM. At 10:15 AM, YouTube re-blocks, while TikTok stays unblocked until 11:00 AM.
   - **Staggered timers:** Social starts a 15m timer at 10:00 AM, and Video starts a 15m timer at 10:07 AM. At 10:15 AM, Instagram re-blocks, while TikTok stays unblocked until 10:22 AM.
