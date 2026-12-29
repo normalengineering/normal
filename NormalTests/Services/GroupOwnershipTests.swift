@@ -71,6 +71,57 @@ struct GroupOwnershipTests {
         #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .blocked)
     }
 
+    @Test func aGroupBlockedAfterTheClockMovesBackStillFollowsItsEditedList() throws {
+        let h = BlockingHarness(startingAt: 10)
+        let group = h.group([1])
+        h.unblockAllPermanently()
+        h.passTime(to: h.at(9))
+        h.blockGroup(group)
+        h.passTime(to: h.at(9, 5))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(9, 10))
+        try h.edit(group, apps: [1, 2])
+
+        h.wake(at: h.at(9, 35))
+        #expect(h.blocked == h.apps(1, 2))
+    }
+
+    @Test func aPermanentlyReleasedGroupCannotPassItsOldBlockToNewMembers() throws {
+        let h = BlockingHarness()
+        let group = h.group([1])
+        h.blockGroup(group)
+        try h.addSchedule([1], from: (8, 15), minutes: 15, block: false, timed: false)
+        h.wake(at: h.at(8, 45))
+        try #require(h.blocked.isEmpty)
+        h.blockGroup(h.group([3]))
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 10))
+        try h.edit(group, apps: [1, 2])
+
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(3))
+    }
+
+    @Test(arguments: [false, true])
+    func aSharedBreakDoesNotTransferOwnershipOfDroppedItems(alsoBlockedElsewhere: Bool) throws {
+        let h = BlockingHarness()
+        let first = h.group([1, 2])
+        let second = h.group([1, 2, 3])
+        if alsoBlockedElsewhere { h.blockGroup(first) }
+        h.blockGroup(second)
+        h.passTime(to: h.at(9))
+        try h.unblockGroupTimed(first, .oneHour)
+        try h.unblockGroupTimed(second, .thirtyMinutes)
+        h.passTime(to: h.at(9, 10))
+        try h.edit(second, apps: [3])
+
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(3))
+        h.wake(at: h.at(10))
+        #expect(h.blocked == (alsoBlockedElsewhere ? h.apps(1, 2, 3) : h.apps(3)))
+    }
+
     @Test func addingAnAppCannotCutShortABreakThatStartedBeforeTheGroupBlock() throws {
         let h = BlockingHarness()
         let group = h.group([1, 2])

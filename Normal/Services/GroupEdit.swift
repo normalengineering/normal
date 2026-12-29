@@ -15,7 +15,7 @@ struct GroupEdit: Codable {
 
     init(
         id: UUID, previous: GroupItems?, target: SelectionConstraint?,
-        in store: any SharedStoreProviding, at now: Date
+        in store: any SharedStoreProviding, permanentUnblocks: @autoclosure () -> [ScheduleDTO], at now: Date
     ) throws {
         self.id = id
         let manual = store.loadManualBlockState()
@@ -32,7 +32,7 @@ struct GroupEdit: Codable {
         }
 
         let owned = manual?.editedBlock(
-            id: id, previous: previous, target: target, timers: timers, at: now)
+            id: id, previous: previous, target: target, timers: timers, permanentUnblocks: permanentUnblocks, at: now)
         block = owned
         timer = try originalTimer.flatMap { timer in
             guard timer.endDate > now else { return nil }
@@ -84,9 +84,10 @@ struct GroupEdit: Codable {
 
 extension ManualBlockState {
     fileprivate func editedBlock(
-        id: UUID, previous: GroupItems?, target: SelectionConstraint, timers: [TimedUnblockDTO], at now: Date
+        id: UUID, previous: GroupItems?, target: SelectionConstraint, timers: [TimedUnblockDTO], permanentUnblocks: () -> [ScheduleDTO], at now: Date
     ) -> GroupBlock? {
-        guard var block = groupBlocks?[id] else { return nil }
+        guard let original = groupBlocks?[id] else { return nil }
+        var block = original
         block.updateItems { $0.retain(selection: target.selection, domains: target.domains) }
         let paused = timers.contains {
             (!$0.isGroupUnblock || $0.id == id.uuidString) && $0.endDate > now && $0.effectiveStartDate > block.date
@@ -95,25 +96,39 @@ extension ManualBlockState {
         if paused, let previous {
             var added = GroupItems(target.selection, customDomains: target.effectiveCustomDomains)
             added.subtract(previous)
-            added.selection.applicationTokens = applications.unreleased(added.selection.applicationTokens, since: block.date)
-            added.selection.webDomainTokens = webDomains.unreleased(added.selection.webDomainTokens, since: block.date)
-            added.selection.categoryTokens = categories.unreleased(added.selection.categoryTokens, since: block.date)
-            added.domains = customDomains.unreleased(added.domains, since: block.date)
-            if let retained = block.added {
-                added.selection = added.selection.union(retained.selection)
-                added.domains.formUnion(retained.domains)
+            var eligibility = self
+            for schedule in permanentUnblocks() {
+                ShieldResolver.materializeSchedule(schedule, into: &eligibility, at: now)
             }
+            let resumes = [original.direct, original.added].compactMap { $0 }.contains {
+                !eligibility.unreleased($0, since: block.date).isEmpty
+            }
+            guard resumes else { return block.isEmpty ? nil : block }
+            added = eligibility.unreleased(added, since: block.date)
+            if let retained = block.added { added.formUnion(retained) }
             block.added = added.isEmpty ? nil : added
         }
         return block.isEmpty ? nil : block
+    }
+
+    private func unreleased(_ items: GroupItems, since date: Date) -> GroupItems {
+        var kept = items
+        kept.selection.applicationTokens = applications.unreleased(items.selection.applicationTokens, since: date)
+        kept.selection.webDomainTokens = webDomains.unreleased(items.selection.webDomainTokens, since: date)
+        kept.selection.categoryTokens = categories.unreleased(items.selection.categoryTokens, since: date)
+        kept.domains = customDomains.unreleased(items.domains, since: date)
+        return kept
     }
 }
 
 extension ManualLayer {
     fileprivate func unreleased(_ tokens: Set<Token>, since date: Date) -> Set<Token> {
-        tokens.filter {
-            let action = entry(for: $0)
-            return action.isBlocked || action.date <= date
+        func released(_ entry: ManualEntry?) -> Bool {
+            guard let entry else { return false }
+            return !entry.isBlocked && entry.date > date
+        }
+        return tokens.filter { token in
+            !released(entries[token]) && !scheduleEntries.values.contains { released($0[token]) }
         }
     }
 }
@@ -166,7 +181,7 @@ extension TimedUnblockService {
         let saved = try? withRecoveredState {
             let now = self.now
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return false }
-            let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, at: now)
+            let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, permanentUnblocks: permanentUnblocks, at: now)
             let pending = edit.changesRestrictions ? pendingEdits?.group : nil
             try pending?.stage(edit)
             do {

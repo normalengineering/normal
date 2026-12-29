@@ -293,24 +293,24 @@ nonisolated enum ShieldResolver {
         at date: Date,
         calendar: Calendar = .current
     ) -> ShieldPlan {
-        var claims =
+        let breaks = timedUnblocks.compactMap { claim(for: $0, at: date) }
+        let claims =
             enabledSchedules.compactMap {
                 claim(for: $0, migratedAt: manual.migratedAt, at: date, calendar: calendar)
-            }
-            + timedUnblocks.compactMap { claim(for: $0, at: date) }
+            } + breaks
 
         var manual = manual
         if let blocks = manual.groupBlocks {
             for (id, block) in blocks.sorted(by: { $0.value.date < $1.value.date }) {
-                manual.block(block.direct.selection, customDomains: Array(block.direct.domains), at: block.date)
-                guard let added = block.added,
-                    !claims.contains(where: { $0.timedUnblockID == id.uuidString && $0.date > block.date })
-                else { continue }
-                claims.append(
-                    Claim(
-                        date: block.date, isBlocked: true, timedUnblockID: nil, coversEverything: false,
-                        selection: added.selection, customDomains: added.domains
-                    ))
+                var items = block.direct
+                if var added = block.added, !breaks.contains(where: { $0.coversEverything || $0.timedUnblockID == id.uuidString }) {
+                    for timer in breaks {
+                        added.selection = added.selection.subtracting(timer.selection)
+                        added.domains.subtract(timer.customDomains)
+                    }
+                    items.formUnion(added)
+                }
+                manual.block(items.selection, customDomains: Array(items.domains), at: block.date)
             }
         }
 

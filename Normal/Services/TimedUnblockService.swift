@@ -183,6 +183,10 @@ final class TimedUnblockService {
 
     var now: Date { clock() }
 
+    var permanentUnblocks: [ScheduleDTO] {
+        sharedStore.permanentUnblocks(monitoredActivities: activityCenter.monitoredActivityNames)
+    }
+
     func activeStoredMainTimer(at date: Date) -> TimedUnblockDTO? {
         guard let existing = sharedStore.findTimedUnblock(activityName: SharedConstants.mainTimedUnblockActivityName),
             existing.endDate > date
