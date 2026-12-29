@@ -39,6 +39,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 ## Interaction, safety, and accessibility
 
+- **New Group:** Keep draft keys while the user chooses websites or opens other screens in the sheet. Save them with the group. Swiping the sheet away discards the draft.
 - **Stable prompt hosts:** Attach `.protectedAction(...)` at the list/screen level, never inside reusable rows.
 - **Read-only forms:** Keep existing groups, schedules and keys inspectable when editing is blocked. A group or schedule without a global key remains read-only. Keep adding websites and changing group defaults available. Allow group key deletion when the main store is clear. Close open app pickers when a live block starts. Explain a failed group or schedule repair in the sheet. If a live block closes a repair picker, show the interruption on the card even if the user did not tap Done. Keep the draft in memory for the next manual retry on the same group or schedule. Discard it if the saved selection or website setting differs at retry. Restore only items still in App Select. Cancel and successful saves discard the draft.
 - **Destructive safety & haptics:** Confirm deletions via `deleteConfirmation(...)`, prevent deleting the last global key, discard staged group keys on cancel, and fire `UIImpactFeedbackGenerator(style: .medium)` on block/unblock.
