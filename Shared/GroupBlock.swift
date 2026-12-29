@@ -26,6 +26,17 @@ nonisolated struct GroupItems: Codable, Equatable {
 nonisolated struct GroupBlock: Codable, Equatable {
     let date: Date
     var direct: GroupItems
+    var added: GroupItems?
+
+    mutating func updateItems(_ update: (inout GroupItems) -> Void) {
+        update(&direct)
+        if var items = added {
+            update(&items)
+            added = items.isEmpty ? nil : items
+        }
+    }
+
+    var isEmpty: Bool { direct.isEmpty && added == nil }
 }
 
 nonisolated extension ManualBlockState {
@@ -38,8 +49,8 @@ nonisolated extension ManualBlockState {
         groupBlocks = groupBlocks?.compactMapValues { block in
             guard block.date <= cutoff else { return block }
             var block = block
-            update(&block.direct)
-            return block.direct.isEmpty ? nil : block
+            block.updateItems(update)
+            return block.isEmpty ? nil : block
         }
         if groupBlocks?.isEmpty == true { groupBlocks = nil }
     }

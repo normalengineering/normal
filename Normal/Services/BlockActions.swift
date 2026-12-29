@@ -78,7 +78,7 @@ enum BlockActions {
                         return nil
                     }
                     if let group = grant.target.group {
-                        return timedUnblockService.clearStoredGroupTimer(groupId: group.id).map { [$0] } ?? []
+                        return timedUnblockService.clearGroupTimersAfterRelease(of: group.id)
                     }
                     return timedUnblockService.clearStoredTimers()
                 } ?? nil
@@ -103,14 +103,18 @@ enum BlockActions {
         timedUnblockService.updateGroupSelection(
             groupId: group.id,
             selection: items.selection,
-            customDomains: items.effectiveCustomDomains,
+            customDomains: items.customDomains,
+            customDomainsEnabled: items.customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
-                group.selection = items.selection
-                group.customDomains = items.customDomains
-                group.lastUpdated = .now
-                context?.insert(group)
+                try saveGroupChange(in: context ?? group.modelContext) {
+                    group.selection = items.selection
+                    group.customDomains = items.customDomains
+                    group.lastUpdated = .now
+                    context?.insert(group)
+                }
             }
         )
     }
@@ -127,8 +131,21 @@ enum BlockActions {
             groupId: group.id,
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
-            commit: { group.deleteCascading(keys: keys, from: context) }
+            commit: {
+                try saveGroupChange(in: context) { group.deleteCascading(keys: keys, from: context) }
+            }
         )
+    }
+
+    private static func saveGroupChange(in context: ModelContext?, _ change: () -> Void) throws {
+        if let context, context.hasChanges { try context.save() }
+        change()
+        do {
+            try context?.save()
+        } catch {
+            context?.rollback()
+            throw error
+        }
     }
 
     static func unblockOrphanedShields(
