@@ -206,7 +206,6 @@ struct GroupFormSheet: View {
             .sheet(isPresented: $showAddKey) {
                 KeyFormSheet(groupID: groupID)
             }
-            .onDisappear(perform: discardStagedKeysIfNeeded)
             .deleteConfirmation(
                 title: "Delete Group?",
                 itemName: existing?.name ?? name,
@@ -214,6 +213,7 @@ struct GroupFormSheet: View {
                 onDelete: deleteGroup
             )
         }
+        .onDisappear(perform: discardStagedKeysIfNeeded)
         .unblockAlert($unblockAlert)
     }
 
