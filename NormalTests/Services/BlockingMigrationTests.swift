@@ -172,6 +172,26 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(1, 2, 3))
     }
 
+    @Test func blockingAGroupBeforeFirstLaunchKeepsTheOldBreakItemsIndependent() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        try legacyTimedUnblock(h, apps: [1], group: true, endDate: h.at(10))
+        let timer = try #require(h.store.timedUnblocks.first)
+        let id = try #require(UUID(uuidString: timer.id))
+        let group = AppGroup(id: id, name: "Social", selection: TokenFixtures.selection(apps: [1]))
+        h.blockGroup(group)
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let replacement = SelectionConstraint(selection: TokenFixtures.selection(apps: [2]), customDomains: [], customDomainsEnabled: false)
+        try #require(
+            BlockActions.saveGroupSelection(
+                replacement, for: group, timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
+                hasEditAccess: { h.blocked.isEmpty }
+            ))
+
+        h.wake(at: h.at(9, 30))
+        #expect(h.blocked == h.apps(1, 2))
+    }
+
     @Test func schedulesWithoutEnabledFlagFallBackToMonitoredActivities() throws {
         let h = BlockingHarness()
         legacyShields(h, apps: [3])

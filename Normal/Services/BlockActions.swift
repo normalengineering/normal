@@ -41,6 +41,9 @@ enum BlockActions {
         let stoppedActivity: String?? = try timedUnblockService.withRecoveredState {
             if let error = main.blockingError(for: group) { throw error }
             let domains = main.customDomainsEnabled ? group.customDomains : []
+            if timedUnblockService.sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+                throw BlockIntentError.blockFailed
+            }
             let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
             guard screenTimeService.block(groupID: group.id, selection: group.selection, customDomains: domains) else {
                 throw BlockIntentError.blockFailed
