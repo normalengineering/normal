@@ -130,6 +130,10 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: date)
     }
 
+    mutating func clearManualBlocks() {
+        entries = entries.filter { !$0.value.isBlocked }
+    }
+
     mutating func remove(_ tokens: some Sequence<Token>) {
         let removed = Set(tokens)
         for token in removed {
