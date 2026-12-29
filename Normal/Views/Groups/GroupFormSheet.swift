@@ -213,8 +213,8 @@ struct GroupFormSheet: View {
                 onDelete: deleteGroup
             )
         }
-        .onDisappear(perform: discardStagedKeysIfNeeded)
         .unblockAlert($unblockAlert)
+        .onDisappear(perform: discardStagedKeysIfNeeded)
     }
 
     private var appsReadOnlyRow: some View {
