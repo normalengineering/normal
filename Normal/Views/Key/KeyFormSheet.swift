@@ -67,7 +67,7 @@ struct KeyFormSheet: View {
     }
 
     init(existing: Key? = nil, groupID: UUID? = nil) {
-        _editState = EditAccess(addingGlobalKey: existing == nil && groupID == nil)
+        _editState = EditAccess(purpose: existing == nil && groupID == nil ? .addingGlobalKey : .standard)
         self.existing = existing
         self.groupID = groupID
         _name = State(initialValue: existing?.name ?? "")

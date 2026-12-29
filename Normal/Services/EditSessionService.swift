@@ -17,7 +17,8 @@ final class EditSessionService {
     private static let modeKey = "editSession.mode"
     private static let endDateKey = "editSession.endDate"
     private static let timedValue = "timed"
-    private static let permanentValue = "permanent"
+    private static let recoveryValue = "permanent"
+    private static let verifiedPermanentValue = "verifiedPermanent"
     private static let maxSleepInterval: TimeInterval = 86_400
 
     private let defaults: UserDefaults
@@ -67,12 +68,12 @@ final class EditSessionService {
             defaults.set(endDate.timeIntervalSinceReferenceDate, forKey: Self.endDateKey)
             scheduleExpiration(at: endDate)
         case .permanent:
-            activatePermanentSession()
+            activatePermanentSession(verified: true)
         }
     }
 
     func grantEmergencyAccess() {
-        activatePermanentSession()
+        activatePermanentSession(verified: false)
     }
 
     func block() {
@@ -108,7 +109,7 @@ final class EditSessionService {
         mode: EditProtectionMode,
         keys: [Key],
         activeShieldCount: @autoclosure () -> Int,
-        addingGlobalKey: Bool = false
+        purpose: EditAccessPurpose = .standard
     ) -> EditProtectionState {
         let now = clock()
         return EditProtectionPolicy.state(
@@ -116,7 +117,7 @@ final class EditSessionService {
             session: session(at: now),
             keys: keys,
             activeShieldCount: activeShieldCount(),
-            addingGlobalKey: addingGlobalKey,
+            purpose: purpose,
             now: now
         )
     }
@@ -195,16 +196,18 @@ final class EditSessionService {
         return nil
     }
 
-    private func activatePermanentSession() {
+    private func activatePermanentSession(verified: Bool) {
         cancelExpiration()
-        grantedSession = .permanent
-        defaults.set(Self.permanentValue, forKey: Self.modeKey)
+        grantedSession = verified ? .permanent : .recovery
+        defaults.set(verified ? Self.verifiedPermanentValue : Self.recoveryValue, forKey: Self.modeKey)
         defaults.removeObject(forKey: Self.endDateKey)
     }
 
     private func restoreState() {
         switch defaults.string(forKey: Self.modeKey) {
-        case Self.permanentValue:
+        case Self.recoveryValue:
+            grantedSession = .recovery
+        case Self.verifiedPermanentValue:
             grantedSession = .permanent
         case Self.timedValue:
             guard let timestamp = defaults.object(forKey: Self.endDateKey) as? Double,
