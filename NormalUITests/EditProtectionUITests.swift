@@ -161,7 +161,23 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertFalse(visible(done).isEnabled)
     }
 
-    func testStartingABlockDuringATimedEditSessionClosesAccess() {
+    func testKeyVerificationWhileBlockedDoesNotUnblockOnCancel() {
+        let app = launch(["-uiTestStartBlocked"])
+        app.mainTab("App Select").tap()
+        let update = visible(app.buttons["Update Selected Apps"])
+        XCTAssertFalse(update.isEnabled)
+        unblockEditing(app)
+        update.tap()
+        let warning = visible(app.alerts["Saving will unblock all apps"])
+        warning.buttons["Continue"].tap()
+        let picker = app.navigationBars["App Select"]
+        XCTAssertFalse(visible(picker.buttons["Save"]).isEnabled)
+        visible(picker.buttons["Cancel"]).tap()
+        app.mainTab("Home").tap()
+        visible(app.buttons["home.unblockAll"])
+    }
+
+    func testStartingABlockDuringATimedEditSessionOnlyAllowsTheMainPicker() {
         let app = launch(["-uiTestSeedSchedule"])
         app.mainTab("Keys").tap()
         XCTAssertFalse(visible(app.buttons["keys.addButton"]).isEnabled)
@@ -169,7 +185,9 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(app.buttons["keys.addButton"].isEnabled)
         blockAll(app)
         app.mainTab("App Select").tap()
-        XCTAssertFalse(visible(app.buttons["Update Selected Apps"]).isEnabled)
+        visible(app.buttons["Update Selected Apps"]).tap()
+        let warning = visible(app.alerts["Saving will unblock all apps"])
+        warning.buttons["Cancel"].tap()
         app.mainTab("Schedules").tap()
         XCTAssertFalse(visible(app.switches["schedule.enabledToggle"]).isEnabled)
         app.mainTab("Home").tap()
@@ -197,6 +215,8 @@ final class EditProtectionUITests: XCTestCase {
     func testEmergencyUnblockAllowsReplacementKeyButDoesNotOverrideLaterBlocks() {
         let app = launch(["-uiTestStartBlocked", "-uiTestSeedSchedule"])
         emergencyUnblock(app)
+        visible(app.buttons["editProtection.blockButton"])
+        app.mainTab("App Select").tap()
         visible(app.buttons["editProtection.blockButton"])
         app.mainTab("Keys").tap()
         XCTAssertTrue(visible(app.buttons["keys.addButton"]).isEnabled)

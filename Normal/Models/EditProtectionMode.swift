@@ -34,7 +34,7 @@ enum EditProtectionMode: String, CaseIterable, Identifiable, Sendable {
         case .requireKey:
             String(
                 localized:
-                    "Unblock all apps and verify a global key to edit apps, groups, schedules, and keys."
+                    "Verify a global key to edit. Saving a new App Select list unblocks all apps and websites. Unblock all apps first to edit groups, schedules, and keys."
             )
         }
     }
