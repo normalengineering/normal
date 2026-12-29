@@ -316,7 +316,7 @@ final class ScheduleService {
             {
                 throw ScheduleRegistrationError.storageUnavailable
             }
-            let waitsForNextStart = !schedule.isTimed && preserves
+            let waitsForNextStart = !schedule.isTimed && wasEnabled
             let activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: waitsForNextStart ? now : nil) : nil
             syncAllToSharedStore(allSchedules, activating: activated)
         }
