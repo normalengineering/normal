@@ -236,26 +236,26 @@ struct InterruptedEditTests {
         #expect(next.blocked == expected)
     }
 
-    @Test(arguments: [false, true])
-    func anInterruptedGroupEditUsesTheSavedSelectionAfterTheBreak(committed: Bool) throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func groupOnBreak() throws -> AppGroup {
         let group = h.group([1, 2])
-        h.main.selection = TokenFixtures.selection(apps: [1, 2, 3])
-        let work = try h.addSchedule([2], from: (9, 10), minutes: 15, block: true)
-        try persist(work)
         container.mainContext.insert(group)
         try container.mainContext.save()
         h.blockGroup(group)
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 5))
+        return group
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedGroupEditUsesTheSavedSelectionAfterTheBreak(committed: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.main.selection = TokenFixtures.selection(apps: [1, 2, 3])
+        let work = try h.addSchedule([2], from: (9, 10), minutes: 15, block: true)
+        try persist(work)
+        let group = try groupOnBreak()
         let next = relaunchSnapshot()
-        let items = SelectionConstraint(selection: TokenFixtures.selection(apps: [1, 3]), customDomains: [], customDomainsEnabled: false)
-        try #require(
-            BlockActions.saveGroupSelection(
-                items, for: group, timedUnblockService: h.timedUnblock,
-                screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
-            ))
+        try h.editGroup(group, apps: [1, 3])
         if !committed {
             group.selection = TokenFixtures.selection(apps: [1, 2])
             try container.mainContext.save()
@@ -267,6 +267,41 @@ struct InterruptedEditTests {
         next.wake(at: h.at(9, 31))
         let expected = committed ? next.apps(1, 3) : next.apps(1, 2)
         #expect(next.blocked == expected)
+    }
+
+    @Test func recoveryCannotRestoreABreakAfterEmergencyUnblock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+        let next = relaunchSnapshot()
+        try h.editGroup(group, apps: [1])
+
+        next.passTime(to: h.at(9, 8))
+        next.emergencyUnblock()
+        try reopen(next, at: h.at(9, 10))
+        #expect(!next.timedUnblock.isGroupUnblockActive(groupId: group.id))
+        next.wake(at: h.at(9, 30))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test func aMonitorWakeDuringAGroupSaveCannotEndTheBreakEarly() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+
+        var restart: BlockingHarness?
+        h.store.didSaveTimedUnblocks = { [store = h.store] timers in
+            let next = BlockingHarness()
+            next.store.manualBlockState = store.loadManualBlockState()
+            next.store.timedUnblocks = timers
+            restart = next
+        }
+        defer { h.store.didSaveTimedUnblocks = nil }
+        try h.editGroup(group, apps: [1])
+
+        let monitor = try #require(restart)
+        monitor.wake(at: h.at(9, 10))
+        #expect(monitor.blocked.isEmpty)
+        monitor.wake(at: h.at(9, 30))
+        #expect(monitor.blocked == monitor.apps(1))
     }
 
     @Test(arguments: [false, true])

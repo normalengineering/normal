@@ -24,8 +24,11 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
         timedUnblocks
     }
 
+    var didSaveTimedUnblocks: (([TimedUnblockDTO]) -> Void)?
+
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         timedUnblocks = unblocks
+        didSaveTimedUnblocks?(unblocks)
     }
 
     func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {

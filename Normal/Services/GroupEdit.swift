@@ -56,6 +56,11 @@ struct GroupEdit: Codable {
     }
 
     func apply(to store: any SharedStoreProviding, at now: Date, cancel: (UUID) -> Void) {
+        if originalBlock != block, var manual = store.loadManualBlockState(), manual.groupBlocks?[id] == originalBlock {
+            manual.groupBlocks?[id] = block
+            if manual.groupBlocks?.isEmpty == true { manual.groupBlocks = nil }
+            store.saveManualBlockState(manual)
+        }
         let name = SharedConstants.groupTimedUnblockActivityName(for: id)
         if store.findTimedUnblock(activityName: name) == originalTimer {
             if let timer, timer.endDate > now {
@@ -63,11 +68,6 @@ struct GroupEdit: Codable {
             } else {
                 cancel(id)
             }
-        }
-        if originalBlock != block, var manual = store.loadManualBlockState(), manual.groupBlocks?[id] == originalBlock {
-            manual.groupBlocks?[id] = block
-            if manual.groupBlocks?.isEmpty == true { manual.groupBlocks = nil }
-            store.saveManualBlockState(manual)
         }
         if deleting || widget != nil {
             var groups = store.loadWidgetGroupSelections().filter { $0.id != id }
