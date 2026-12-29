@@ -153,6 +153,14 @@ final class TimedUnblockService {
         return activityNames
     }
 
+    func clearStoredTimers(matching originals: [TimedUnblockDTO]) -> [String] {
+        let stored = sharedStore.loadTimedUnblocks()
+        return originals.compactMap { original in
+            if let current = stored.first(where: { $0.id == original.id }), current != original { return nil }
+            return clearStoredTimer(id: original.id, activityName: original.activityName) ?? original.activityName
+        }
+    }
+
     func clearStoredMainTimer() -> String? {
         clearStoredTimer(id: Self.mainID, activityName: SharedConstants.mainTimedUnblockActivityName)
     }

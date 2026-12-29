@@ -9,10 +9,11 @@ struct MainSelectionEditor {
     let scheduleService: ScheduleService
     let schedules: [BlockSchedule]
     let hasEditAccess: () -> Bool
+    var verifiedPickerAccess: () -> Bool = { false }
 
-    func canOpenPicker() -> Bool {
+    func canOpenPicker(unblockOnSave: Bool = false) -> Bool {
         guard recoverIfNeeded() else { return false }
-        return timers.withLock { canEdit(at: timers.now) } == true
+        return timers.withLock { canEdit(at: timers.now, unblockOnSave: unblockOnSave) } == true
     }
 
     private func recoverIfNeeded() -> Bool {
@@ -42,7 +43,7 @@ struct MainSelectionEditor {
             let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
             try scheduleService.saveSelection(
                 current, schedules: schedules, in: reader,
-                screenTimeService: screenTime, at: now
+                screenTimeService: screenTime, at: now, correcting: edit.release?.activations ?? [:]
             )
             guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now, through: edit.date) else { return false }
             pending.selection.clear()
@@ -52,27 +53,28 @@ struct MainSelectionEditor {
         return recovered == true
     }
 
-    private func canEdit(at date: Date) -> Bool {
-        screenTime.reconcileForEditing(at: date) && hasEditAccess()
+    private func canEdit(at date: Date, unblockOnSave: Bool) -> Bool {
+        if unblockOnSave { return screenTime.reconcile(at: date) && verifiedPickerAccess() }
+        return screenTime.reconcileForEditing(at: date) && hasEditAccess()
     }
 
     func save(
-        _ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings
+        _ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings, unblockOnSave: Bool = false
     ) -> Bool {
         let new = SelectionConstraint(
             selection: selection,
             customDomains: domains,
             customDomainsEnabled: settings.enableCustomDomains
         )
-        return apply(new, main: main, settings: settings)
+        return apply(new, main: main, settings: settings, unblockOnSave: unblockOnSave)
     }
 
     func setCustomDomainsEnabled(_ enabled: Bool, main: SelectedApps?, settings: Settings) -> Bool {
         let new = SelectionConstraint(main: main, customDomainsEnabled: enabled)
-        return apply(new, main: main, settings: settings)
+        return apply(new, main: main, settings: settings, unblockOnSave: false)
     }
 
-    private func apply(_ new: SelectionConstraint, main: SelectedApps?, settings: Settings) -> Bool {
+    private func apply(_ new: SelectionConstraint, main: SelectedApps?, settings: Settings, unblockOnSave: Bool) -> Bool {
         let old = SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
         guard recoverIfNeeded() else { return false }
         guard new != old else { return true }
@@ -84,15 +86,32 @@ struct MainSelectionEditor {
             if timer == nil, timers.isMainUnblockActive {
                 timers.clearStaleMainTimer()
             }
-            if new.onlyAddsWebsites(to: old) {
-                guard screenTime.reconcile(at: now) else { return false }
+            let inherited: ShieldPlan
+            let release: SelectionEdit.Release?
+            if unblockOnSave {
+                guard settings.editProtectionMode == .requireKey, new.customDomains == old.customDomains,
+                    !new.selection.hasSameTokens(as: old.selection),
+                    canEdit(at: now, unblockOnSave: true),
+                    let manual = timers.sharedStore.loadManualBlockState()
+                else { return false }
+                inherited = ShieldPlan()
+                release = SelectionEdit.Release(
+                    manual: manual,
+                    timers: timers.sharedStore.loadTimedUnblocks(),
+                    clearLinkedDeletion: manual.appDeletionOwnedByBlockAll == true && (settings.blockAllPreventsAppDelete || new.isEmpty),
+                    activations: ScheduleActivationCorrection.forUnblock(timers.sharedStore.loadSchedules(), migratedAt: manual.migratedAt, at: now)
+                )
             } else {
-                guard canEdit(at: now) else { return false }
+                if new.onlyAddsWebsites(to: old) {
+                    guard screenTime.reconcile(at: now) else { return false }
+                } else {
+                    guard canEdit(at: now, unblockOnSave: false) else { return false }
+                }
+                inherited = inheritedBlockAll(from: old, to: new, duringMainBreak: timer != nil, at: now)
+                release = nil
             }
-
-            let inherited = inheritedBlockAll(from: old, to: new, duringMainBreak: timer != nil, at: now)
             let edit = SelectionEdit(
-                original: old, target: new, date: now, inherited: inherited.selection, domains: inherited.customDomains
+                original: old, target: new, date: now, inherited: inherited.selection, domains: inherited.customDomains, release: release
             )
             let recovery = scheduleService.pendingEdits?.selection
             do {
@@ -111,7 +130,7 @@ struct MainSelectionEditor {
             do {
                 disabled = try scheduleService.saveSelection(
                     new, replacing: old, schedules: schedules, in: main?.modelContext ?? settings.modelContext,
-                    screenTimeService: screenTime, at: now
+                    screenTimeService: screenTime, at: now, correcting: edit.release?.activations ?? [:]
                 )
             } catch {
                 if listChanged, let main, let previousUpdate {
@@ -157,16 +176,34 @@ struct MainSelectionEditor {
 }
 
 struct SelectionEdit: Codable {
+    struct Release: Codable {
+        let manual: ManualBlockState
+        let timers: [TimedUnblockDTO]
+        let clearLinkedDeletion: Bool
+        let activations: [UUID: ScheduleActivationCorrection]
+    }
+
     let original: SelectionConstraint
     let target: SelectionConstraint
     let date: Date
     let inherited: FamilyActivitySelection
     let domains: Set<String>
+    let release: Release?
 
     func finish(
         screenTime: ScreenTimeService, timers: TimedUnblockService, stopped: inout [String], at now: Date,
         through cutoff: Date = .distantFuture
     ) -> Bool {
+        if let release {
+            guard var manual = timers.sharedStore.loadManualBlockState() else { return false }
+            manual.unblockAll(at: date, matching: release.manual)
+            if release.clearLinkedDeletion, manual.appDeletionBlocked == release.manual.appDeletionBlocked {
+                manual.clearBlockAllOwnedAppDeletion(at: date)
+            }
+            timers.sharedStore.saveManualBlockState(manual)
+            stopped += cutoff == .distantFuture ? timers.clearStoredTimers() : timers.clearStoredTimers(matching: release.timers)
+            return screenTime.reconcile(at: now)
+        }
         if let timer = timers.activeStoredMainTimer(at: now), timer.effectiveStartDate <= cutoff {
             if target.isEmpty {
                 if let name = timers.clearStoredMainTimer() { stopped.append(name) }

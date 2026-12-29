@@ -130,6 +130,17 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: date)
     }
 
+    mutating func unblockAll(at date: Date, matching original: Self) {
+        if baseline == original.baseline { baseline = ManualEntry(isBlocked: false, date: date) }
+        entries = entries.filter { token, entry in
+            let saved = original.entries[token]
+            return saved?.date != entry.date || saved?.isBlocked != entry.isBlocked
+        }
+        discardScheduleEntries { token, entry in
+            original.scheduleEntries[entry.scheduleID]?[token] == entry
+        }
+    }
+
     mutating func retain(_ tokens: Set<Token>, through date: Date, keepManualEntries: Bool = true) {
         entries = entries.filter { $0.value.date > date || (keepManualEntries && tokens.contains($0.key)) }
         discardScheduleEntries { token, entry in entry.date <= date && !tokens.contains(token) }
@@ -187,6 +198,15 @@ nonisolated struct ManualBlockState: Codable, Equatable {
 
     mutating func unblockAll(at date: Date) {
         blockAll(FamilyActivitySelection(), customDomains: [], at: date)
+    }
+
+    mutating func unblockAll(at date: Date, matching original: Self) {
+        groupBlocks = groupBlocks?.filter { original.groupBlocks?[$0.key] != $0.value }
+        if groupBlocks?.isEmpty == true { groupBlocks = nil }
+        applications.unblockAll(at: date, matching: original.applications)
+        webDomains.unblockAll(at: date, matching: original.webDomains)
+        categories.unblockAll(at: date, matching: original.categories)
+        customDomains.unblockAll(at: date, matching: original.customDomains)
     }
 
     mutating func block(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
@@ -424,7 +444,7 @@ nonisolated enum ShieldResolver {
             : schedule.latestStart(atOrBefore: date, calendar: calendar)
         guard let start else { return nil }
         if let startsAfter = schedule.startsAfter, start <= startsAfter { return nil }
-        let activation = schedule.activatedAt ?? (schedule.isTimed ? nil : migratedAt) ?? .distantPast
+        let activation = schedule.effectiveActivation(migratedAt: migratedAt)
         guard
             schedule.isTimed
                 || (activation <= date
@@ -483,5 +503,11 @@ nonisolated enum ShieldResolver {
             }
             return winner.isBlocked
         }
+    }
+}
+
+nonisolated extension ScheduleDTO {
+    func effectiveActivation(migratedAt: Date?) -> Date {
+        activatedAt ?? (isTimed ? nil : migratedAt) ?? .distantPast
     }
 }

@@ -419,6 +419,147 @@ struct InterruptedEditTests {
         #expect(!next.appDeletionBlocked)
     }
 
+    private func saveVerifiedReplacement() throws {
+        h.settings.editProtectionMode = .requireKey
+        var editor = h.editor
+        editor.verifiedPickerAccess = { true }
+        try #require(
+            editor.save(h.main, selection: TokenFixtures.selection(apps: [2, 3]), domains: [], settings: h.settings, unblockOnSave: true)
+        )
+    }
+
+    @Test(arguments: [false, true])
+    func anInterruptedVerifiedEditOnlyReleasesASavedChangeAtItsOriginalTime(committed: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([2], from: (9, 10), minutes: 30, block: true)
+        try persist(work)
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        if !committed {
+            h.main.selection = TokenFixtures.selection(apps: [1, 2])
+            try container.mainContext.save()
+        }
+
+        try reopen(next, at: h.at(9, 15))
+
+        #expect(next.timedUnblock.isMainUnblockActive == !committed)
+        #expect(next.blocked == (committed ? next.apps(2) : []))
+        next.wake(at: h.at(9, 40))
+        #expect(next.blocked == (committed ? [] : next.apps(1, 2)))
+    }
+
+    enum Activation: CaseIterable {
+        case timed, permanent, migratedPermanent
+    }
+
+    @Test(arguments: Activation.allCases)
+    func aVerifiedSaveWaitsForTheNextWindowWhenTheClockMovesBack(_ activation: Activation) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.passTime(to: h.at(9, 10))
+        let work = try h.addSchedule([2], from: (9, 0), minutes: 120, block: true, timed: activation == .timed)
+        try persist(work)
+        if activation == .migratedPermanent {
+            h.store.schedules = [try #require(work.toDTO())]
+            h.store.manualBlockState?.migratedAt = h.clock.now
+        }
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        #expect(h.blocked.isEmpty)
+
+        try reopen(next, at: h.at(9, 15))
+        #expect(next.blocked.isEmpty)
+        next.wake(at: h.at(9, dayOffset: 1))
+        #expect(next.blocked == next.apps(2))
+    }
+
+    @Test func anInterruptedVerifiedSaveReleasesBlocksFromBeforeAClockRollback() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.passTime(to: h.at(9))
+        h.blockAll()
+        h.passTime(to: h.at(8, 55))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(next.blocked.isEmpty)
+        #expect(!next.appDeletionBlocked)
+    }
+
+    @Test func replayingAVerifiedEditKeepsALaterBlockAllAfterAClockRollback() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        next.passTime(to: h.at(8, 55))
+        try #require(next.screenTime.blockAll(selection: h.main.selection, blockAllPreventsAppDelete: true))
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(next.blocked == next.apps(2, 3))
+        #expect(next.appDeletionBlocked)
+    }
+
+    @Test func aVerifiedEditClearsPreservedBlocksButKeepsAnActiveScheduleTie() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let running = try h.addSchedule([2], from: (9, 0), minutes: 30, block: true)
+        let preserved = try h.addSchedule([2], from: (9, 5), minutes: 15, block: true, timed: false)
+        try persist(running)
+        try persist(preserved)
+        h.wake(at: h.at(9, 6))
+        try h.toggle(preserved)
+        h.blockGroup(h.group([1]))
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+
+        try saveVerifiedReplacement()
+        #expect(h.blocked == h.apps(2))
+        try reopen(next, at: h.at(9, 10))
+
+        #expect(next.blocked == next.apps(2))
+        next.wake(at: h.at(9, 30))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func replayingAVerifiedEditKeepsALaterGroupBlockAndOnlyStopsTheOldMonitor(replaced: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([2])
+        h.blockGroup(group)
+        h.passTime(to: h.at(9))
+        try h.unblockGroupTimed(group, .thirtyMinutes)
+        h.passTime(to: h.at(9, 5))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        h.blockGroup(group)
+        if replaced {
+            h.passTime(to: h.at(9, 10))
+            try h.unblockGroupTimed(group, .thirtyMinutes)
+        }
+        next.store.manualBlockState = h.store.manualBlockState
+        next.store.timedUnblocks = h.store.timedUnblocks
+        next.passTime(to: h.at(9, 15))
+
+        try #require(
+            MainSelectionEditor.recoverPendingEdits(
+                screenTime: next.screenTime, timers: next.timedUnblock, scheduleService: next.scheduleService
+            ))
+
+        let name = SharedConstants.groupTimedUnblockActivityName(for: group.id)
+        #expect(next.activity.monitoredActivityNames.contains(name) == replaced)
+        #expect(next.blocked == (replaced ? [] : next.apps(2)))
+        next.wake(at: h.at(9, 40))
+        #expect(next.blocked == next.apps(2))
+    }
+
     @Test(arguments: [false, true])
     func anInterruptedReplacementCannotOverrideALaterUnblock(all: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }

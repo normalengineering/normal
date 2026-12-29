@@ -115,7 +115,8 @@ final class ScheduleService {
         schedules: [BlockSchedule],
         in context: ModelContext?,
         screenTimeService: any ScreenTimeProviding,
-        at now: Date
+        at now: Date,
+        correcting activations: [UUID: ScheduleActivationCorrection] = [:]
     ) throws -> [BlockSchedule] {
         let previousSchedules = sharedStore.loadSchedules()
         if !previousSchedules.isEmpty, sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile(at: now) {
@@ -147,7 +148,7 @@ final class ScheduleService {
         }
         repairManualState(discarding: invalidated, selection: selection)
         sharedStore.setCustomDomainsEnabled(selection.customDomainsEnabled)
-        syncAllToSharedStore(schedules)
+        syncAllToSharedStore(schedules, correcting: activations)
         return disabled
     }
 
@@ -314,7 +315,10 @@ final class ScheduleService {
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
     }
 
-    private func syncAllToSharedStore(_ schedules: [BlockSchedule], activating activated: ScheduleDTO? = nil) {
+    private func syncAllToSharedStore(
+        _ schedules: [BlockSchedule], activating activated: ScheduleDTO? = nil,
+        correcting activations: [UUID: ScheduleActivationCorrection] = [:]
+    ) {
         var previous: [UUID: ScheduleDTO] = [:]
         for dto in sharedStore.loadSchedules() {
             previous[dto.id] = dto
@@ -323,6 +327,9 @@ final class ScheduleService {
             schedules.compactMap { schedule in
                 if let activated, activated.id == schedule.id { return activated }
                 let stored = previous[schedule.id]
+                if let stored, let correction = activations[schedule.id], stored.activatedAt == correction.original, schedule.isEnabled {
+                    return schedule.toDTO(activatedAt: correction.windowStart, startsAfter: stored.startsAfter)
+                }
                 return schedule.toDTO(activatedAt: stored?.activatedAt, startsAfter: stored?.startsAfter)
             })
     }
@@ -520,5 +527,21 @@ enum ScheduleRegistrationError: LocalizedError, Equatable {
                     "Couldn't update this schedule right now. Try again."
             )
         }
+    }
+}
+
+struct ScheduleActivationCorrection: Codable {
+    let original: Date?
+    let windowStart: Date
+
+    static func forUnblock(_ schedules: [ScheduleDTO], migratedAt: Date?, at date: Date) -> [UUID: Self] {
+        var corrections: [UUID: Self] = [:]
+        for schedule in schedules where schedule.shouldBlock && schedule.isEnabled != false {
+            guard schedule.effectiveActivation(migratedAt: migratedAt) > date,
+                let start = schedule.activeWindowStart(at: date)
+            else { continue }
+            corrections[schedule.id] = Self(original: schedule.activatedAt, windowStart: start)
+        }
+        return corrections
     }
 }
