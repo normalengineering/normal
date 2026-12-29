@@ -708,6 +708,11 @@ final class BlockingUITests: XCTestCase {
         card.tap()
 
         require(app.navigationBars["Schedule"], "Needs-sync schedule should open read-only while blocked")
+
+        app.buttons["customDomains.subsetLink"].tap()
+        let website = app.buttons["customDomains.row.apple.com"]
+        require(website, "The schedule should still show a saved website removed from App Select")
+        XCTAssertFalse(website.isEnabled, "The saved website must be read-only while blocked")
     }
 
     func testScheduleCardOpensWithDisabledActionsWithoutGlobalKey() {

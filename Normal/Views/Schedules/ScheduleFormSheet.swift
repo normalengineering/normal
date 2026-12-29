@@ -58,6 +58,13 @@ struct ScheduleFormSheet: View {
         CustomDomains.selectionToSave(customDomains, main: availableDomains, enabled: customDomainsEnabled)
     }
 
+    private var displayedDomains: [String] {
+        if isReadOnly, CustomDomains.needsResync(customDomains, main: availableDomains) {
+            return customDomains
+        }
+        return availableDomains
+    }
+
     private var effectiveCustomDomains: [String] {
         customDomainsEnabled ? storedCustomDomains : []
     }
@@ -110,7 +117,7 @@ struct ScheduleFormSheet: View {
                 if customDomainsEnabled {
                     Section {
                         CustomDomainsSubsetLink(
-                            available: availableDomains,
+                            available: displayedDomains,
                             selected: $customDomains,
                             isEditable: !isReadOnly
                         )

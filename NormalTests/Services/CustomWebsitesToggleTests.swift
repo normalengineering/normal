@@ -72,4 +72,19 @@ struct CustomWebsitesToggleTests {
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains.isEmpty)
     }
+
+    @Test func togglingWebsitesKeepsAnExplicitUnblockUntilTheNextScheduleStart() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["news.com"])
+        try h.addSchedule([], domains: ["news.com"], from: (9, 0), minutes: 480, block: true)
+        h.wake(at: h.at(11))
+        try #require(h.blockedDomains == ["news.com"])
+        h.unblockGroupPermanently(h.group([], domains: ["news.com"]))
+        h.passTime(to: h.at(11, 5))
+
+        try #require(h.setCustomDomainsEnabled(false))
+        try #require(h.setCustomDomainsEnabled(true))
+        #expect(h.blockedDomains.isEmpty)
+        h.wake(at: h.at(9, dayOffset: 1))
+        #expect(h.blockedDomains == ["news.com"])
+    }
 }
