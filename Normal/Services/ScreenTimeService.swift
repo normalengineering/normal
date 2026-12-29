@@ -192,7 +192,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             if !new.onlyAddsWebsites(to: old) {
                 state.customDomains.retain(
                     Set(new.customDomains.compactMap(DomainNormalizer.normalize)),
-                    through: cutoff, keepManualEntries: old.customDomainsEnabled && new.customDomainsEnabled
+                    through: cutoff, keepManualBlocks: old.customDomainsEnabled && new.customDomainsEnabled
                 )
             }
             state.applications.inheritBlockAll(edit.inherited.applicationTokens, through: cutoff)
