@@ -24,14 +24,20 @@ struct HomeView: View {
         allSettings.unwrapped
     }
 
-    private func customDomains(for selection: SelectedApps) -> [String] {
-        settings.enableCustomDomains ? selection.customDomains : []
+    private var hasSelection: Bool {
+        mainSelection?.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) == true
+    }
+
+    private var hasOrphanedShields: Bool {
+        guard screenTimeService.activeShieldCount() > 0 else { return false }
+        guard let mainSelection else { return true }
+        return screenTimeService.blockStatus(of: .all(mainSelection), settings: settings) == .none
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if let mainSelection, mainSelection.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) {
+                if let mainSelection, hasSelection, !hasOrphanedShields {
                     TimedUnblockBannerView(
                         authAction: $authAction,
                         onBlockAllNow: { blockMain(mainSelection) }
@@ -43,12 +49,21 @@ struct HomeView: View {
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
                     BlockStatusView(mainSelection: mainSelection)
-                    AppDeleteToggleView()
-                } else {
+                } else if !hasSelection {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
                     }
+                }
+                if hasOrphanedShields {
+                    Section {
+                        MainBlockButtonView.unblockAllRow {
+                            authAction = .weaken { unblockOrphanedShields(proof: $0) }
+                        }
+                    }
+                }
+                if hasSelection || screenTimeService.isAppDeleteDisabled {
+                    AppDeleteToggleView()
                 }
             }
             .protectedAction($authAction, defaultKeyType: settings.defaultKeyType)
@@ -91,6 +106,19 @@ struct HomeView: View {
             )
             recordUnblockForReview()
             unblockAlert = UnblockAlert(timing)
+        } catch {
+            unblockAlert = .failed(error)
+        }
+    }
+
+    private func unblockOrphanedShields(proof: KeyProof) {
+        do {
+            try BlockActions.unblockOrphanedShields(
+                proof: proof,
+                settings: settings,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
         } catch {
             unblockAlert = .failed(error)
         }

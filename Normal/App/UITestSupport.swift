@@ -36,6 +36,8 @@ enum UITestSupport {
 
     static let websitesOnly = arguments.contains("-uiTestWebsitesOnly")
 
+    static let emptySelection = arguments.contains("-uiTestEmptySelection")
+
     static let timedUnblockFails = arguments.contains("-uiTestTimedUnblockFails")
 
     static let timerLimitReached = arguments.contains("-uiTestTimerLimitReached")
@@ -61,6 +63,7 @@ enum UITestSupport {
     static let stubScanValue = "UITEST-SCAN-VALUE"
 
     static let mainSelection = selection(apps: websitesOnly ? [] : [1, 2, 3])
+    static let savedSelection = arguments.contains("-uiTestReplacedSelection") ? selection(apps: [4]) : mainSelection
 
     static let mainCustomDomains = websitesOnly ? ["example.com"] : (crowdedSelections ? crowdedDomains : [])
 

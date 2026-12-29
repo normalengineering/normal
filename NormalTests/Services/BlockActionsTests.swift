@@ -253,6 +253,77 @@ struct BlockActionsTests {
         #expect(activity.monitoredActivityNames.contains(monitor))
     }
 
+    // MARK: - unblockOrphanedShields
+
+    @Test func unblockOrphanedShieldsRequiresGlobalProof() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"])
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+
+        h.passTime(to: h.at(10))
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: UUID()),
+            settings: h.settings,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock
+        )
+
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains == ["reddit.com"])
+        #expect(h.appDeletionBlocked)
+    }
+
+    @Test func unblockOrphanedShieldsClearsShieldsTimersAndAppDeletion() throws {
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["reddit.com"])
+        let group = h.group([1])
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockGroupTimed(group, .fifteenMinutes)
+        #expect(h.blocked == h.apps(2))
+        #expect(h.blockedDomains == ["reddit.com"])
+        #expect(h.appDeletionBlocked)
+        h.activity.stopCalls.removeAll()
+
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: nil),
+            settings: h.settings,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock
+        )
+
+        #expect(h.blocked.isEmpty)
+        #expect(h.blockedDomains.isEmpty)
+        #expect(!h.appDeletionBlocked)
+        #expect(h.store.timedUnblocks.isEmpty)
+        #expect(
+            h.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
+                .contains(SharedConstants.groupTimedUnblockActivityName(for: group.id))
+        )
+    }
+
+    @Test func unblockOrphanedShieldsThrowsAndKeepsTimersWhenLockUnavailable() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        h.store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockActionError.reconciliationFailed) {
+            try BlockActions.unblockOrphanedShields(
+                proof: KeyProof(keyGroupID: nil),
+                settings: h.settings,
+                screenTimeService: h.screenTime,
+                timedUnblockService: h.timedUnblock
+            )
+        }
+        #expect(h.timedUnblock.isMainUnblockActive)
+        #expect(h.store.timedUnblocks.count == 1)
+    }
+
     // MARK: - validate
 
     @Test func validatePassesWithGlobalKey() throws {
