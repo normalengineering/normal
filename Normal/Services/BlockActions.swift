@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import UIKit
 
 enum BlockActionError: LocalizedError, Equatable {
@@ -69,13 +70,38 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+            let stoppedActivities: [String]? =
+                timedUnblockService.withLock {
+                    guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                        return nil
+                    }
+                    if let group = grant.target.group {
+                        return timedUnblockService.clearStoredGroupTimer(groupId: group.id).map { [$0] } ?? []
+                    }
+                    return timedUnblockService.clearStoredTimers()
+                } ?? nil
+            guard let stoppedActivities else {
                 throw BlockActionError.reconciliationFailed
             }
+            timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
             timing = .exact
         }
         playHaptic()
         return timing
+    }
+
+    static func deleteGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        from context: ModelContext,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding
+    ) -> Bool {
+        guard timedUnblockService.cancelGroup(groupId: group.id, screenTimeService: screenTimeService) else {
+            return false
+        }
+        group.deleteCascading(keys: keys, from: context)
+        return true
     }
 
     static func unblockOrphanedShields(

@@ -100,7 +100,8 @@ struct GroupListCardView: View {
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
                 customDomains: .constant(appGroup.customDomains),
-                onCommit: commitReselection
+                saveBlockedMessage: BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey),
+                onSave: commitReselection
             )
         }
         .deleteConfirmation(
@@ -108,8 +109,19 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard canManage else { return }
-                appGroup.deleteCascading(keys: allKeys, from: modelContext)
+                guard canManage else {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                if !BlockActions.deleteGroup(
+                    appGroup,
+                    keys: allKeys,
+                    from: modelContext,
+                    timedUnblockService: timedUnblockService,
+                    screenTimeService: screenTimeService
+                ) {
+                    unblockAlert = .deleteFailed
+                }
             }
         )
     }
@@ -166,21 +178,25 @@ struct GroupListCardView: View {
         )
     }
 
-    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> Bool {
-        guard canManage else { return false }
-        guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return true }
+    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
+        guard canManage else {
+            screenTimeService.notifyUpdate()
+            return .blocked
+        }
+        guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return .saved }
         let effectiveDomains = settings.enableCustomDomains ? newDomains : []
         guard
             timedUnblockService.updateGroupSelection(
                 groupId: appGroup.id,
                 selection: newSelection,
-                customDomains: effectiveDomains
+                customDomains: effectiveDomains,
+                screenTimeService: screenTimeService
             )
-        else { return false }
+        else { return .failed() }
         appGroup.selection = newSelection
         appGroup.customDomains = newDomains
         appGroup.lastUpdated = .now
-        return true
+        return .saved
     }
 
     private var syncWarningText: some View {

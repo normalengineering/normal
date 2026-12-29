@@ -319,8 +319,23 @@ struct GroupFormSheet: View {
     }
 
     private func deleteGroup() {
-        guard let existing, canManage else { return }
-        existing.deleteCascading(keys: allKeys, from: modelContext)
+        guard let existing else { return }
+        guard canManage else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        guard
+            BlockActions.deleteGroup(
+                existing,
+                keys: allKeys,
+                from: modelContext,
+                timedUnblockService: timedUnblockService,
+                screenTimeService: screenTimeService
+            )
+        else {
+            unblockAlert = .deleteFailed
+            return
+        }
         dismiss()
     }
 
@@ -357,7 +372,8 @@ struct GroupFormSheet: View {
                     timedUnblockService.updateGroupSelection(
                         groupId: existing.id,
                         selection: selection,
-                        customDomains: effectiveCustomDomains
+                        customDomains: effectiveCustomDomains,
+                        screenTimeService: screenTimeService
                     )
                 else {
                     unblockAlert = .updateFailed

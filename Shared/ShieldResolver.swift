@@ -200,7 +200,8 @@ nonisolated enum ShieldResolver {
     ) -> ManualBlockState {
         var restored = ShieldPlan()
         for unblock in timedUnblocks {
-            guard let selection = try? FamilyActivitySelection.fromData(unblock.selectionData) else { continue }
+            let selection =
+                (try? FamilyActivitySelection.fromData(unblock.selectionData)) ?? FamilyActivitySelection()
             restored.formUnion(selection, customDomains: unblock.customDomains)
         }
         if !scheduleOverrideActive {
