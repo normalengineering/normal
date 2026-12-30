@@ -64,6 +64,23 @@ struct BlockingMigrationTests {
             ))
     }
 
+    @Test func firstBreakAfterStorageRecoversRestoresOnlyPreviouslyBlockedItems() throws {
+        let h = BlockingHarness(mainApps: [1, 2, 3])
+        legacyShields(h, apps: [1])
+        try legacyTimedUnblock(h, apps: [3], group: true, endDate: h.at(9))
+        h.settings.blockAllPreventsAppDelete = true
+        h.store.lockURL = nil
+        h.wake(at: h.at(8))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        try h.unblockAllTimed(.fifteenMinutes)
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(8, 15))
+
+        #expect(h.blocked == h.apps(1, 3))
+        #expect(!h.appDeletionBlocked)
+    }
+
     @Test func existingShieldsCarryOverUnchangedWhenNoWindowIsOpen() {
         let h = BlockingHarness()
         legacyShields(h, apps: [1, 2], deny: true)
@@ -147,29 +164,33 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(1))
     }
 
-    @Test func mainTimedUnblockWithoutStartDateExpiresIntoTheMainList() throws {
+    @Test(arguments: [false, true])
+    func mainTimedUnblockWithoutStartDateExpiresIntoTheMainList(deletionBlockedAgain: Bool) throws {
         let h = BlockingHarness()
-        legacyShields(h, apps: [], deny: false)
+        legacyShields(h, apps: [], deny: deletionBlockedAgain)
         try legacyTimedUnblock(h, apps: [1, 2, 3], group: false, endDate: h.at(10, 30).addingTimeInterval(0.6), preventsAppDelete: true)
 
         h.wake(at: h.at(10))
         #expect(h.blocked.isEmpty)
-        #expect(!h.appDeletionBlocked)
+        #expect(h.appDeletionBlocked == deletionBlockedAgain)
 
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 3))
         #expect(h.appDeletionBlocked)
     }
 
-    @Test func groupTimedUnblockAtMigrationReblocksAtExpiry() throws {
-        let h = BlockingHarness()
-        legacyShields(h, apps: [2, 3])
-        try legacyTimedUnblock(h, apps: [1], group: true, endDate: h.at(10, 30))
+    @Test(arguments: [true, false])
+    func migrationKeepsItemsBlockedAgainDuringAnOlderBreak(group: Bool) throws {
+        let h = BlockingHarness(customDomains: ["news.com", "video.com"])
+        legacyShields(h, apps: [2, 3], domains: ["www.news.com"])
+        try legacyTimedUnblock(h, apps: [1, 2], group: group, endDate: h.at(10, 30), domains: ["news.com", "video.com"])
 
         h.wake(at: h.at(10))
         #expect(h.blocked == h.apps(2, 3))
+        #expect(h.blockedDomains == ["news.com"])
         h.wake(at: h.at(10, 30))
         #expect(h.blocked == h.apps(1, 2, 3))
+        #expect(h.blockedDomains == ["news.com", "video.com"])
     }
 
     @Test func schedulesWithoutEnabledFlagFallBackToMonitoredActivities() throws {
