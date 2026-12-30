@@ -9,7 +9,8 @@ nonisolated struct WidgetGroupSelectionDTO: Codable, Equatable, Sendable, Identi
 
 nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
-    let selectionData: Data
+    let instanceID: UUID?
+    private(set) var selectionData: Data
     let storedEndDate: Date
     var endDate: Date {
         SharedConstants.timedUnblockDeadline(for: storedEndDate)
@@ -19,9 +20,16 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let isGroupUnblock: Bool
     let blockAllPreventsAppDelete: Bool?
 
-    private let encodedCustomDomains: [String]?
+    private var encodedCustomDomains: [String]?
     var customDomains: [String] {
         encodedCustomDomains ?? []
+    }
+
+    func replacingSelection(_ data: Data, domains: [String]) -> Self {
+        var copy = self
+        copy.selectionData = data
+        copy.encodedCustomDomains = domains
+        return copy
     }
 
     var startDate: Date?
@@ -33,7 +41,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
+        case id, instanceID, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
         case storedEndDate = "endDate"
     }
 
@@ -45,9 +53,11 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
         isGroupUnblock: Bool,
         blockAllPreventsAppDelete: Bool? = nil,
         customDomains: [String]? = nil,
-        startDate: Date? = nil
+        startDate: Date? = nil,
+        instanceID: UUID? = nil
     ) {
         self.id = id
+        self.instanceID = instanceID
         self.selectionData = selectionData
         storedEndDate = endDate
         self.activityName = activityName
