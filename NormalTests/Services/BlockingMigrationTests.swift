@@ -237,15 +237,23 @@ struct BlockingMigrationTests {
         #expect(h.blocked.isEmpty)
     }
 
-    @Test func aLegacyStartCanFollowAnEarlierVersionsRecovery() throws {
+    @Test(arguments: [false, true])
+    func aLegacyStartCanFollowAnEarlierVersionsRecovery(lostManualWrite: Bool) throws {
         let h = BlockingHarness()
         h.store.scheduleOverrideActive = true
         let work = try legacySchedule(h, apps: [1, 2], from: (9, 0), minutes: 60, block: true)
         let upgrade = h.at(9, 1)
-        var state = ManualBlockState()
-        state.migratedAt = upgrade
-        state.unblockAll(at: upgrade)
+        let layer: [String: Any] = ["baseline": ["isBlocked": false, "date": upgrade], "entries": []]
+        let history: [String: Any] = [
+            "migratedAt": upgrade, "applications": layer, "webDomains": layer, "categories": layer, "customDomains": layer,
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: history, format: .binary, options: 0)
+        let state = try PropertyListDecoder().decode(ManualBlockState.self, from: data)
         h.store.manualBlockState = state
+        if lostManualWrite {
+            h.wake(at: h.at(9, 1).addingTimeInterval(30))
+            h.store.manualBlockState = state
+        }
 
         h.passTime(to: h.at(9, 2))
         h.unblockGroupPermanently(h.group([2]))
@@ -276,15 +284,23 @@ struct BlockingMigrationTests {
         #expect(h.blocked.isEmpty)
     }
 
-    @Test func anUnblockAllDuringRecoveryStillWinsOverAnEarlierSchedule() throws {
+    @Test(arguments: [false, true])
+    func anUnblockAllDuringRecoveryStillWinsOverAnEarlierSchedule(lostScheduleWrite: Bool) throws {
         let h = BlockingHarness()
         h.store.scheduleOverrideActive = true
         let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(9, 1))
         h.unblockAllPermanently()
+        if lostScheduleWrite {
+            let history = try PropertyListEncoder().encode(#require(h.store.manualBlockState))
+            h.store.schedules = [work]
+            h.store.manualBlockState = try PropertyListDecoder().decode(ManualBlockState.self, from: history)
+        }
 
         deliverStart(work, in: h, at: h.at(9, 2))
         #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(9, 1, dayOffset: 1))
+        #expect(h.blocked == h.apps(1))
     }
 
     @Test func anUnblockAfterTheScheduledStartWinsOverALateFirstCallback() throws {
@@ -524,10 +540,12 @@ struct BlockingMigrationTests {
         return next
     }
 
-    @Test func blockAfterLegacyUnblockAllDoesNotSpreadToAnAddedWebsite() throws {
+    @Test(arguments: [false, true])
+    func blockAfterLegacyUnblockAllDoesNotSpreadToAnAddedWebsite(dated: Bool) throws {
         let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
         legacyShields(h, apps: [1])
         h.store.scheduleOverrideActive = true
+        if dated { h.store.scheduleOverrideSince = h.at(7, 59) }
         h.wake(at: h.at(8))
         try h.unblockAllTimed(.fifteenMinutes)
         #expect(h.blocked.isEmpty)
@@ -543,6 +561,18 @@ struct BlockingMigrationTests {
         try #require(h.updateMain(domains: ["first.com", "added.com", "later.com"]))
         h.wake(at: h.at(8, 32))
         #expect(h.blockedDomains == ["first.com", "added.com", "later.com"])
+    }
+
+    @Test func blockAllDuringRecoveryIncludesAWebsiteAddedDuringABreak() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        h.store.scheduleOverrideActive = true
+        h.blockAll()
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+        try #require(h.updateMain(domains: ["first.com", "added.com"]))
+
+        h.wake(at: h.at(8, 16))
+        #expect(h.blockedDomains == ["first.com", "added.com"])
     }
 
     @Test func firstWebsiteAdditionDuringALegacyBreakDoesNotInventABlock() throws {
