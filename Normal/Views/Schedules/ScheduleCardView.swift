@@ -37,10 +37,11 @@ struct ScheduleCardView: View {
         Key.hasGlobalKey(in: keys)
     }
 
-    private var needsSync: Bool {
+    private var mainSelection: SelectionConstraint {
         SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
-            .needsSync(schedule)
     }
+
+    private var needsSync: Bool { mainSelection.needsSync(schedule) }
 
     private var blockedMessage: LocalizedStringKey? {
         BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
@@ -58,8 +59,8 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
-                if let failedRepair {
-                    MessageView(message: failedRepair.message, color: .red)
+                if failedRepair != nil {
+                    InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
                 }
             }
         }

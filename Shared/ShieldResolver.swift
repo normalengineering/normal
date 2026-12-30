@@ -157,11 +157,50 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
     }
 }
 
+nonisolated struct TimerCorrection: Codable, Equatable {
+    let instanceID: UUID?
+    let originalStart: Date?
+    let deadline: Date
+    let correctedStart: Date
+
+    static func active(for timers: [TimedUnblockDTO], saved: ManualBlockState?, at date: Date) -> [String: Self]? {
+        guard saved == nil || saved?.correctedTimers != nil else { return nil }
+        var active: [String: Self] = [:]
+        for timer in timers where timer.endDate > date {
+            if saved == nil, timer.effectiveStartDate >= date {
+                active[timer.id] = Self(
+                    instanceID: timer.instanceID, originalStart: timer.startDate, deadline: timer.storedEndDate,
+                    correctedStart: ShieldResolver.lastLegacyInstant(before: date)
+                )
+            } else if let correction = saved?.correctedTimers?[timer.id], correction.matches(timer) {
+                active[timer.id] = correction
+            }
+        }
+        return active.isEmpty ? nil : active
+    }
+
+    static func applying(_ corrections: [String: Self]?, to timers: [TimedUnblockDTO]) -> [TimedUnblockDTO] {
+        guard let corrections else { return timers }
+        return timers.map { timer in
+            guard let correction = corrections[timer.id], correction.matches(timer) else { return timer }
+            var restored = timer
+            restored.startDate = correction.correctedStart
+            return restored
+        }
+    }
+
+    private func matches(_ timer: TimedUnblockDTO) -> Bool {
+        instanceID == timer.instanceID && deadline == timer.storedEndDate
+            && (timer.startDate == originalStart || timer.startDate == correctedStart)
+    }
+}
+
 nonisolated struct ManualBlockState: Codable, Equatable {
     var applications = ManualLayer<ApplicationToken>()
     var webDomains = ManualLayer<WebDomainToken>()
     var categories = ManualLayer<ActivityCategoryToken>()
     var customDomains = ManualLayer<String>()
+    var correctedTimers: [String: TimerCorrection]?
     var appDeletionBlocked: ManualEntry?
     var appDeletionOwnedByBlockAll: Bool?
     var migratedAt: Date?

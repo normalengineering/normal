@@ -22,7 +22,7 @@ nonisolated enum ShieldReconciler {
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
         let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
-            var timedUnblocks = sharedStore.loadTimedUnblocks()
+            let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
             let saved = sharedStore.loadManualBlockState()
@@ -41,14 +41,9 @@ nonisolated enum ShieldReconciler {
                 if changed { sharedStore.saveSchedules(stored) }
             }
             let schedules = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
-            if saved == nil {
-                let futureStarts = timedUnblocks.indices.filter { timedUnblocks[$0].effectiveStartDate >= date }
-                if !futureStarts.isEmpty {
-                    let beforeMigration = ShieldResolver.lastLegacyInstant(before: date)
-                    for index in futureStarts { timedUnblocks[index].startDate = beforeMigration }
-                    sharedStore.saveTimedUnblocks(timedUnblocks)
-                }
-            }
+            let corrections = TimerCorrection.active(for: storedTimers, saved: saved, at: date)
+            let timedUnblocks = TimerCorrection.applying(corrections, to: storedTimers)
+            if timedUnblocks != storedTimers { sharedStore.saveTimedUnblocks(timedUnblocks) }
             var manual =
                 saved
                 ?? ShieldResolver.migratedManualState(
@@ -67,6 +62,7 @@ nonisolated enum ShieldReconciler {
                 manual.categories.clearMigrationBaseline(at: migration)
                 manual.customDomains.clearMigrationBaseline(at: migration)
             }
+            manual.correctedTimers = corrections
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)
             }

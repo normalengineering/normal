@@ -12,7 +12,7 @@ struct FailedSelectionRepairTests {
     private var repair: FailedSelectionRepair {
         FailedSelectionRepair(
             original: original, selection: TokenFixtures.selection(apps: [2, 3]),
-            domains: ["news.com", "video.com"], message: "Save failed"
+            domains: ["news.com", "video.com"]
         )
     }
 

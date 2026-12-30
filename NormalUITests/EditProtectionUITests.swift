@@ -3,6 +3,7 @@ import notify
 
 final class EditProtectionUITests: XCTestCase {
     private let timeout: TimeInterval = 15
+    private let interruption = "Your changes weren't saved. Unblock all apps, then try again."
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -111,10 +112,11 @@ final class EditProtectionUITests: XCTestCase {
         visible(app.staticTexts["Test Group"]).tap()
         visible(app.cells.buttons.firstMatch).tap()
         submitRepairAsBlockStarts(app, request: request)
-        visible(app.staticTexts["Couldn't update your block. Try again."])
+        visible(app.staticTexts[interruption])
 
         unblockAll(app)
         app.mainTab("Groups").tap()
+        visible(app.staticTexts["Your changes weren't saved. Tap to try again."])
         visible(app.staticTexts["Test Group"]).tap()
         visible(app.buttons["Done"]).tap()
         visible(app.buttons["group.blockButton"])
@@ -131,7 +133,7 @@ final class EditProtectionUITests: XCTestCase {
         XCUIDevice.shared.press(.home)
         app.activate()
         XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout: timeout))
-        visible(app.staticTexts["Couldn't update your block. Try again."])
+        visible(app.staticTexts[interruption])
 
         unblockAll(app)
         app.mainTab("Groups").tap()
@@ -149,15 +151,17 @@ final class EditProtectionUITests: XCTestCase {
         visible(app.staticTexts["Test Schedule"]).tap()
         visible(app.buttons["customDomains.row.example.com"]).tap()
         submitRepairAsBlockStarts(app, request: request)
+        visible(app.staticTexts[interruption])
 
         unblockAll(app)
         app.mainTab("Schedules").tap()
         let schedule = app.staticTexts["Test Schedule"]
         visible(app.staticTexts["OFF"])
+        let retry = visible(app.staticTexts["Your changes weren't saved. Tap to try again."])
         visible(schedule).tap()
         let done = app.buttons["Done"]
         XCTAssertTrue(visible(done).isEnabled)
-        visible(app.staticTexts["Couldn't update this schedule right now. Try again."])
+        XCTAssertFalse(retry.exists)
         app.buttons["Cancel"].tap()
         visible(schedule).tap()
         XCTAssertFalse(visible(done).isEnabled)
