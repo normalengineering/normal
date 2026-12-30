@@ -245,7 +245,7 @@ struct BlockingMigrationTests {
 
     @Test(arguments: [55, 65])
     func lostClockCorrectionKeepsTheOriginalDeadline(minutesAfterNine: Int) throws {
-        let h = BlockingHarness(mainApps: [1, 2])
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["news.com"])
         h.settings.blockAllPreventsAppDelete = true
         legacyShields(h, apps: [1], deny: true)
         try legacyTimedUnblock(h, apps: [1, 2], group: false, endDate: h.at(10, 30), preventsAppDelete: true, startDate: h.at(10))
@@ -256,8 +256,10 @@ struct BlockingMigrationTests {
         h.store.timedUnblocks = original
         h.store.manualBlockState = try PropertyListDecoder().decode(ManualBlockState.self, from: history)
         let retry = h.at(9).addingTimeInterval(Double(minutesAfterNine * 60))
+        h.passTime(to: retry)
         let timer = try #require(h.timedUnblock.activeStoredMainTimer(at: retry))
         #expect(timer.effectiveStartDate < h.at(9, 55))
+        try #require(h.updateMain(domains: ["news.com", "added.com"]))
         h.wake(at: retry)
         #expect(h.blocked == h.apps(1))
         #expect(h.appDeletionBlocked)
