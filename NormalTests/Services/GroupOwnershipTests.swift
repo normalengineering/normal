@@ -63,6 +63,7 @@ struct GroupOwnershipTests {
         try h.edit(group, apps: [], domains: ["www.example.com"])
         try #require(h.updateMain(apps: []))
         #expect(h.blockedDomains.isEmpty)
+        #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .unblocked)
 
         _ = try #require(
             ShieldReconciler.reconcile(
