@@ -537,7 +537,8 @@ struct ScheduleActivationCorrection: Codable {
     static func forUnblock(_ schedules: [ScheduleDTO], migratedAt: Date?, at date: Date) -> [UUID: Self] {
         var corrections: [UUID: Self] = [:]
         for schedule in schedules where schedule.isEnabled != false {
-            guard schedule.effectiveActivation(migratedAt: migratedAt) > date,
+            let activation = schedule.effectiveActivation(migratedAt: migratedAt)
+            guard activation > date || (schedule.startsAfter ?? .distantPast) > date,
                 let start = schedule.latestStart(atOrBefore: date)
             else { continue }
             corrections[schedule.id] = Self(original: schedule.activatedAt, windowStart: start)

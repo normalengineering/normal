@@ -453,17 +453,19 @@ struct InterruptedEditTests {
     }
 
     enum Activation: CaseIterable {
-        case timed, permanent, editedPermanent, migratedPermanent
+        case timed, permanent, editedPermanent, migratedPermanent, migratedTimed
     }
 
     private func activateWork(_ activation: Activation) throws {
         h.passTime(to: h.at(9, 10))
         let startHour = activation == .editedPermanent ? 10 : 9
-        let work = try h.addSchedule([2], from: (startHour, 0), minutes: 120, block: true, timed: activation == .timed)
+        let timed = activation == .timed || activation == .migratedTimed
+        let work = try h.addSchedule([2], from: (startHour, 0), minutes: 120, block: true, timed: timed)
         if activation == .editedPermanent { try h.update(work) { $0.startHour = 9 } }
         try persist(work)
-        if activation == .migratedPermanent {
-            h.store.schedules = [try #require(work.toDTO())]
+        if activation == .migratedPermanent || activation == .migratedTimed {
+            let cutoff = timed ? h.clock.now : nil
+            h.store.schedules = [try #require(work.toDTO(startsAfter: cutoff))]
             h.store.manualBlockState?.migratedAt = h.clock.now
         }
     }
@@ -483,8 +485,8 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
-    @Test(arguments: [Activation.permanent, .editedPermanent])
-    func aRollbackBeforeWorkKeepsTheNextPermanentStart(_ activation: Activation) throws {
+    @Test(arguments: [Activation.permanent, .editedPermanent, .migratedTimed])
+    func aRollbackBeforeWorkKeepsTheNextStart(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try activateWork(activation)
         h.passTime(to: h.at(8, 55))
