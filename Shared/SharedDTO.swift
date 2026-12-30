@@ -24,7 +24,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
         encodedCustomDomains ?? []
     }
 
-    let startDate: Date?
+    var startDate: Date?
 
     private static let maxDuration: TimeInterval = 24 * 60 * 60
 
