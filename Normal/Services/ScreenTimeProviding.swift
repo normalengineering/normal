@@ -23,11 +23,10 @@ protocol ScreenTimeProviding: AnyObject {
     func block(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func updateMainList(
-        from old: FamilyActivitySelection,
-        customDomains oldDomains: [String],
-        to new: FamilyActivitySelection,
-        customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
+        from old: SelectionConstraint,
+        to new: SelectionConstraint,
+        mainUnblockStart: Date?,
+        at date: Date
     ) -> Bool
     @discardableResult
     func preserveSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool

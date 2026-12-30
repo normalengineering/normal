@@ -26,6 +26,12 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
 
     let startDate: Date?
 
+    private static let maxDuration: TimeInterval = 24 * 60 * 60
+
+    var effectiveStartDate: Date {
+        startDate ?? storedEndDate.addingTimeInterval(-Self.maxDuration)
+    }
+
     private enum CodingKeys: String, CodingKey {
         case id, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
         case storedEndDate = "endDate"

@@ -105,6 +105,17 @@ final class BlockingHarness {
         scheduleService.registerAll(schedules, screenTimeService: screenTime)
     }
 
+    @discardableResult
+    func updateMain(apps: [UInt8]? = nil, domains: [String]? = nil) -> Bool {
+        let selection = apps.map { TokenFixtures.selection(apps: $0) } ?? main.selection
+        let domains = domains ?? main.customDomains
+        return editor.save(main, selection: selection, domains: domains, settings: settings)
+    }
+
+    var editor: MainSelectionEditor {
+        MainSelectionEditor(screenTime: screenTime, timers: timedUnblock)
+    }
+
     func blockAll() {
         _ = BlockActions.blockAll(
             mainSelection: main,

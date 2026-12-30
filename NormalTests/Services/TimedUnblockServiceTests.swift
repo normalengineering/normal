@@ -169,22 +169,9 @@ struct TimedUnblockServiceTests {
         #expect(service.activeUnblockStartDates()[TimedUnblockService.mainID] == start)
     }
 
-    @Test func updatingSelectionKeepsOriginalStartDate() throws {
+    @Test func editingGroupPreservesTimerStart() throws {
         let (service, _, store) = makeService()
         let groupId = UUID()
-        try service.startMain(
-            duration: .oneHour,
-            selection: FamilyActivitySelection(),
-            screenTimeService: FakeScreenTimeService()
-        )
-        let mainStart = try #require(store.timedUnblocks.first?.startDate)
-
-        _ = service.updateMainSelection(FamilyActivitySelection(), customDomains: ["x.com"], screenTimeService: FakeScreenTimeService())
-
-        let updated = try #require(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
-        #expect(updated.startDate == mainStart)
-        #expect(updated.customDomains == ["x.com"])
-
         try service.startGroup(
             duration: .oneHour,
             groupId: groupId,
@@ -326,20 +313,41 @@ struct TimedUnblockServiceTests {
         #expect(store.timedUnblocks.isEmpty)
     }
 
-    @Test func updateMainSelectionPreservesEndDate() throws {
-        let (service, _, store) = makeService()
-        let screenTime = FakeScreenTimeService()
+    @Test func editingMainSelectionKeepsALegacyBreakUntilItsDeadline() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let yesterday = h.at(10)
+        let deadline = yesterday.addingTimeInterval(.hours(24))
+        h.passTime(to: yesterday.addingTimeInterval(0.3))
+        h.blockAll()
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: h.main.selection.toData(),
+                endDate: deadline.addingTimeInterval(0.6),
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false
+            )
+        ]
 
-        try service.startMain(
-            duration: .oneHour,
-            selection: FamilyActivitySelection(),
-            screenTimeService: screenTime
-        )
-        let originalEnd = store.timedUnblocks.first?.endDate
+        h.wake(at: deadline.addingTimeInterval(-60))
+        try #require(h.updateMain(apps: [1]))
+        #expect(h.blocked.isEmpty)
+        h.wake(at: deadline)
+        #expect(h.blocked == h.apps(1))
+    }
 
-        _ = service.updateMainSelection(FamilyActivitySelection(), screenTimeService: FakeScreenTimeService())
+    @Test func editingWebsitesPreservesBothTimerBoundaries() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.oneHour)
+        h.passTime(to: h.at(9, 20))
 
-        #expect(store.timedUnblocks.first?.endDate == originalEnd)
+        #expect(h.updateMain(domains: ["second.com"]))
+        let updated = try #require(h.store.timedUnblocks.first)
+        #expect(updated.startDate == h.at(9))
+        #expect(updated.endDate == h.at(10))
+        #expect(updated.customDomains == ["second.com"])
     }
 
     @Test func restoresActiveUnblocksFromStore() throws {
