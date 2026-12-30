@@ -500,9 +500,10 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
-    @Test func aVerifiedSaveAtTheEditedStartKeepsTheBlock() throws {
+    @Test(arguments: [Activation.editedPermanent, .migratedTimed])
+    func aVerifiedSaveAtTheScheduledStartKeepsTheBlock(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        try activateWork(.editedPermanent)
+        try activateWork(activation)
         h.passTime(to: h.at(9))
         try saveVerifiedReplacement()
 
