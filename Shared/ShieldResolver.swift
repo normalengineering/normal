@@ -336,18 +336,37 @@ nonisolated enum ShieldResolver {
         restored.applications.subtract(current.applications)
         restored.webDomains.subtract(current.webDomains)
         restored.categories.subtract(current.categories)
-        restored.customDomains.subtract(current.customDomains)
 
         var state = ManualBlockState()
         state.migratedAt = date
         let shieldedSince = scheduleOverrideActive ? (scheduleOverrideSince ?? date) : .distantPast
         state.blockAll(current.selection, customDomains: Array(current.customDomains), at: shieldedSince)
-        state.block(restored.selection, customDomains: Array(restored.customDomains), at: .distantPast)
+        let shieldedDomains = state.customDomains.blockedTokens
+        restored.customDomains.subtract(shieldedDomains)
+
+        func restoreBlock(_ selection: FamilyActivitySelection, normalizedDomains: Set<String>, at date: Date) {
+            state.block(selection, customDomains: [], at: date)
+            state.customDomains.set(normalizedDomains, blocked: true, at: date)
+        }
+
+        restoreBlock(restored.selection, normalizedDomains: restored.customDomains, at: .distantPast)
+        let activeBreaks = timedUnblocks.compactMap { claim(for: $0, at: date) }
+        for timer in activeBreaks.sorted(by: { $0.date < $1.date }) where timer.date > shieldedSince {
+            var overlap = current.selection
+            var domains = shieldedDomains
+            if !timer.coversEverything {
+                overlap.applicationTokens.formIntersection(timer.selection.applicationTokens)
+                overlap.webDomainTokens.formIntersection(timer.selection.webDomainTokens)
+                overlap.categoryTokens.formIntersection(timer.selection.categoryTokens)
+                domains.formIntersection(timer.customDomains)
+            }
+            restoreBlock(overlap, normalizedDomains: domains, at: timer.date)
+        }
         let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
             !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
         }
         if let deny = current.denyAppRemoval {
-            state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: .distantPast)
+            state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: deny ? date : .distantPast)
         } else if mainUnblockLiftsAppDeletion {
             state.setAppDeletionBlocked(true, at: .distantPast)
         }
