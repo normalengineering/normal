@@ -428,6 +428,33 @@ struct InterruptedEditTests {
         )
     }
 
+    @Test func aRecoveredVerifiedSaveBeatsADelayedStartAfterUpgrade() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
+        try persist(work)
+        let started = try ScheduleDTO(
+            id: work.id, name: work.name, selectionData: work.selection.toData(),
+            startHour: 9, startMinute: 0, durationMinutes: 60, weekdays: work.weekdays,
+            shouldBlock: true, isTimed: true, activatedAt: h.at(9)
+        )
+        h.store.scheduleOverrideActive = true
+        h.store.manualBlockState = nil
+        h.store.schedules = [started]
+        h.passTime(to: h.at(9, 1))
+        h.blockAll()
+        try #require(h.blocked == h.apps(1, 2))
+        let next = relaunchSnapshot()
+        next.store.scheduleOverrideActive = true
+        try saveVerifiedReplacement()
+        try reopen(next, at: h.at(9, 2))
+
+        next.store.schedules = [started]
+        next.wake(at: h.at(9, 3))
+        #expect(next.blocked.isEmpty)
+        next.wake(at: h.at(9, 1, dayOffset: 1))
+        #expect(next.blocked == next.apps(2))
+    }
+
     @Test(arguments: [false, true])
     func anInterruptedVerifiedEditOnlyReleasesASavedChangeAtItsOriginalTime(committed: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
