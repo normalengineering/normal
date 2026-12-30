@@ -51,6 +51,25 @@ struct TimedUnblockServiceTests {
         #expect(h.activity.monitoredActivityNames.contains(SharedConstants.reblockHeartbeatActivityName))
     }
 
+    @Test func failedMigrationKeepsTheExistingBreakAndMonitor() throws {
+        let (service, activity, store) = makeService()
+        let screenTime = FakeScreenTimeService()
+        let groupID = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
+        try service.startGroup(duration: .fifteenMinutes, groupId: groupID, selection: selection, screenTimeService: screenTime)
+        let timer = try #require(store.timedUnblocks.first)
+        let group = DeviceActivityName(timer.activityName)
+        let expiry = try #require(activity.registeredSchedule(for: group))
+        screenTime.reconcileResult = false
+
+        #expect(throws: BlockActionError.reconciliationFailed) {
+            try service.startMain(duration: .oneHour, selection: selection, screenTimeService: screenTime)
+        }
+        #expect(store.timedUnblocks == [timer])
+        #expect(activity.registeredSchedule(for: group) == expiry)
+        #expect(!activity.monitoredActivityNames.contains(SharedConstants.mainTimedUnblockActivityName))
+    }
+
     private struct RegistrationFailed: Error {}
 
     @Test func startMainRegistrationFailureLeavesShieldsAndGroupUnblocks() throws {
