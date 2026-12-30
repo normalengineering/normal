@@ -131,7 +131,9 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
     }
 
     mutating func unblockAll(at date: Date, matching original: Self) {
-        if baseline == original.baseline { baseline = ManualEntry(isBlocked: false, date: date) }
+        if baseline == original.baseline {
+            baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: false)
+        }
         entries = entries.filter { token, entry in
             let saved = original.entries[token]
             return saved?.date != entry.date || saved?.isBlocked != entry.isBlocked
