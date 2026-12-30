@@ -6,6 +6,10 @@ import WidgetKit
 import os
 
 final class NormalMonitor: DeviceActivityMonitor {
+    private enum Callback: String {
+        case intervalDidStart, intervalDidEnd, eventDidReachThreshold, eventWillReachThresholdWarning
+    }
+
     private let sharedStore = SharedStore()
     private let store = ManagedSettingsStore()
     private let limitStore = ManagedSettingsStore(named: .dailyLimits)
@@ -20,13 +24,13 @@ final class NormalMonitor: DeviceActivityMonitor {
         }
         let center = DeviceActivityCenter()
         repairDailyLimits(after: activity, center: center)
-        reconcile("intervalDidStart", activity: activity.rawValue, center: center)
+        reconcile(.intervalDidStart, activity: activity.rawValue, center: center)
     }
 
     override func intervalDidEnd(for activity: DeviceActivityName) {
         let center = DeviceActivityCenter()
         repairDailyLimits(after: activity, center: center)
-        reconcile("intervalDidEnd", activity: activity.rawValue, center: center)
+        reconcile(.intervalDidEnd, activity: activity.rawValue, center: center)
     }
 
     override func eventDidReachThreshold(
@@ -34,7 +38,7 @@ final class NormalMonitor: DeviceActivityMonitor {
         activity _: DeviceActivityName
     ) {
         sharedStore.enforceUsageThreshold(eventName: event.rawValue, apply: limitStore.applyDailyLimits)
-        reconcile("eventDidReachThreshold", activity: event.rawValue)
+        reconcile(.eventDidReachThreshold, activity: event.rawValue)
     }
 
     override func eventWillReachThresholdWarning(
@@ -44,7 +48,7 @@ final class NormalMonitor: DeviceActivityMonitor {
         if let limit = sharedStore.recordUsageCallback(.warning, eventName: event.rawValue) {
             CallbackLog.record("monitor usage limit \(limit.minutesPerDay) min: warning")
         }
-        reconcile("eventWillReachThresholdWarning", activity: event.rawValue)
+        reconcile(.eventWillReachThresholdWarning, activity: event.rawValue)
     }
 
     private func repairDailyLimits(after activity: DeviceActivityName, center: DeviceActivityCenter) {
@@ -55,12 +59,12 @@ final class NormalMonitor: DeviceActivityMonitor {
     }
 
     private func reconcile(
-        _ callback: String,
+        _ callback: Callback,
         activity: String,
         center: DeviceActivityCenter = DeviceActivityCenter()
     ) {
         guard Self.dailyLimitRepairs.withLock({ $0 }) == 0 else {
-            CallbackLog.record("monitor \(callback) \(label(for: activity)): skipped while daily limits are re-registered")
+            CallbackLog.record("monitor \(callback.rawValue) \(label(for: activity)): skipped while daily limits are re-registered")
             return
         }
         let before = store.currentShields()
@@ -70,7 +74,8 @@ final class NormalMonitor: DeviceActivityMonitor {
                 notifyApp: true,
                 sharedStore: sharedStore,
                 shields: store,
-                monitoredActivities: Set(center.activities.map(\.rawValue))
+                monitoredActivities: Set(center.activities.map(\.rawValue)),
+                startingActivity: callback == .intervalDidStart ? activity : nil
             )
         else { return }
         if plan.differs(from: before)
@@ -81,7 +86,7 @@ final class NormalMonitor: DeviceActivityMonitor {
             WidgetCenter.shared.reloadAllTimelines()
         }
         CallbackLog.record(
-            "monitor \(callback) \(label(for: activity)): "
+            "monitor \(callback.rawValue) \(label(for: activity)): "
                 + "[shields \(summary(before)) -> \(summary(plan))]"
         )
     }

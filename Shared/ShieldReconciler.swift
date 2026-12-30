@@ -17,17 +17,30 @@ nonisolated enum ShieldReconciler {
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
+        startingActivity: String? = nil,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
         let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
-            let schedules = sharedStore.loadSchedules()
-                .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             var timedUnblocks = sharedStore.loadTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
-
             let saved = sharedStore.loadManualBlockState()
+            var stored = sharedStore.loadSchedules()
+            let needsRecovery = saved == nil || stored.contains { $0.isEnabled == nil }
+            let overrideActive = needsRecovery && sharedStore.isScheduleOverrideActive()
+            let overrideSince = overrideActive ? sharedStore.loadScheduleOverrideSince() : nil
+            if overrideActive, overrideSince == nil {
+                let start = startingActivity.flatMap { monitoredActivities.contains($0) ? $0 : nil }
+                var changed = false
+                for index in stored.indices {
+                    if stored[index].recoverUndatedOverride(at: saved?.migratedAt ?? date, startingActivity: start, now: date) {
+                        changed = true
+                    }
+                }
+                if changed { sharedStore.saveSchedules(stored) }
+            }
+            let schedules = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             if saved == nil {
                 let futureStarts = timedUnblocks.indices.filter { timedUnblocks[$0].effectiveStartDate >= date }
                 if !futureStarts.isEmpty {
@@ -42,10 +55,18 @@ nonisolated enum ShieldReconciler {
                     shielded: current,
                     enabledSchedules: schedules,
                     timedUnblocks: timedUnblocks,
-                    scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
-                    scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
+                    scheduleOverrideActive: overrideActive,
+                    scheduleOverrideSince: overrideSince,
                     at: date
                 )
+            if overrideActive, overrideSince == nil, let migration = manual.migratedAt,
+                !schedules.isEmpty, schedules.allSatisfy({ $0.isEnabled == nil })
+            {
+                manual.applications.clearMigrationBaseline(at: migration)
+                manual.webDomains.clearMigrationBaseline(at: migration)
+                manual.categories.clearMigrationBaseline(at: migration)
+                manual.customDomains.clearMigrationBaseline(at: migration)
+            }
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)
             }

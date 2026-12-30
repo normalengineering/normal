@@ -396,7 +396,8 @@ final class ScheduleService {
             isTimed: previous.isTimed,
             customDomains: keptDomains,
             isEnabled: previous.isEnabled,
-            activatedAt: previous.activatedAt
+            activatedAt: previous.activatedAt,
+            startsAfter: previous.startsAfter
         )
     }
 
