@@ -191,10 +191,8 @@ struct GroupFormSheet: View {
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
         guard !editState.isBlocked else { return nil }
         return { offsets in
-            guard !editState.isBlocked else { return }
-            for index in offsets {
-                modelContext.delete(groupKeys[index])
-            }
+            let keys = groupKeys
+            if !$editState.delete(offsets.map { keys[$0] }) { unblockAlert = .updateFailed }
         }
     }
 
@@ -299,6 +297,7 @@ struct GroupFormSheet: View {
                 BlockActions.saveGroupSelection(
                     items,
                     for: group,
+                    name: trimmed,
                     insertingInto: isNew ? modelContext : nil,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
@@ -308,10 +307,14 @@ struct GroupFormSheet: View {
                 unblockAlert = .updateFailed
                 return
             }
+        } else if group.name != trimmed {
+            guard $editState.rename(group, to: trimmed) else {
+                unblockAlert = .updateFailed
+                return
+            }
         } else {
             group.lastUpdated = .now
         }
-        group.name = trimmed
         group.durationOverride = durationOverride
         group.keyOverride = keyOverride
         didSave = true

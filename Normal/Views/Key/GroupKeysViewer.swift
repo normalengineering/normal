@@ -2,9 +2,8 @@ import SwiftData
 import SwiftUI
 
 struct GroupKeysViewer: View {
-    @Environment(\.modelContext) private var modelContext
     @EditAccess private var editState
-    @Environment(ScreenTimeService.self) private var screenTimeService
+    @State private var keySaveFailed = false
 
     @Query(filter: #Predicate<Key> { $0.groupID != nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var groupKeys: [Key]
@@ -29,6 +28,7 @@ struct GroupKeysViewer: View {
                 }
             }
         }
+        .keySaveAlert($keySaveFailed)
         .navigationTitle("Group Keys")
         .navigationBarTitleDisplayMode(.inline)
         .editProtectionBar(editState, unblockAllMessage: BlockedMessage.deleteKeys)
@@ -44,12 +44,6 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
-            return
-        }
-        for index in offsets {
-            modelContext.delete(keys[index])
-        }
+        keySaveFailed = !$editState.delete(offsets.map { keys[$0] })
     }
 }

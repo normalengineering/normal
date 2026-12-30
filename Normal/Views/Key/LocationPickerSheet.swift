@@ -5,7 +5,6 @@ import SwiftUI
 
 struct LocationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
@@ -22,6 +21,7 @@ struct LocationPickerSheet: View {
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var permissionDenied = false
     @State private var inspectedKey: Key?
+    @State private var keySaveFailed = false
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
         if editState.isBlocked {
@@ -88,6 +88,7 @@ struct LocationPickerSheet: View {
                     deleteDisabledReason: deleteDisabledReason(for: key),
                     onDelete: { delete(key) }
                 )
+                .keySaveAlert($keySaveFailed)
             }
             .task(initialResolve)
         }
@@ -148,7 +149,10 @@ struct LocationPickerSheet: View {
             screenTimeService.notifyUpdate()
             return
         }
-        modelContext.delete(key)
+        guard $editState.delete([key]) else {
+            keySaveFailed = true
+            return
+        }
         inspectedKey = nil
     }
 

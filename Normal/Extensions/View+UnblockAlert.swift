@@ -40,6 +40,12 @@ enum UnblockAlert {
 }
 
 extension View {
+    func keySaveAlert(_ presented: Binding<Bool>) -> some View {
+        alert("Couldn't Save", isPresented: presented) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
     func unblockAlert(_ alert: Binding<UnblockAlert?>) -> some View {
         self.alert(
             alert.wrappedValue?.title ?? "",

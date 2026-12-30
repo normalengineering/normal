@@ -3,8 +3,10 @@ import SwiftUI
 
 @propertyWrapper
 struct EditAccess: DynamicProperty {
+    @Environment(\.modelContext) private var modelContext
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(EditSessionService.self) private var editSessionService
+    @Environment(TimedUnblockService.self) private var timedUnblockService
     @Query private var allSettings: [Settings]
     @Query private var keys: [Key]
 
@@ -20,6 +22,13 @@ struct EditAccess: DynamicProperty {
             keys: keys,
             activeShieldCount: screenTimeService.activeShieldCount(),
             purpose: purpose
+        )
+    }
+
+    var projectedValue: ModelEdits {
+        ModelEdits(
+            context: modelContext, screenTime: screenTimeService, timers: timedUnblockService,
+            hasEditAccess: { !wrappedValue.isBlocked }
         )
     }
 }

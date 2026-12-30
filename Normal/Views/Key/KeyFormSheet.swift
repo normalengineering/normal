@@ -10,7 +10,6 @@ struct CapturedLocation: Equatable {
 
 struct KeyFormSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(QRService.self) private var qrService
     @EditAccess private var editState: EditProtectionState
     @Environment(ScreenTimeService.self) private var screenTimeService
@@ -32,6 +31,7 @@ struct KeyFormSheet: View {
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
     @State private var didSave = false
+    @State private var keySaveFailed = false
 
     private var isNew: Bool {
         existing == nil
@@ -187,6 +187,7 @@ struct KeyFormSheet: View {
                 isPresented: $showDeleteConfirmation,
                 onDelete: deleteKey
             )
+            .keySaveAlert($keySaveFailed)
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -215,12 +216,11 @@ struct KeyFormSheet: View {
 
     private func deleteKey() {
         guard let existing else { return }
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
+        guard Key.canDelete(existing, in: keys) else { return }
+        guard $editState.delete([existing]) else {
+            keySaveFailed = true
             return
         }
-        guard Key.canDelete(existing, in: keys) else { return }
-        modelContext.delete(existing)
         dismiss()
     }
 
@@ -232,38 +232,43 @@ struct KeyFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        didSave = true
+        let saved: Bool
         if let existing {
-            existing.name = trimmed
+            saved = $editState.rename(existing, to: trimmed)
         } else {
             let peers = keys.filter { $0.groupID == groupID }
             let nextIndex = SortIndexing.nextIndex(after: peers, sortIndex: \.sortIndex)
+            let key: Key
             switch keyType {
             case .nfc, .qr:
                 guard let rawValue = scannedKeyId else { return }
-                modelContext.insert(
-                    Key(
-                        name: trimmed,
-                        type: keyType,
-                        rawValue: rawValue,
-                        scanKind: scannedKind,
-                        sortIndex: nextIndex,
-                        groupID: groupID
-                    ))
+                key = Key(
+                    name: trimmed,
+                    type: keyType,
+                    rawValue: rawValue,
+                    scanKind: scannedKind,
+                    sortIndex: nextIndex,
+                    groupID: groupID
+                )
             case .location:
                 guard let captured = capturedLocation else { return }
-                modelContext.insert(
-                    Key(
-                        name: trimmed,
-                        latitude: captured.latitude,
-                        longitude: captured.longitude,
-                        radiusMeters: captured.radiusMeters,
-                        radiusKind: captured.kind,
-                        sortIndex: nextIndex,
-                        groupID: groupID
-                    ))
+                key = Key(
+                    name: trimmed,
+                    latitude: captured.latitude,
+                    longitude: captured.longitude,
+                    radiusMeters: captured.radiusMeters,
+                    radiusKind: captured.kind,
+                    sortIndex: nextIndex,
+                    groupID: groupID
+                )
             }
+            saved = $editState.insert(key)
         }
+        guard saved else {
+            keySaveFailed = true
+            return
+        }
+        didSave = true
         dismiss()
     }
 }
