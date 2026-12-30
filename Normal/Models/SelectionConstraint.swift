@@ -11,8 +11,12 @@ struct SelectionConstraint: Equatable {
         customDomainsEnabled ? customDomains : []
     }
 
+    var savedDomains: Set<String> {
+        Set(customDomains.compactMap(DomainNormalizer.normalize))
+    }
+
     var domains: Set<String> {
-        Set(effectiveCustomDomains.compactMap(DomainNormalizer.normalize))
+        customDomainsEnabled ? savedDomains : []
     }
 
     var isEmpty: Bool { selection.isEmpty && domains.isEmpty }
