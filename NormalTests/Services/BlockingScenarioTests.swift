@@ -475,18 +475,25 @@ struct BlockingScenarioTests {
         #expect(h.blockedDomains.isEmpty)
     }
 
-    @Test func everyActionAndWakeUpWritesTheSameResultTwice() throws {
-        let h = BlockingHarness()
-        h.blockAll()
+    @Test func openingTheAppPreservesTheBlocksAtEachScheduleBoundary() throws {
+        let h = BlockingHarness(mainApps: [1, 2, 3, 4])
         try h.addSchedule([1], from: (12, 0), minutes: 180, block: false)
         try h.addSchedule([4], from: (13, 0), minutes: 60, block: true)
+        h.blockGroup(h.group([1, 2, 3]))
 
-        for minute in stride(from: 0, through: 24 * 60, by: 7) {
-            let time = h.at(0).addingTimeInterval(TimeInterval(minute * 60))
+        let transitions = [
+            (11, h.apps(1, 2, 3)),
+            (12, h.apps(2, 3)),
+            (13, h.apps(2, 3, 4)),
+            (14, h.apps(2, 3)),
+            (15, h.apps(1, 2, 3)),
+        ]
+        for (hour, expected) in transitions {
+            let time = h.at(hour)
             h.wake(at: time)
-            let first = h.blocked
+            #expect(h.blocked == expected, "Monitor at \(hour):00")
             h.openApp(at: time)
-            #expect(h.blocked == first)
+            #expect(h.blocked == expected, "Reopen at \(hour):00")
         }
     }
 
