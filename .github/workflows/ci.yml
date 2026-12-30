@@ -70,12 +70,15 @@ jobs:
             exit "$status"
           } | xcbeautify --renderer github-actions --report junit
 
-      - name: Combine results and verify the Live Activity test ran
+      - name: Combine results and verify both test groups ran
         id: combined
         if: ${{ !cancelled() }}
         run: |
+          set -o pipefail
           xcrun xcresulttool merge --output-path TestResults.xcresult Unit.xcresult Activity.xcresult
-          xcrun xcresulttool get test-results summary --path Activity.xcresult | jq -e '.passedTests > 0'
+          for bundle in Unit.xcresult Activity.xcresult; do
+            xcrun xcresulttool get test-results summary --path "$bundle" | jq -e '.passedTests > 0'
+          done
 
       - name: Summarize results
         if: ${{ !cancelled() }}
