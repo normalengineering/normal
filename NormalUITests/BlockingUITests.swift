@@ -520,7 +520,10 @@ final class BlockingUITests: XCTestCase {
         require(keyRow, "Unblocking the group should ask for a key")
         keyRow.tap()
 
-        require(app.alerts["Couldn't Unblock"], "A failed group unblock should say so")
+        let alert = app.alerts["Couldn't Unblock"]
+        require(alert, "A failed group unblock should say so")
+        alert.buttons["OK"].tap()
+        require(unblockButton, "The group should stay blocked after a failed unblock")
     }
 
     func testFailedUnlockLinkShowsError() throws {
