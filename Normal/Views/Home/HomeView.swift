@@ -67,14 +67,13 @@ struct HomeView: View {
                 }
             }
             .activeEditSessionBar()
-            .protectedAction($authAction, defaultKeyType: settings.defaultKeyType)
+            .protectedAction($authAction, alert: $unblockAlert, defaultKeyType: settings.defaultKeyType)
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { timing in
                     recordUnblockForReview()
                     unblockAlert = UnblockAlert(timing)
                 }
             }
-            .unblockAlert($unblockAlert)
             .navigationTitle("Home")
             .settingsToolbar()
         }

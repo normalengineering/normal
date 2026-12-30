@@ -454,9 +454,7 @@ final class BlockingUITests: XCTestCase {
         require(keyRow, "Unblock should require choosing the registered key")
         keyRow.tap()
 
-        let alert = app.alerts["Couldn't Unblock"]
-        require(alert, "A failed unblock should say so")
-        alert.buttons["OK"].tap()
+        dismissUnblockFailure(app)
         require(app.buttons["home.unblockAll"], "Apps should stay blocked")
     }
 
@@ -520,7 +518,8 @@ final class BlockingUITests: XCTestCase {
         require(keyRow, "Unblocking the group should ask for a key")
         keyRow.tap()
 
-        require(app.alerts["Couldn't Unblock"], "A failed group unblock should say so")
+        dismissUnblockFailure(app)
+        require(unblockButton, "The group should stay blocked after a failed unblock")
     }
 
     func testFailedUnlockLinkShowsError() throws {
@@ -534,13 +533,14 @@ final class BlockingUITests: XCTestCase {
         confirmBypass(app)
         require(app.buttons["group.unblockButton"], "Group should be blocked")
 
-        app.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600&key=QR")))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600&key=QR")))
 
-        require(app.alerts["Couldn't Unblock"], "A failed unlock from a link should say so")
+        dismissUnblockFailure(app)
+        require(app.buttons["group.unblockButton"], "The failed link should leave the group blocked")
     }
 
     func testUnlockLinkDuringBypassConfirmationFallsBackToKeySelection() throws {
-        let app = launch(["-uiTestSeedGroupKey"])
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestTimedUnblockFails"])
         let groupID = "6E0A1C9B-2D4F-4B7A-9C3E-5F8D1A2B3C4D"
 
         app.open(try XCTUnwrap(URL(string: "normal://block?group=\(groupID)")))
@@ -550,12 +550,21 @@ final class BlockingUITests: XCTestCase {
         let confirm = app.buttons["keySelect.confirmBlockWithoutKey"]
         require(confirm, "Bypass confirmation should appear")
 
-        app.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600")))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600")))
 
         XCTAssertTrue(confirm.waitForNonExistence(timeout: timeout), "Unlock link should dismiss the bypass confirmation")
         require(app.buttons["keySelect.row.QR"], "Unlock link should ask for a key")
         XCTAssertFalse(bypass.exists, "Unlock should not offer a keyless path")
         XCTAssertTrue(app.buttons["group.blockButton"].exists, "Group state should be untouched")
+
+        app.buttons["keySelect.row.QR"].tap()
+        dismissUnblockFailure(app)
+    }
+
+    private func dismissUnblockFailure(_ app: XCUIApplication) {
+        let alert = app.alerts["Couldn't Unblock"]
+        require(alert, "A failed unblock should say so")
+        alert.buttons["OK"].tap()
     }
 
     func testUnlockLinkWithQRKeySkipsKeyPicker() throws {
@@ -569,7 +578,7 @@ final class BlockingUITests: XCTestCase {
         confirmBypass(app)
         require(app.buttons["group.unblockButton"], "Group should be blocked")
 
-        app.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600&key=QR")))
+        XCUIDevice.shared.system.open(try XCTUnwrap(URL(string: "normal://unlock?group=\(groupID)&duration=3600&key=QR")))
 
         require(app.buttons["Block Now"], "A requested QR key should scan without waiting on the key picker")
     }
