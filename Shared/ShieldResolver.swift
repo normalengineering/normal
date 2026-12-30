@@ -303,6 +303,10 @@ nonisolated enum ShieldResolver {
         return plan
     }
 
+    static func lastLegacyInstant(before migration: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: migration.timeIntervalSinceReferenceDate.nextDown)
+    }
+
     static func migratedManualState(
         shielded current: ShieldPlan,
         enabledSchedules: [ScheduleDTO],
@@ -350,8 +354,12 @@ nonisolated enum ShieldResolver {
         }
 
         restoreBlock(restored.selection, normalizedDomains: restored.customDomains, at: .distantPast)
-        let activeBreaks = timedUnblocks.compactMap { claim(for: $0, at: date) }
-        for timer in activeBreaks.sorted(by: { $0.date < $1.date }) where timer.date > shieldedSince {
+        if shieldedSince >= date {
+            restoreBlock(current.selection, normalizedDomains: shieldedDomains, at: lastLegacyInstant(before: date))
+        }
+        for unblock in timedUnblocks.sorted(by: { $0.endDate < $1.endDate }) {
+            let observed = lastLegacyInstant(before: min(date, unblock.endDate))
+            guard observed > shieldedSince, let timer = claim(for: unblock, at: observed) else { continue }
             var overlap = current.selection
             var domains = shieldedDomains
             if !timer.coversEverything {
@@ -360,7 +368,7 @@ nonisolated enum ShieldResolver {
                 overlap.categoryTokens.formIntersection(timer.selection.categoryTokens)
                 domains.formIntersection(timer.customDomains)
             }
-            restoreBlock(overlap, normalizedDomains: domains, at: timer.date)
+            restoreBlock(overlap, normalizedDomains: domains, at: observed)
         }
         let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
             !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
@@ -425,7 +433,7 @@ nonisolated enum ShieldResolver {
             let selection = try? FamilyActivitySelection.fromData(schedule.selectionData)
         else { return nil }
         return Claim(
-            date: max(start, activation),
+            date: max(start, schedule.activatedAt ?? start),
             isBlocked: schedule.shouldBlock,
             isTimedUnblock: false,
             coversEverything: false,

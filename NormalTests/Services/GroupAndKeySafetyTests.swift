@@ -396,15 +396,18 @@ struct GroupAndKeySafetyTests {
             activityCenter: activity,
             clock: { base }
         )
+        var current = ShieldPlan()
+        current.applications = TokenFixtures.selection(apps: [3]).applicationTokens
+        shields.apply(current)
         let groupID = UUID()
         store.timedUnblocks = try [
             TimedUnblockDTO(
                 id: groupID.uuidString,
-                selectionData: TokenFixtures.selection(apps: [1, 2]).toData(),
+                selectionData: TokenFixtures.selection(apps: [1, 2, 3]).toData(),
                 endDate: base.addingTimeInterval(900),
                 activityName: SharedConstants.groupTimedUnblockActivityName(for: groupID),
                 isGroupUnblock: true,
-                startDate: base.addingTimeInterval(-60)
+                startDate: base.addingTimeInterval(60)
             )
         ]
         let timed = TimedUnblockService(
@@ -417,12 +420,14 @@ struct GroupAndKeySafetyTests {
         #expect(
             timed.updateGroupSelection(
                 groupId: groupID,
-                selection: TokenFixtures.selection(apps: [1]),
+                selection: TokenFixtures.selection(apps: [1, 3]),
                 screenTimeService: screenTime
             )
         )
 
         #expect(timed.isGroupUnblockActive(groupId: groupID))
-        #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [2]).applicationTokens)
+        #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [2, 3]).applicationTokens)
+        screenTime.reconcile(at: base.addingTimeInterval(900))
+        #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [1, 2, 3]).applicationTokens)
     }
 }
