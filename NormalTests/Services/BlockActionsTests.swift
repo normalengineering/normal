@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -83,12 +84,12 @@ struct BlockActionsTests {
 
     // MARK: - blockGroup
 
-    @Test func blockGroupAddsToShieldsWhenNoTimedUnblock() {
+    @Test func blockGroupAddsToShieldsWhenNoTimedUnblock() throws {
         let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["x.com"])
 
-        _ = BlockActions.blockGroup(
+        try BlockActions.blockGroup(
             group,
-            settings: makeSettings(customDomains: true),
+            in: SelectionConstraint(selection: FamilyActivitySelection(), customDomains: ["x.com"], customDomainsEnabled: true),
             screenTimeService: screenTime,
             timedUnblockService: makeTimedUnblock()
         )
@@ -100,7 +101,7 @@ struct BlockActionsTests {
 
     @Test func blockGroupCancelsActiveTimedUnblock() throws {
         let timedUnblock = makeTimedUnblock()
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
         try timedUnblock.startGroup(
             duration: .fifteenMinutes,
             groupId: group.id,
@@ -109,9 +110,9 @@ struct BlockActionsTests {
         )
         activity.stopCalls.removeAll()
 
-        _ = BlockActions.blockGroup(
+        try BlockActions.blockGroup(
             group,
-            settings: makeSettings(),
+            in: SelectionConstraint(selection: group.selection, customDomains: [], customDomainsEnabled: false),
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock
         )
@@ -213,7 +214,7 @@ struct BlockActionsTests {
         #expect(foreground.blockCalled == false)
     }
 
-    @Test func emergencyUnblockDisablesSchedules() {
+    @Test func emergencyUnblockDisablesSchedules() throws {
         let schedule = BlockSchedule(
             name: "Work",
             selection: FamilyActivitySelection(),
@@ -224,8 +225,12 @@ struct BlockActionsTests {
             isTimed: true,
             isEnabled: true
         )
+        let container = try InMemoryModelContainer.make(storing: schedule)
         emergencyUnblock(schedules: [schedule])
 
+        let reader = ModelContext(container)
+        let saved = try #require(reader.fetch(FetchDescriptor<BlockSchedule>()).first)
+        #expect(!saved.isEnabled)
         #expect(schedule.isEnabled == false)
         #expect(store.schedules.first?.isEnabled == false)
     }
@@ -251,6 +256,77 @@ struct BlockActionsTests {
         #expect(shield.shieldedLimitIDs.isEmpty)
         #expect(usageLimit.isDayOverridden())
         #expect(activity.monitoredActivityNames.contains(monitor))
+    }
+
+    // MARK: - unblockOrphanedShields
+
+    @Test func unblockOrphanedShieldsRequiresGlobalProof() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["reddit.com"])
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+
+        h.passTime(to: h.at(10))
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: UUID()),
+            settings: h.settings,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock
+        )
+
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains == ["reddit.com"])
+        #expect(h.appDeletionBlocked)
+    }
+
+    @Test func unblockOrphanedShieldsClearsShieldsTimersAndAppDeletion() throws {
+        let h = BlockingHarness(mainApps: [1, 2], customDomains: ["reddit.com"])
+        let group = h.group([1])
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockGroupTimed(group, .fifteenMinutes)
+        #expect(h.blocked == h.apps(2))
+        #expect(h.blockedDomains == ["reddit.com"])
+        #expect(h.appDeletionBlocked)
+        h.activity.stopCalls.removeAll()
+
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: nil),
+            settings: h.settings,
+            screenTimeService: h.screenTime,
+            timedUnblockService: h.timedUnblock
+        )
+
+        #expect(h.blocked.isEmpty)
+        #expect(h.blockedDomains.isEmpty)
+        #expect(!h.appDeletionBlocked)
+        #expect(h.store.timedUnblocks.isEmpty)
+        #expect(
+            h.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
+                .contains(SharedConstants.groupTimedUnblockActivityName(for: group.id))
+        )
+    }
+
+    @Test func unblockOrphanedShieldsThrowsAndKeepsTimersWhenLockUnavailable() throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(10))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        h.store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockActionError.reconciliationFailed) {
+            try BlockActions.unblockOrphanedShields(
+                proof: KeyProof(keyGroupID: nil),
+                settings: h.settings,
+                screenTimeService: h.screenTime,
+                timedUnblockService: h.timedUnblock
+            )
+        }
+        #expect(h.timedUnblock.isMainUnblockActive)
+        #expect(h.store.timedUnblocks.count == 1)
     }
 
     // MARK: - validate
@@ -289,23 +365,16 @@ struct BlockActionsTests {
         }
     }
 
-    @Test func validateAcceptsAGroupsOwnKeyForThatGroup() throws {
-        let groupID = UUID()
-        try BlockActions.validate(
-            isAuthorized: true,
-            hasCompletedOnboarding: true,
-            keys: [Key(name: "group", type: .qr, rawValue: "a", groupID: groupID)],
-            groupID: groupID
-        )
-    }
-
-    @Test func validateRejectsAnotherGroupsKey() {
+    @Test func validateRejectsUnsupportedGlobalKeyOnDevice() {
         #expect(throws: BlockIntentError.noGlobalKey) {
             try BlockActions.validate(
                 isAuthorized: true,
                 hasCompletedOnboarding: true,
-                keys: [Key(name: "group", type: .qr, rawValue: "a", groupID: UUID())],
-                groupID: UUID()
+                keys: [
+                    Key(name: "global-nfc", type: .nfc, rawValue: "g"),
+                    Key(name: "group-qr", type: .qr, rawValue: "a", groupID: UUID()),
+                ],
+                availableKeyTypes: [.qr]
             )
         }
     }

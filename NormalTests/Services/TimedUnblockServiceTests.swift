@@ -156,30 +156,23 @@ struct TimedUnblockServiceTests {
         #expect(service.activeUnblockStartDates()[TimedUnblockService.mainID] == start)
     }
 
-    @Test func updatingSelectionKeepsOriginalStartDate() throws {
+    @Test func editingGroupPreservesTimerStart() throws {
         let (service, _, store) = makeService()
         let groupId = UUID()
-        try service.startMain(
-            duration: .oneHour,
-            selection: FamilyActivitySelection(),
-            screenTimeService: FakeScreenTimeService()
-        )
-        let mainStart = try #require(store.timedUnblocks.first?.startDate)
-
-        _ = service.updateMainSelection(FamilyActivitySelection(), customDomains: ["x.com"], screenTimeService: FakeScreenTimeService())
-
-        let updated = try #require(store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
-        #expect(updated.startDate == mainStart)
-        #expect(updated.customDomains == ["x.com"])
-
         try service.startGroup(
             duration: .oneHour,
             groupId: groupId,
-            selection: FamilyActivitySelection(),
+            selection: TokenFixtures.selection(apps: [1, 2]),
             screenTimeService: FakeScreenTimeService()
         )
         let groupStart = try #require(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate)
-        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection())
+        #expect(
+            service.updateGroupSelection(
+                groupId: groupId,
+                selection: TokenFixtures.selection(apps: [1]),
+                screenTimeService: FakeScreenTimeService()
+            )
+        )
         #expect(store.timedUnblocks.first { $0.id == groupId.uuidString }?.startDate == groupStart)
     }
 
@@ -211,7 +204,7 @@ struct TimedUnblockServiceTests {
             selection: FamilyActivitySelection(),
             screenTimeService: screenTime
         )
-        service.cancelGroup(groupId: groupId)
+        #expect(service.cancelGroup(groupId: groupId, screenTimeService: screenTime))
 
         #expect(store.timedUnblocks.isEmpty)
         #expect(!service.isGroupUnblockActive(groupId: groupId))
@@ -307,20 +300,41 @@ struct TimedUnblockServiceTests {
         #expect(store.timedUnblocks.isEmpty)
     }
 
-    @Test func updateMainSelectionPreservesEndDate() throws {
-        let (service, _, store) = makeService()
-        let screenTime = FakeScreenTimeService()
+    @Test func editingMainSelectionKeepsALegacyBreakUntilItsDeadline() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let yesterday = h.at(10)
+        let deadline = yesterday.addingTimeInterval(.hours(24))
+        h.passTime(to: yesterday.addingTimeInterval(0.3))
+        h.blockAll()
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: TimedUnblockService.mainID,
+                selectionData: h.main.selection.toData(),
+                endDate: deadline.addingTimeInterval(0.6),
+                activityName: SharedConstants.mainTimedUnblockActivityName,
+                isGroupUnblock: false
+            )
+        ]
 
-        try service.startMain(
-            duration: .oneHour,
-            selection: FamilyActivitySelection(),
-            screenTimeService: screenTime
-        )
-        let originalEnd = store.timedUnblocks.first?.endDate
+        h.wake(at: deadline.addingTimeInterval(-60))
+        try #require(h.updateMain(apps: [1]))
+        #expect(h.blocked.isEmpty)
+        h.wake(at: deadline)
+        #expect(h.blocked == h.apps(1))
+    }
 
-        _ = service.updateMainSelection(FamilyActivitySelection(), screenTimeService: FakeScreenTimeService())
+    @Test func editingWebsitesPreservesBothTimerBoundaries() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.oneHour)
+        h.passTime(to: h.at(9, 20))
 
-        #expect(store.timedUnblocks.first?.endDate == originalEnd)
+        #expect(h.updateMain(domains: ["second.com"]))
+        let updated = try #require(h.store.timedUnblocks.first)
+        #expect(updated.startDate == h.at(9))
+        #expect(updated.endDate == h.at(10))
+        #expect(updated.customDomains == ["second.com"])
     }
 
     @Test func restoresActiveUnblocksFromStore() throws {
@@ -559,7 +573,7 @@ struct TimedUnblockServiceTests {
 
         try startGroup(service, screenTime, groupA)
         try startGroup(service, screenTime, groupB)
-        service.cancelGroup(groupId: groupA)
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
 
         #expect(!service.isGroupUnblockActive(groupId: groupA))
         #expect(service.isGroupUnblockActive(groupId: groupB))
@@ -643,7 +657,7 @@ struct TimedUnblockServiceTests {
         try startGroup(service, screenTime, groupB)
         let endBBefore = try #require(service.groupUnblockEndDate(groupId: groupB))
 
-        service.cancelGroup(groupId: groupA)
+        #expect(service.cancelGroup(groupId: groupA, screenTimeService: screenTime))
 
         #expect(service.groupUnblockEndDate(groupId: groupB) == endBBefore)
     }
@@ -718,19 +732,25 @@ struct TimedUnblockServiceTests {
         let (service, _, store) = makeService()
         let screenTime = FakeScreenTimeService()
         let groupId = UUID()
+        let selection = TokenFixtures.selection(apps: [1])
 
-        // Group timed-unblock starts while the group blocks reddit.com.
         try service.startGroup(
             duration: .fifteenMinutes,
             groupId: groupId,
-            selection: FamilyActivitySelection(),
+            selection: selection,
             customDomains: ["reddit.com"],
             screenTimeService: screenTime
         )
         let endDate = service.groupUnblockEndDate(groupId: groupId)
 
-        // User edits the group mid-unblock and removes the domain.
-        _ = service.updateGroupSelection(groupId: groupId, selection: FamilyActivitySelection(), customDomains: [])
+        #expect(
+            service.updateGroupSelection(
+                groupId: groupId,
+                selection: selection,
+                customDomains: [],
+                screenTimeService: screenTime
+            )
+        )
 
         let dto = store.timedUnblocks.first { $0.id == groupId.uuidString }
         #expect(dto?.customDomains == [], "Reblock payload reflects the removed domain")

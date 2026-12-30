@@ -79,8 +79,20 @@ struct GroupFormSheet: View {
         existing == nil
     }
 
+    private var isBlocked: Bool {
+        screenTimeService.activeShieldCount() > 0
+    }
+
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: allKeys)
+    }
+
+    private var canManage: Bool {
+        !isBlocked && hasGlobalKey
+    }
+
     private var isReadOnly: Bool {
-        !isNew && screenTimeService.activeShieldCount() > 0
+        !isNew && !canManage
     }
 
     private var customDomainsEnabled: Bool {
@@ -92,7 +104,7 @@ struct GroupFormSheet: View {
     }
 
     private var storedCustomDomains: [String] {
-        CustomDomains.subset(customDomains, of: availableDomains)
+        CustomDomains.selectionToSave(customDomains, main: availableDomains, enabled: customDomainsEnabled)
     }
 
     private var effectiveCustomDomains: [String] {
@@ -140,7 +152,10 @@ struct GroupFormSheet: View {
                         CustomDomainsSubsetLink(
                             available: availableDomains,
                             selected: $customDomains,
-                            isEditable: !isReadOnly
+                            isEditable: !isReadOnly,
+                            disabledMessage: isBlocked
+                                ? BlockedMessage.customDomains
+                                : BlockedMessage.noGlobalKeyForGroups
                         )
                     }
                 }
@@ -165,8 +180,8 @@ struct GroupFormSheet: View {
             .navigationTitle(isReadOnly ? "Group" : (isNew ? "New Group" : "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
             .bottomFooter {
-                if isReadOnly {
-                    FooterMessage(text: BlockedMessage.groups)
+                if let message = BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey) {
+                    FooterMessage(text: message)
                 }
             }
             .toolbar {
@@ -181,7 +196,7 @@ struct GroupFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave)
+                            .disabled(!canSave || !canManage)
                     }
                 }
             }
@@ -191,7 +206,6 @@ struct GroupFormSheet: View {
             .sheet(isPresented: $showAddKey) {
                 KeyFormSheet(groupID: groupID)
             }
-            .onDisappear(perform: discardStagedKeysIfNeeded)
             .deleteConfirmation(
                 title: "Delete Group?",
                 itemName: existing?.name ?? name,
@@ -200,6 +214,7 @@ struct GroupFormSheet: View {
             )
         }
         .unblockAlert($unblockAlert)
+        .onDisappear(perform: discardStagedKeysIfNeeded)
     }
 
     private var appsReadOnlyRow: some View {
@@ -211,8 +226,9 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
-        guard !isReadOnly else { return nil }
+        guard !isBlocked else { return nil }
         return { offsets in
+            guard !isBlocked else { return }
             for index in offsets {
                 modelContext.delete(groupKeys[index])
             }
@@ -293,6 +309,7 @@ struct GroupFormSheet: View {
                 } label: {
                     Label("Add Key", systemImage: "plus")
                 }
+                .disabled(!canManage)
             }
         } header: {
             Text("Group Keys (Optional)")
@@ -303,7 +320,22 @@ struct GroupFormSheet: View {
 
     private func deleteGroup() {
         guard let existing else { return }
-        existing.deleteCascading(keys: allKeys, from: modelContext)
+        guard canManage else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        guard
+            BlockActions.deleteGroup(
+                existing,
+                keys: allKeys,
+                from: modelContext,
+                timedUnblockService: timedUnblockService,
+                screenTimeService: screenTimeService
+            )
+        else {
+            unblockAlert = .deleteFailed
+            return
+        }
         dismiss()
     }
 
@@ -328,6 +360,7 @@ struct GroupFormSheet: View {
     }
 
     private func save() {
+        guard canManage else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
@@ -339,7 +372,8 @@ struct GroupFormSheet: View {
                     timedUnblockService.updateGroupSelection(
                         groupId: existing.id,
                         selection: selection,
-                        customDomains: effectiveCustomDomains
+                        customDomains: effectiveCustomDomains,
+                        screenTimeService: screenTimeService
                     )
                 else {
                     unblockAlert = .updateFailed

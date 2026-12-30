@@ -25,6 +25,7 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     var unblockCustomDomains: [String]?
     var reconcileCallCount = 0
     var reconcileResult = true
+    var preserveScheduleResult = true
     var enablePreventAppDeleteCalled = false
     var disablePreventAppDeleteCalled = false
     var notifyUpdateCallCount = 0
@@ -122,14 +123,9 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return true
     }
 
-    func updateMainList(
-        from _: FamilyActivitySelection,
-        customDomains _: [String],
-        to _: FamilyActivitySelection,
-        customDomains _: [String],
-        addedBlockedAsOf _: Date
-    ) -> Bool {
-        reconcileResult
+    @discardableResult
+    func preserveSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        preserveScheduleResult
     }
 
     @discardableResult
@@ -140,10 +136,6 @@ final class FakeScreenTimeService: ScreenTimeProviding {
 
     func activeShieldCount() -> Int {
         stubActiveShieldCount
-    }
-
-    func hasActiveCustomDomainFilter() -> Bool {
-        false
     }
 
     func blockStatus(selection _: FamilyActivitySelection?, customDomains _: [String]? = nil) -> BlockStatus {

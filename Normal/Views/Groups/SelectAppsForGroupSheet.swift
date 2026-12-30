@@ -3,6 +3,12 @@ import ManagedSettings
 import SwiftData
 import SwiftUI
 
+enum SelectionSaveResult: Equatable {
+    case saved
+    case blocked
+    case failed(String? = nil)
+}
+
 struct SelectAppsForGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Query private var selectedApps: [SelectedApps]
@@ -10,13 +16,15 @@ struct SelectAppsForGroupSheet: View {
 
     @Binding var selection: FamilyActivitySelection
     var customDomains: Binding<[String]>?
-    var onCommit: ((FamilyActivitySelection, [String]) -> Bool)?
+    var saveBlockedMessage: LocalizedStringKey?
+    var onSave: ((FamilyActivitySelection, [String]) -> SelectionSaveResult)?
 
     @State private var workingSelection = FamilyActivitySelection()
     @State private var workingDomains: [String] = []
     @State private var sortedCategories: [ActivityCategoryToken] = []
     @State private var sortedApps: [ApplicationToken] = []
     @State private var sortedDomains: [WebDomainToken] = []
+    @State private var saveErrorMessage: String?
     @State private var unblockAlert: UnblockAlert?
 
     private var mainSelection: FamilyActivitySelection? {
@@ -27,19 +35,33 @@ struct SelectAppsForGroupSheet: View {
         selectedApps.first?.customDomains ?? []
     }
 
+    private var customDomainsEnabled: Bool {
+        allSettings.first?.enableCustomDomains ?? false
+    }
+
     private var showsDomains: Bool {
-        customDomains != nil
-            && (allSettings.first?.enableCustomDomains ?? false)
-            && !mainDomains.isEmpty
+        customDomains != nil && customDomainsEnabled && !mainDomains.isEmpty
     }
 
     private var hasContent: Bool {
         !sortedCategories.isEmpty || !sortedApps.isEmpty || !sortedDomains.isEmpty || showsDomains
     }
 
+    private var filteredDomains: [String] {
+        CustomDomains.selectionToSave(workingDomains, main: mainDomains, enabled: customDomainsEnabled)
+    }
+
     var body: some View {
         NavigationStack {
             content
+                .bottomFooter {
+                    if let saveBlockedMessage {
+                        FooterMessage(text: saveBlockedMessage)
+                    } else if let saveErrorMessage {
+                        MessageView(message: saveErrorMessage, color: .red)
+                            .padding()
+                    }
+                }
                 .navigationTitle("Select Apps")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -48,18 +70,32 @@ struct SelectAppsForGroupSheet: View {
                     }
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") {
-                            if let onCommit {
-                                guard onCommit(workingSelection, workingDomains) else {
-                                    unblockAlert = .updateFailed
-                                    return
+                            let domains = filteredDomains
+                            if let onSave {
+                                switch onSave(workingSelection, domains) {
+                                case .saved:
+                                    dismiss()
+                                case .blocked:
+                                    saveErrorMessage = nil
+                                case .failed(let message):
+                                    if let message {
+                                        saveErrorMessage = message
+                                    } else {
+                                        saveErrorMessage = nil
+                                        unblockAlert = .updateFailed
+                                    }
                                 }
                             } else {
                                 selection = workingSelection
-                                customDomains?.wrappedValue = workingDomains
+                                customDomains?.wrappedValue = domains
+                                dismiss()
                             }
-                            dismiss()
                         }
                         .fontWeight(.semibold)
+                        .disabled(
+                            saveBlockedMessage != nil
+                                || (onSave != nil && workingSelection.isEmpty && (!showsDomains || filteredDomains.isEmpty))
+                        )
                     }
                 }
         }
@@ -126,7 +162,7 @@ struct SelectAppsForGroupSheet: View {
             sortedApps = mainSelection.applicationTokens.sortedStably
             sortedDomains = mainSelection.webDomainTokens.sortedStably
         }
-        workingDomains = CustomDomains.subset(customDomains?.wrappedValue ?? [], of: mainDomains)
+        workingDomains = customDomains?.wrappedValue ?? []
     }
 
     private func isSelected(_ token: some Hashable) -> Bool {

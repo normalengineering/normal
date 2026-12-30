@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import UIKit
 
 enum BlockActionError: LocalizedError, Equatable {
@@ -33,22 +34,24 @@ enum BlockActions {
 
     static func blockGroup(
         _ group: AppGroup,
-        settings: Settings,
+        in main: SelectionConstraint,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) -> Bool {
-        let customDomains = settings.enableCustomDomains ? group.customDomains : []
-        let stoppedActivity: String?? = timedUnblockService.withLock {
-            let canceledActivity = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
-            _ = screenTimeService.block(selection: group.selection, customDomains: customDomains)
-            return canceledActivity
+    ) throws {
+        let stoppedActivity: String?? = try timedUnblockService.withLock {
+            if let error = main.blockingError(for: group) { throw error }
+            let domains = main.customDomainsEnabled ? group.customDomains : []
+            let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
+            guard screenTimeService.block(selection: group.selection, customDomains: domains) else {
+                throw BlockIntentError.blockFailed
+            }
+            return canceled
         }
-        guard let stoppedActivity else { return false }
+        guard let stoppedActivity else { throw BlockIntentError.blockFailed }
         if let stoppedActivity {
             timedUnblockService.stopMonitoring(activityNames: [stoppedActivity])
         }
         playHaptic()
-        return true
     }
 
     @discardableResult
@@ -69,13 +72,57 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+            let stoppedActivities: [String]? =
+                timedUnblockService.withLock {
+                    guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                        return nil
+                    }
+                    if let group = grant.target.group {
+                        return timedUnblockService.clearStoredGroupTimer(groupId: group.id).map { [$0] } ?? []
+                    }
+                    return timedUnblockService.clearStoredTimers()
+                } ?? nil
+            guard let stoppedActivities else {
                 throw BlockActionError.reconciliationFailed
             }
+            timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
             timing = .exact
         }
         playHaptic()
         return timing
+    }
+
+    static func deleteGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        from context: ModelContext,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding
+    ) -> Bool {
+        guard timedUnblockService.cancelGroup(groupId: group.id, screenTimeService: screenTimeService) else {
+            return false
+        }
+        group.deleteCascading(keys: keys, from: context)
+        return true
+    }
+
+    static func unblockOrphanedShields(
+        proof: KeyProof,
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService
+    ) throws {
+        guard proof.coversAllApps else { return }
+        let stoppedActivities: [String]? = timedUnblockService.withLock {
+            let timerNames = timedUnblockService.clearStoredTimers()
+            _ = screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
+            return timerNames
+        }
+        guard let stoppedActivities else {
+            throw BlockActionError.reconciliationFailed
+        }
+        timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
+        playHaptic()
     }
 
     static func emergencyUnblock(
@@ -86,10 +133,10 @@ enum BlockActions {
         usageLimitService: UsageLimitService,
         recordUse: () -> Void
     ) -> Bool {
-        let stoppedTimers: [String]? = timedUnblockService.withLock {
+        let stoppedTimers: [String]? = try? timedUnblockService.withLock {
+            try scheduleService.disableAllStored(schedules)
             recordUse()
             let timerNames = timedUnblockService.clearStoredTimers()
-            scheduleService.disableAllStored(schedules)
             usageLimitService.overrideToday()
             _ = screenTimeService.removeAllRestrictions()
             return timerNames
@@ -105,9 +152,16 @@ enum BlockActions {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
-    static func validate(isAuthorized: Bool, hasCompletedOnboarding: Bool, keys: [Key], groupID: UUID? = nil) throws {
+    static func validate(
+        isAuthorized: Bool,
+        hasCompletedOnboarding: Bool,
+        keys: [Key],
+        availableKeyTypes: [KeyType]? = nil
+    ) throws {
         try validateSetup(isAuthorized: isAuthorized, hasCompletedOnboarding: hasCompletedOnboarding)
-        guard !Key.scoped(keys, toGroup: groupID).isEmpty else { throw BlockIntentError.noGlobalKey }
+        guard Key.hasUsableGlobalKey(in: keys, availableKeyTypes: availableKeyTypes) else {
+            throw BlockIntentError.noGlobalKey
+        }
     }
 
     static func validateSetup(isAuthorized: Bool, hasCompletedOnboarding: Bool) throws {

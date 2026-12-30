@@ -4,6 +4,7 @@ import SwiftUI
 
 struct AppSelectView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(\.modelContext) private var modelContext
 
@@ -14,8 +15,15 @@ struct AppSelectView: View {
 
     @State private var showSelectionChangeAlert = false
     @State private var isFamilyActivityPickerPresented = false
-    @State private var selection = FamilyActivitySelection()
-    @State private var customDomains: [String] = []
+    private var editor: MainSelectionEditor {
+        MainSelectionEditor(screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules)
+    }
+
+    private var selection: FamilyActivitySelection {
+        mainSelection?.selection ?? FamilyActivitySelection()
+    }
+
+    private var customDomains: [String] { mainSelection?.customDomains ?? [] }
     @State private var unblockAlert: UnblockAlert?
 
     private var mainSelection: SelectedApps? {
@@ -78,7 +86,7 @@ struct AppSelectView: View {
                     Section(footer: Text("Select websites to block in web browsers and apps that show web content.")) {
                         NavigationLink {
                             CustomDomainsEditor(
-                                domains: $customDomains,
+                                domains: Binding(get: { customDomains }, set: { save(selection, domains: $0) }),
                                 otherItemCount: selection.count,
                                 canRemove: !isBlocked
                             )
@@ -92,80 +100,73 @@ struct AppSelectView: View {
             }
             .navigationTitle("App Select")
             .settingsToolbar()
+            .onAppear {
+                if screenTimeService.isAuthorizedNow {
+                    _ = editor.canOpenPicker()
+                }
+            }
             .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
-                    isFamilyActivityPickerPresented = true
+                    presentPicker()
                 }
             } message: {
                 if let selectionChangeWarning {
                     Text(selectionChangeWarning.message)
                 }
             }
-            .familyActivityPicker(isPresented: $isFamilyActivityPickerPresented, selection: $selection)
-            .onAppear {
-                if let mainSelection {
-                    selection = mainSelection.selection
-                    customDomains = mainSelection.customDomains
+            .familyActivityPicker(
+                isPresented: $isFamilyActivityPickerPresented,
+                selection: Binding(get: { selection }, set: { save($0, domains: customDomains) })
+            )
+            .onChange(of: isBlocked) { _, blocked in
+                if blocked {
+                    showSelectionChangeAlert = false
+                    isFamilyActivityPickerPresented = false
                 }
             }
-            .onChange(of: selection, persistSelection)
-            .onChange(of: customDomains, persistCustomDomains)
         }
         .unblockAlert($unblockAlert)
     }
 
     private func onUpdateSelectionButton() {
+        guard !isBlocked else { return }
         screenTimeService.ifAuthorized {
-            if selectionChangeWarning == nil {
-                isFamilyActivityPickerPresented = true
-            } else {
-                showSelectionChangeAlert = true
+            guard selectionChangeWarning != nil else {
+                presentPicker()
+                return
             }
+            guard editor.canOpenPicker() else {
+                unblockAlert = .updateFailed
+                return
+            }
+            showSelectionChangeAlert = true
         }
     }
 
-    private func persistSelection(_: FamilyActivitySelection, _ new: FamilyActivitySelection) {
-        let savedSelection = mainSelection?.selection ?? FamilyActivitySelection()
-        guard new != savedSelection else { return }
-        guard
-            timedUnblockService.updateMainSelection(
-                new,
-                customDomains: effectiveCustomDomains,
-                screenTimeService: screenTimeService
-            )
-        else {
-            selection = savedSelection
+    private func presentPicker() {
+        guard screenTimeService.isAuthorizedNow, editor.canOpenPicker() else {
             unblockAlert = .updateFailed
             return
         }
-        if let existing = mainSelection {
-            existing.selection = new
-            existing.lastUpdated = .now
-        } else {
-            modelContext.insert(SelectedApps(selection: new, customDomains: customDomains))
-        }
+        isFamilyActivityPickerPresented = true
     }
 
-    private func persistCustomDomains(_: [String], _ new: [String]) {
-        let savedDomains = mainSelection?.customDomains ?? []
-        guard new != savedDomains else { return }
-        guard
-            timedUnblockService.updateMainSelection(
-                selection,
-                customDomains: customDomainsEnabled ? new : [],
-                screenTimeService: screenTimeService
-            )
-        else {
-            customDomains = savedDomains
+    private func save(_ next: FamilyActivitySelection, domains: [String]) {
+        guard next != selection || domains != customDomains else { return }
+        guard next == selection || screenTimeService.isAuthorizedNow else {
             unblockAlert = .updateFailed
             return
         }
-        if let existing = mainSelection {
-            existing.customDomains = new
-            existing.lastUpdated = .now
-        } else {
-            modelContext.insert(SelectedApps(selection: selection, customDomains: new))
+        let main = mainSelection ?? SelectedApps(selection: selection)
+        let inserting = main.modelContext == nil
+        if inserting { modelContext.insert(main) }
+        guard editor.save(main, selection: next, domains: domains, settings: allSettings.unwrapped) else {
+            if inserting, modelContext.insertedModelsArray.contains(where: { $0 === main }) {
+                modelContext.delete(main)
+            }
+            unblockAlert = .updateFailed
+            return
         }
     }
 }
@@ -195,11 +196,11 @@ enum SelectionChangeWarning: Equatable {
     var message: LocalizedStringKey {
         switch self {
         case .groups:
-            "Groups that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
         case .schedules:
-            "Schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
         case .groupsAndSchedules:
-            "Groups and schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
         }
     }
 }

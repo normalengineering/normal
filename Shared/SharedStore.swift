@@ -144,7 +144,9 @@ struct SharedStore: SharedStoreProviding, Sendable {
 
     func loadManualBlockState() -> ManualBlockState? {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.manualBlockState) else { return nil }
-        return try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
+        var state = try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
+        state?.customDomains.normalizeStoredDomains()
+        return state
     }
 
     func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus] {

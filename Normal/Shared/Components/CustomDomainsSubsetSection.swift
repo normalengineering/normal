@@ -6,7 +6,7 @@ struct CustomDomainSubsetRow: View {
     var isEditable: Bool = true
 
     private var isOn: Bool {
-        selected.contains(domain)
+        selected.contains(where: CustomDomains.matching(domain))
     }
 
     var body: some View {
@@ -26,8 +26,8 @@ struct CustomDomainSubsetRow: View {
     }
 
     private func toggle() {
-        if let index = selected.firstIndex(of: domain) {
-            selected.remove(at: index)
+        if isOn {
+            selected.removeAll(where: CustomDomains.matching(domain))
         } else {
             selected.append(domain)
         }
@@ -56,6 +56,7 @@ struct CustomDomainsSubsetLink: View {
     let available: [String]
     @Binding var selected: [String]
     var isEditable: Bool = true
+    var disabledMessage: LocalizedStringKey = BlockedMessage.customDomains
 
     private var effectiveCount: Int {
         CustomDomains.subset(selected, of: available).count
@@ -63,7 +64,12 @@ struct CustomDomainsSubsetLink: View {
 
     var body: some View {
         NavigationLink {
-            CustomDomainsSubsetEditor(available: available, selected: $selected, isEditable: isEditable)
+            CustomDomainsSubsetEditor(
+                available: available,
+                selected: $selected,
+                isEditable: isEditable,
+                disabledMessage: disabledMessage
+            )
         } label: {
             CountRow(title: "Custom Domains", count: effectiveCount)
                 .opacity(isEditable ? 1 : DS.Opacity.dim)
@@ -76,6 +82,7 @@ struct CustomDomainsSubsetEditor: View {
     let available: [String]
     @Binding var selected: [String]
     var isEditable: Bool = true
+    var disabledMessage: LocalizedStringKey = BlockedMessage.customDomains
 
     var body: some View {
         Form {
@@ -90,7 +97,7 @@ struct CustomDomainsSubsetEditor: View {
                 }
             } footer: {
                 if !isEditable {
-                    Text(BlockedMessage.customDomains)
+                    Text(disabledMessage)
                 }
             }
         }

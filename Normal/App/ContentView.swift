@@ -10,6 +10,8 @@ struct ContentView: View {
     @Environment(UsageLimitService.self) private var usageLimitService
     @Environment(\.scenePhase) private var scenePhase
     @Query private var allSettings: [Settings]
+    @State private var showScheduleError = false
+    @Environment(\.modelContext) private var modelContext
     @Query private var schedules: [BlockSchedule]
     @Query private var usageLimits: [UsageLimit]
 
@@ -50,6 +52,11 @@ struct ContentView: View {
                 reregisterActivities()
             }
         }
+        .alert("Schedule Notice", isPresented: $showScheduleError) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(ScheduleRegistrationError.storageUnavailable.localizedDescription)
+        }
         .onAppear(perform: onAppear)
     }
 
@@ -77,8 +84,15 @@ struct ContentView: View {
     /// with schedules: their threshold events use `includesPastActivity`, so
     /// re-registering mid-day cannot hand back an allowance already spent.
     private func reregisterActivities() {
-        guard settings?.hasCompletedOnboarding == true else { return }
-        scheduleService.registerAll(schedules, screenTimeService: screenTimeService)
+        guard let settings, settings.hasCompletedOnboarding else { return }
+        do {
+            let selection = try SelectionConstraint(in: modelContext, customDomainsEnabled: settings.enableCustomDomains)
+            showScheduleError = !scheduleService.registerAll(
+                schedules, selection: selection, screenTimeService: screenTimeService
+            )
+        } catch {
+            showScheduleError = true
+        }
         reregisterUsageLimits()
     }
 

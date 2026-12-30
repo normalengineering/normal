@@ -115,6 +115,45 @@ final class BlockSchedule: Identifiable {
         )
     }
 
+    struct Snapshot {
+        let name: String
+        let selection: FamilyActivitySelection
+        let startHour: Int
+        let startMinute: Int
+        let durationMinutes: Int
+        let weekdays: Set<Int>
+        let shouldBlock: Bool
+        let isTimed: Bool
+        let isEnabled: Bool
+        let customDomains: [String]
+
+        init(_ schedule: BlockSchedule) {
+            name = schedule.name
+            selection = schedule.selection
+            startHour = schedule.startHour
+            startMinute = schedule.startMinute
+            durationMinutes = schedule.durationMinutes
+            weekdays = schedule.weekdays
+            shouldBlock = schedule.shouldBlock
+            isTimed = schedule.isTimed
+            isEnabled = schedule.isEnabled
+            customDomains = schedule.customDomains
+        }
+
+        func restore(to schedule: BlockSchedule) {
+            schedule.name = name
+            schedule.selection = selection
+            schedule.startHour = startHour
+            schedule.startMinute = startMinute
+            schedule.durationMinutes = durationMinutes
+            schedule.weekdays = weekdays
+            schedule.shouldBlock = shouldBlock
+            schedule.isTimed = isTimed
+            schedule.isEnabled = isEnabled
+            schedule.customDomains = customDomains
+        }
+    }
+
     func hasSameRules(as dto: ScheduleDTO) -> Bool {
         startHour == dto.startHour
             && startMinute == dto.startMinute
@@ -122,11 +161,12 @@ final class BlockSchedule: Identifiable {
             && weekdays == dto.weekdays
             && shouldBlock == dto.shouldBlock
             && isTimed == dto.isTimed
-            && customDomains == dto.customDomains
+            && Set(customDomains.compactMap(DomainNormalizer.normalize))
+                == Set(dto.customDomains.compactMap(DomainNormalizer.normalize))
             && (try? FamilyActivitySelection.fromData(dto.selectionData)) == selection
     }
 
-    func toDTO(activatedAt: Date? = nil) -> ScheduleDTO? {
+    func toDTO(activatedAt: Date? = nil, startsAfter: Date? = nil) -> ScheduleDTO? {
         guard let data = try? selection.toData() else { return nil }
         return ScheduleDTO(
             id: id,
@@ -140,7 +180,8 @@ final class BlockSchedule: Identifiable {
             isTimed: isTimed,
             customDomains: customDomains,
             isEnabled: isEnabled,
-            activatedAt: activatedAt
+            activatedAt: activatedAt,
+            startsAfter: startsAfter
         )
     }
 }

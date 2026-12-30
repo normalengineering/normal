@@ -53,22 +53,19 @@ final class AppBlockIntentPerformer: BlockIntentPerforming {
 
     func blockGroup(id: UUID) throws -> BlockOutcome {
         logger.info("Block intent: group")
-        let settings = try intents.validatedSettings(requiringKey: true, groupID: id)
+        let settings = try intents.validatedSettings(requiringKey: true)
         let group = try intents.group(id: id)
         let wasAlreadyBlocked =
             intents.screenTimeService.blockStatus(of: .group(group), settings: settings) == .all
             && !intents.timedUnblockService.isGroupUnblockActive(groupId: id)
 
-        guard
-            BlockActions.blockGroup(
-                group,
-                settings: settings,
-                screenTimeService: intents.screenTimeService,
-                timedUnblockService: intents.timedUnblockService
-            )
-        else {
-            throw BlockIntentError.blockFailed
-        }
+        let main = try SelectionConstraint(in: intents.container.mainContext, customDomainsEnabled: settings.enableCustomDomains)
+        try BlockActions.blockGroup(
+            group,
+            in: main,
+            screenTimeService: intents.screenTimeService,
+            timedUnblockService: intents.timedUnblockService
+        )
         syncExternalSurfaces(settings: settings)
         return BlockOutcome(name: group.name, wasAlreadyBlocked: wasAlreadyBlocked)
     }

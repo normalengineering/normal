@@ -1,4 +1,5 @@
 import Foundation
+import ManagedSettings
 import Testing
 
 @testable import Normal
@@ -51,6 +52,7 @@ struct DTOBackCompatTests {
         let decoded = try #require(try PropertyListDecoder().decode([ScheduleDTO].self, from: blob).first)
         #expect(decoded.isEnabled == nil)
         #expect(decoded.activatedAt == nil)
+        #expect(decoded.startsAfter == nil)
         #expect(decoded.customDomains == ["a.com"])
         #expect(decoded.isEffectivelyEnabled(monitoredActivities: [SharedConstants.scheduleActivityName(for: legacy.id)]))
         #expect(!decoded.isEffectivelyEnabled(monitoredActivities: []))
@@ -118,6 +120,76 @@ struct DTOBackCompatTests {
         let decoded = try PropertyListDecoder().decode(ScheduleDTO.self, from: blob)
         #expect(decoded.name == "Work")
         #expect(decoded.customDomains == [], "Absent key decodes to an empty list")
+    }
+
+    private struct LegacyManualLayer<Token: Codable>: Codable {
+        struct StoredEntry: Codable {
+            let token: Token
+            let entry: ManualEntry
+        }
+
+        let baseline: ManualEntry
+        let entries: [StoredEntry]
+    }
+
+    @Test func manualLayerDecodesLegacyBlobWithoutScheduleEntriesAndRoundTripsPopulatedEntries() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualLayer(
+            baseline: ManualEntry(isBlocked: false, date: .distantPast),
+            entries: [.init(token: "reddit.com", entry: ManualEntry(isBlocked: true, date: date))]
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        let decoded = try PropertyListDecoder().decode(ManualLayer<String>.self, from: blob)
+        #expect(decoded.entries == ["reddit.com": ManualEntry(isBlocked: true, date: date)])
+        #expect(decoded.scheduleEntries.isEmpty)
+
+        var populated = decoded
+        populated.setScheduleIfNewer(ManualEntry(isBlocked: true, date: date), for: ["news.com"])
+        let preserved = ManualEntry(isBlocked: false, date: date.addingTimeInterval(60), scheduleID: UUID())
+        populated.setScheduleIfNewer(preserved, for: ["news.com"])
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualLayer<String>.self,
+            from: PropertyListEncoder().encode(populated)
+        )
+        #expect(roundTripped == populated)
+    }
+
+    private struct LegacyManualBlockState: Codable {
+        let applications: ManualLayer<ApplicationToken>
+        let webDomains: ManualLayer<WebDomainToken>
+        let categories: ManualLayer<ActivityCategoryToken>
+        let customDomains: ManualLayer<String>
+        let appDeletionBlocked: ManualEntry?
+        let migratedAt: Date?
+    }
+
+    @Test func manualBlockStateDecodesLegacyBlobWithoutAppDeletionOwnershipAndRoundTripsFlag() throws {
+        let date = Date(timeIntervalSince1970: 1_000)
+        let legacy = LegacyManualBlockState(
+            applications: ManualLayer(),
+            webDomains: ManualLayer(),
+            categories: ManualLayer(),
+            customDomains: ManualLayer(),
+            appDeletionBlocked: ManualEntry(isBlocked: true, date: date),
+            migratedAt: nil
+        )
+        let blob = try PropertyListEncoder().encode(legacy)
+
+        var decoded = try PropertyListDecoder().decode(ManualBlockState.self, from: blob)
+        #expect(decoded.appDeletionBlocked == ManualEntry(isBlocked: true, date: date))
+        #expect(decoded.appDeletionOwnedByBlockAll == nil)
+
+        decoded.setAppDeletionBlocked(true, ownedByBlockAll: true, at: date.addingTimeInterval(60))
+        #expect(decoded.appDeletionOwnedByBlockAll == nil)
+
+        decoded.setAppDeletionBlocked(false, at: date.addingTimeInterval(120))
+        decoded.setAppDeletionBlocked(true, ownedByBlockAll: true, at: date.addingTimeInterval(180))
+        let roundTripped = try PropertyListDecoder().decode(
+            ManualBlockState.self,
+            from: PropertyListEncoder().encode(decoded)
+        )
+        #expect(roundTripped.appDeletionOwnedByBlockAll == true)
     }
 
     @Test func roundTripPreservesCustomDomains() throws {

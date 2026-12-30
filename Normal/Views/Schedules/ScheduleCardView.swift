@@ -15,8 +15,12 @@ struct ScheduleCardView: View {
 
     let schedule: BlockSchedule
 
+    private var settings: Settings {
+        allSettings.unwrapped
+    }
+
     private var customDomains: [String] {
-        (allSettings.first?.enableCustomDomains ?? false) ? schedule.customDomains : []
+        settings.enableCustomDomains ? schedule.customDomains : []
     }
 
     @State private var isEditing = false
@@ -24,6 +28,7 @@ struct ScheduleCardView: View {
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
     @State private var error: Error?
+    @State private var pendingReselectionError: Error?
 
     private var isBlocked: Bool {
         screenTimeService.activeShieldCount() > 0
@@ -34,20 +39,16 @@ struct ScheduleCardView: View {
     }
 
     private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !schedule.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if allSettings.first?.enableCustomDomains ?? false,
-            CustomDomains.needsResync(schedule.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
+            .needsSync(schedule)
+    }
+
+    private var blockedMessage: LocalizedStringKey? {
+        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     private var isLocked: Bool {
-        isBlocked || !hasGlobalKey || needsSync
+        blockedMessage != nil || needsSync
     }
 
     var body: some View {
@@ -61,31 +62,32 @@ struct ScheduleCardView: View {
             }
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
-        .onTapGesture {
-            if needsSync {
-                isReselecting = true
-            } else if !isLocked || isBlocked {
-                isEditing = true
-            }
-        }
+        .onTapGesture(perform: openCard)
         .editDeleteContextMenu(
-            isDisabled: isLocked && !needsSync,
-            isDuplicateDisabled: needsSync,
-            onEdit: {
-                if needsSync {
-                    isReselecting = true
-                } else {
-                    isEditing = true
-                }
-            },
+            isDisabled: blockedMessage != nil,
+            isDuplicateDisabled: isLocked,
+            onEdit: openCard,
             onDuplicate: duplicateSchedule,
             onDelete: { showDeleteConfirmation = true }
         )
         .sheet(isPresented: $isEditing) {
             ScheduleFormSheet(existing: schedule)
         }
-        .sheet(isPresented: $isReselecting) {
-            SelectAppsForGroupSheet(selection: reselectionBinding, customDomains: reselectionDomainsBinding)
+        .sheet(
+            isPresented: $isReselecting,
+            onDismiss: {
+                if let pendingReselectionError {
+                    error = pendingReselectionError
+                    self.pendingReselectionError = nil
+                }
+            }
+        ) {
+            SelectAppsForGroupSheet(
+                selection: .constant(schedule.selection),
+                customDomains: .constant(schedule.customDomains),
+                saveBlockedMessage: blockedMessage,
+                onSave: commitReselection
+            )
         }
         .alert(
             schedule.isEnabled ? "Disable Schedule?" : "Enable Schedule?",
@@ -103,6 +105,15 @@ struct ScheduleCardView: View {
                     ? "\(schedule.name) will stop running until you re-enable it."
                     : "\(schedule.name) will start running."
             )
+        }
+        .alert(
+            "Schedule Notice",
+            isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } }),
+            presenting: error
+        ) { _ in
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text($0.localizedDescription)
         }
         .deleteConfirmation(
             title: "Delete Schedule?",
@@ -225,37 +236,15 @@ struct ScheduleCardView: View {
     }
 
     private var syncWarningText: some View {
-        Text("Your selection changed. Please re-select apps or domains in this schedule.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-    }
-
-    private var reselectionBinding: Binding<FamilyActivitySelection> {
-        Binding(
-            get: { schedule.selection },
-            set: { newValue in
-                schedule.selection = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
+        Group {
+            if schedule.isEnabled {
+                Text("Some items are missing from App Select. Choose apps or websites again.")
+            } else {
+                Text("Schedule off. Choose apps or websites again, then turn the schedule on.")
             }
-        )
-    }
-
-    private var reselectionDomainsBinding: Binding<[String]> {
-        Binding(
-            get: { schedule.customDomains },
-            set: { newValue in
-                schedule.customDomains = newValue
-                try? scheduleService.syncAndPersist(
-                    schedule,
-                    allSchedules: allSchedules,
-                    screenTimeService: screenTimeService
-                )
-            }
-        )
+        }
+        .font(.subheadline)
+        .foregroundStyle(.secondary)
     }
 
     private var enabledBinding: Binding<Bool> {
@@ -265,7 +254,41 @@ struct ScheduleCardView: View {
         )
     }
 
+    private func openCard() {
+        if needsSync, blockedMessage == nil {
+            isReselecting = true
+        } else {
+            isEditing = true
+        }
+    }
+
+    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
+        guard blockedMessage == nil else {
+            screenTimeService.notifyUpdate()
+            return .blocked
+        }
+        do {
+            try scheduleService.update(
+                schedule,
+                allSchedules: allSchedules,
+                screenTimeService: screenTimeService
+            ) {
+                $0.selection = newSelection
+                $0.customDomains = newDomains
+            }
+        } catch let error as ScheduleRegistrationError where error != .tooManyActivities {
+            return .failed(error.localizedDescription)
+        } catch {
+            pendingReselectionError = error
+        }
+        return .saved
+    }
+
     private func toggleEnabled() {
+        guard !isLocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         do {
             try scheduleService.toggleEnabled(
                 schedule,
@@ -278,18 +301,28 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
+        guard !isLocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let ordered = allSchedules.sorted { $0.sortIndex < $1.sortIndex }
         let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: allSchedules.map(\.name)))
         withAnimation {
             modelContext.insert(copy)
-            let reordered = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-            scheduleService.syncAllToSharedStore(reordered)
+            _ = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
         }
     }
 
     private func deleteSchedule() {
+        guard blockedMessage == nil else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let remaining = allSchedules.filter { $0.id != schedule.id }
-        scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
-        modelContext.delete(schedule)
+        do {
+            try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTimeService)
+        } catch {
+            self.error = error
+        }
     }
 }

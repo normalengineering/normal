@@ -54,7 +54,14 @@ struct KeyListCardView: View {
             title: "Delete Key?",
             itemName: key.name,
             isPresented: $showDeleteConfirmation,
-            onDelete: { modelContext.delete(key) }
+            onDelete: {
+                guard !isBlocked else {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                guard Key.canDelete(key, in: keys) else { return }
+                modelContext.delete(key)
+            }
         )
         .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
             Button("OK", role: .cancel) {}
@@ -64,6 +71,10 @@ struct KeyListCardView: View {
     }
 
     private func attemptDelete() {
+        guard !isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         if isLastKey {
             showLastKeyAlert = true
         } else {

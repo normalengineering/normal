@@ -19,6 +19,16 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: timeout), message)
     }
 
+    private func saveScannedKey(_ name: String, in app: XCUIApplication) {
+        let field = app.textFields["key.nameField"]
+        require(field, "New Key sheet should open")
+        field.tap()
+        field.typeText(name)
+        app.buttons["key.scanButton"].tap()
+        require(app.staticTexts["Key Linked"], "Stubbed scanner should link the key")
+        app.buttons["key.saveButton"].tap()
+    }
+
     private func openEmergencyTab(_ app: XCUIApplication) {
         let settings = app.buttons["nav.settings"]
         require(settings, "Settings button should exist")
@@ -99,13 +109,7 @@ final class RecoveryUITests: XCTestCase {
         let addButton = app.buttons["keys.addButton"]
         require(addButton, "Go to Keys should open the Keys tab")
         addButton.tap()
-        let nameField = app.textFields["key.nameField"]
-        require(nameField, "Key name field should appear in the new-key sheet")
-        nameField.tap()
-        nameField.typeText("Test Key")
-        app.buttons["key.scanButton"].tap()
-        require(app.staticTexts["Key Linked"], "Scan should link a key via the stubbed scanner")
-        app.buttons["key.saveButton"].tap()
+        saveScannedKey("Test Key", in: app)
         require(app.staticTexts["Test Key"], "Saved key should appear in the keys list")
 
         app.mainTab("Home").tap()
@@ -143,7 +147,7 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(blockAll.waitForExistence(timeout: timeout), "Not Now should stay on Home")
     }
 
-    func testGroupWithItsOwnKeyCanBlock() {
+    func testGroupWithOnlyItsOwnKeyRequiresGlobalKeyToBlock() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
 
         app.mainTab("Groups").tap()
@@ -151,14 +155,84 @@ final class RecoveryUITests: XCTestCase {
         require(block, "Seeded group should show a Block button")
         block.tap()
 
-        let bypass = app.buttons["keySelect.blockWithoutKey"]
-        require(bypass, "A group with its own key should offer the key sheet")
-        bypass.tap()
-        let confirm = app.buttons["keySelect.confirmBlockWithoutKey"]
-        require(confirm, "Blocking without scanning should ask to confirm")
-        confirm.tap()
+        let alert = app.alerts["Add a Key First"]
+        require(alert, "Blocking a group without a global key should explain why")
+        XCTAssertTrue(
+            alert.staticTexts["Group keys only unblock their own group. Add a key in the Keys tab to block."].exists,
+            "The alert should require a global key before blocking"
+        )
+        alert.buttons["Go to Keys"].tap()
 
-        require(app.buttons["group.unblockButton"], "The group should be blocked")
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupsWithoutKeysLinkToTheKeysTab() {
+        let app = launch(["-uiTestNoKeys"])
+
+        app.mainTab("Groups").tap()
+        let goToKeys = app.buttons["Go to Keys"]
+        require(goToKeys, "The No Keys screen should link to the Keys tab")
+        goToKeys.tap()
+
+        require(app.staticTexts["No Keys Yet"], "Go to Keys should open the Keys tab")
+    }
+
+    func testGroupCannotBeEditedOrDeletedWithoutGlobalKey() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        require(
+            app.staticTexts["Add a key in the Keys tab to manage groups."],
+            "Groups tab should explain that a global key is needed to manage groups"
+        )
+        app.staticTexts["Test Group"].tap()
+
+        require(app.buttons["Done"], "Existing group should open read-only without a global key")
+        XCTAssertFalse(app.buttons["Update"].exists, "Update should not appear in read-only mode")
+        XCTAssertFalse(app.buttons["Delete Group"].exists, "Delete Group should not appear in read-only mode")
+    }
+
+    func testWebsiteOnlyGroupKeepsItsKeyWhenChoosingWebsites() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Groups").tap()
+        let create = app.buttons["Create Group"]
+        require(create, "Website-only selection should allow creating a group")
+        create.tap()
+
+        let nameField = app.textFields["Group Name"]
+        require(nameField, "New Group form should open")
+        nameField.tap()
+        nameField.typeText("Websites")
+
+        let add = app.buttons["Add Key"]
+        if !add.exists || !add.isHittable { app.swipeUp() }
+        add.tap()
+        saveScannedKey("Desk", in: app)
+        require(app.staticTexts["Desk"], "The draft group should include its key")
+
+        let domainsLink = app.buttons["customDomains.subsetLink"]
+        if !domainsLink.exists || !domainsLink.isHittable { app.swipeDown() }
+        require(domainsLink, "Custom Domains picker link should appear")
+        domainsLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Main selection domain should be selectable")
+        domainRow.tap()
+
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        let save = app.buttons["Save"]
+        require(save, "Save button should be visible")
+        XCTAssertTrue(save.isEnabled, "Website-only group should be savable")
+        save.tap()
+
+        require(app.staticTexts["Websites"], "Saved website-only group should appear in Groups")
+        app.mainTab("Keys").tap()
+        let groupKeys = app.buttons["keys.groupKeysLink"]
+        require(groupKeys, "The group key should survive website selection")
+        groupKeys.tap()
+        require(app.staticTexts["Desk"], "The saved group should still have its key")
     }
 
     func testSchedulesWithoutKeysLinkToTheKeysTab() {
@@ -258,5 +332,72 @@ final class RecoveryUITests: XCTestCase {
         )
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue(app.staticTexts["Test Key"].firstMatch.exists, "Key must still exist")
+    }
+
+    func testFirstGlobalKeyCanBeAddedWhileBlocked() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey", "-uiTestStartBlocked"])
+
+        app.mainTab("Keys").tap()
+        let addButton = app.buttons["keys.addButton"]
+        require(addButton, "Keys tab should show Add Key")
+        XCTAssertTrue(addButton.isEnabled, "Adding a first global key must remain allowed while blocked")
+        addButton.tap()
+
+        saveScannedKey("Recovery Key", in: app)
+
+        require(app.staticTexts["Recovery Key"].firstMatch, "First global key should save while blocked")
+        require(
+            app.staticTexts["Unblock all apps to add or delete keys."],
+            "Keys tab should lock adding more keys once a global key exists"
+        )
+        XCTAssertFalse(app.buttons["keys.addButton"].isEnabled, "Add Key should disable after saving the first global key")
+    }
+
+    func testHomeCanClearBlocksOutsideTheCurrentSelection() {
+        let app = launch(["-uiTestReplacedSelection", "-uiTestStartBlocked"])
+        let unblock = app.buttons["home.unblockAll"]
+        require(unblock, "Home must offer recovery when only old tokens are blocked")
+        XCTAssertFalse(app.buttons["home.blockAll"].exists, "Block All could replace the old blocks without a key")
+        XCTAssertFalse(app.staticTexts["No Active Blocks"].exists)
+        unblock.tap()
+        let key = app.buttons["keySelect.row.QR"]
+        require(key, "Recovery must require a global key")
+        key.tap()
+        require(app.staticTexts["No Active Blocks"], "The new selection should remain open")
+        XCTAssertTrue(app.buttons["home.blockAll"].exists, "Block All should return after recovery")
+        XCTAssertFalse(unblock.exists)
+    }
+
+    func testOrphanedShieldsCanBeUnblockedOnHomeWhenSelectionIsEmpty() {
+        let app = launch(["-uiTestEmptySelection", "-uiTestStartBlocked"])
+
+        require(
+            app.staticTexts["Please select apps to block in the selection tab."],
+            "Empty selection should still show the empty-selection guidance"
+        )
+        let unblockAll = app.buttons["home.unblockAll"]
+        require(unblockAll, "Orphaned shields should still offer Unblock All on Home")
+        let preventDelete = app.switches["home.preventDeleteToggle"]
+        require(preventDelete, "Active Prevent App Deletion should stay reachable on Home")
+        XCTAssertEqual(preventDelete.value as? String, "1")
+
+        unblockAll.tap()
+        let qrKey = app.buttons["keySelect.row.QR"]
+        require(qrKey, "Unblocking orphaned shields should prompt for a global key")
+        qrKey.tap()
+        XCTAssertFalse(app.buttons["timedUnblock.confirm"].exists, "Orphaned-shield unblock must be permanent and skip duration selection")
+        XCTAssertTrue(
+            unblockAll.waitForNonExistence(timeout: timeout),
+            "Unblock All should disappear once orphaned shields are cleared"
+        )
+        XCTAssertEqual(preventDelete.value as? String, "1", "Unblock All must keep independently enabled deletion protection")
+
+        preventDelete.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        require(qrKey, "Disabling Prevent App Deletion should prompt for a global key")
+        qrKey.tap()
+        XCTAssertTrue(
+            preventDelete.waitForNonExistence(timeout: timeout),
+            "Prevent App Deletion toggle should disappear cleanly once turned off"
+        )
     }
 }

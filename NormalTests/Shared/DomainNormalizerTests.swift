@@ -16,6 +16,7 @@ struct DomainNormalizerTests {
 
     @Test func stripsLeadingWww() {
         #expect(DomainNormalizer.normalize("www.reddit.com") == "reddit.com")
+        #expect(DomainNormalizer.normalize("www.www.reddit.com") == "reddit.com")
         // Only the leading www. is stripped, not embedded labels.
         #expect(DomainNormalizer.normalize("www.news.example.com") == "news.example.com")
     }

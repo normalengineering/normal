@@ -114,7 +114,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
             if blockAllPreventsAppDelete {
-                state.setAppDeletionBlocked(true, at: now)
+                state.setAppDeletionBlocked(true, ownedByBlockAll: true, at: now)
             }
         }
     }
@@ -137,24 +137,66 @@ final class ScreenTimeService: ScreenTimeProviding {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 
+    func blockAllItems(in old: SelectionConstraint, at date: Date) -> ShieldPlan {
+        guard let state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
+        let baseline = state.applications.baseline.date
+        guard baseline > .distantPast else { return ShieldPlan() }
+        if sharedStore.isScheduleOverrideActive(), baseline == (sharedStore.loadScheduleOverrideSince() ?? state.migratedAt) {
+            return ShieldPlan()
+        }
+        let monitored = activityCenter.monitoredActivityNames
+        let unblocks = sharedStore.loadSchedules().filter {
+            !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitored)
+        }
+        let underlying = ShieldResolver.plan(
+            manual: state,
+            enabledSchedules: unblocks,
+            timedUnblocks: [],
+            customDomainsEnabled: old.customDomainsEnabled,
+            at: date
+        )
+        let entry = ManualEntry(isBlocked: true, date: baseline)
+        func held<T>(_ selected: Set<T>, in layer: ManualLayer<T>, blocked: Set<T>) -> Set<T> {
+            selected.intersection(blocked).filter { layer.entries[$0] == entry }
+        }
+
+        return ShieldPlan(
+            applications: held(old.selection.applicationTokens, in: state.applications, blocked: underlying.applications),
+            webDomains: held(old.selection.webDomainTokens, in: state.webDomains, blocked: underlying.webDomains),
+            categories: held(old.selection.categoryTokens, in: state.categories, blocked: underlying.categories),
+            customDomains: held(old.domains, in: state.customDomains, blocked: underlying.customDomains)
+        )
+    }
+
     func updateMainList(
-        from old: FamilyActivitySelection,
-        customDomains oldDomains: [String],
-        to new: FamilyActivitySelection,
-        customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
+        from old: SelectionConstraint,
+        to new: SelectionConstraint,
+        inherited: ShieldPlan,
+        at date: Date
     ) -> Bool {
-        reconcile { state in
-            state.unblock(
-                old.subtracting(new),
-                customDomains: oldDomains.filter { !newDomains.contains($0) },
-                at: clock()
-            )
-            state.block(
-                new.subtracting(old),
-                customDomains: newDomains.filter { !oldDomains.contains($0) },
-                at: addedDate
-            )
+        reconcile(at: date) { state in
+            if old.selection != new.selection {
+                state.applications.retain(new.selection.applicationTokens)
+                state.webDomains.retain(new.selection.webDomainTokens)
+                state.categories.retain(new.selection.categoryTokens)
+            }
+            if !new.onlyAddsWebsites(to: old) {
+                state.customDomains.retain(
+                    new.savedDomains,
+                    keepManualBlocks: old.customDomainsEnabled && new.customDomainsEnabled
+                )
+            }
+            state.block(inherited.selection, customDomains: Array(inherited.customDomains), at: state.applications.baseline.date)
+            if new.isEmpty {
+                state.clearBlockAllOwnedAppDeletion(at: date)
+            }
+        }
+    }
+
+    @discardableResult
+    func preserveSchedule(_ previous: ScheduleDTO, at date: Date) -> Bool {
+        reconcile(at: date) { state in
+            ShieldResolver.materializeSchedule(previous, into: &state, at: date)
         }
     }
 
@@ -252,8 +294,4 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        _ = lastUpdate
-        return shield.hasActiveCustomDomainFilter()
-    }
 }

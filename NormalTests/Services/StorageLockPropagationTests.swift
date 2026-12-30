@@ -97,13 +97,11 @@ struct StorageLockPropagationTests {
         )
         stopLockStates.removeAll()
         s.activity.stopCalls.removeAll()
-        #expect(
-            BlockActions.blockGroup(
-                group,
-                settings: Settings(),
-                screenTimeService: s.screenTime,
-                timedUnblockService: s.timedUnblock
-            )
+        try BlockActions.blockGroup(
+            group,
+            in: SelectionConstraint(selection: selection, customDomains: [], customDomainsEnabled: false),
+            screenTimeService: s.screenTime,
+            timedUnblockService: s.timedUnblock
         )
         #expect(
             s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
@@ -149,6 +147,24 @@ struct StorageLockPropagationTests {
                 usageLimitService: usageLimitService,
                 recordUse: {}
             )
+        )
+        #expect(
+            s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
+                .contains(SharedConstants.mainTimedUnblockActivityName)
+        )
+
+        now = base.addingTimeInterval(180)
+        try s.timedUnblock.startMain(
+            duration: .fifteenMinutes,
+            selection: selection,
+            screenTimeService: s.screenTime
+        )
+        s.activity.stopCalls.removeAll()
+        try BlockActions.unblockOrphanedShields(
+            proof: KeyProof(keyGroupID: nil),
+            settings: Settings(),
+            screenTimeService: s.screenTime,
+            timedUnblockService: s.timedUnblock
         )
         #expect(
             s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)
@@ -307,14 +323,19 @@ struct StorageLockPropagationTests {
         #expect(s.shields.denyAppRemoval)
     }
 
-    @Test func updateMainSelectionFailsClosedWhenLockUnavailableAndSucceedsOnceExpired() throws {
+    @Test func unavailableStorageRejectsMainEditsAndExpiryDoesNotReopenThePicker() throws {
         var now = base
         let s = try makeStack(now: { now })
         defer { s.defaults.removePersistentDomain(forName: s.suiteName) }
         let originalSelection = TokenFixtures.selection(apps: [1])
         let updatedSelection = TokenFixtures.selection(apps: [1, 2])
 
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        let main = SelectedApps(selection: originalSelection, customDomains: ["a.com"])
+        let settings = Settings()
+        settings.enableCustomDomains = true
+        let editor = MainSelectionEditor(
+            screenTime: s.screenTime, timers: s.timedUnblock, scheduleService: ScheduleService(activityCenter: s.activity, sharedStore: s.store),
+            schedules: [])
         #expect(s.screenTime.blockAll(selection: originalSelection, customDomains: [], blockAllPreventsAppDelete: false))
         now = base.addingTimeInterval(60)
         try s.timedUnblock.startMain(
@@ -327,19 +348,16 @@ struct StorageLockPropagationTests {
         let originalMainDTO = try #require(s.store.timedUnblocks.first { $0.id == TimedUnblockService.mainID })
 
         s.store.lockURL = makeMissingLockURL()
-        #expect(
-            !s.timedUnblock.updateMainSelection(
-                updatedSelection,
-                customDomains: ["b.com"],
-                screenTimeService: s.screenTime
-            )
-        )
+        #expect(!editor.save(main, selection: updatedSelection, domains: ["b.com"], settings: settings))
+        #expect(main.selection == originalSelection)
+        #expect(main.customDomains == ["a.com"])
         #expect(s.store.loadManualBlockState() == originalManual)
         #expect(s.store.timedUnblocks.first { $0.id == TimedUnblockService.mainID } == originalMainDTO)
 
         s.store.lockURL = FakeSharedStore.testLockURL
         now = originalMainDTO.endDate.addingTimeInterval(1)
-        #expect(s.timedUnblock.updateMainSelection(updatedSelection, screenTimeService: s.screenTime))
+        #expect(!editor.canOpenPicker())
+        #expect(s.screenTime.activeShieldCount() > 0)
     }
 
     @Test func updateGroupSelectionFailsClosedWhenLockUnavailableAndSucceedsOnceExpired() throws {
@@ -350,7 +368,13 @@ struct StorageLockPropagationTests {
         let updatedSelection = TokenFixtures.selection(apps: [1, 2])
         let groupID = UUID()
 
-        #expect(s.timedUnblock.updateGroupSelection(groupId: groupID, selection: updatedSelection))
+        #expect(
+            s.timedUnblock.updateGroupSelection(
+                groupId: groupID,
+                selection: updatedSelection,
+                screenTimeService: s.screenTime
+            )
+        )
         try s.timedUnblock.startGroup(
             duration: .fifteenMinutes,
             groupId: groupID,
@@ -365,7 +389,8 @@ struct StorageLockPropagationTests {
             !s.timedUnblock.updateGroupSelection(
                 groupId: groupID,
                 selection: updatedSelection,
-                customDomains: ["b.com"]
+                customDomains: ["b.com"],
+                screenTimeService: s.screenTime
             )
         )
         #expect(s.store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
@@ -376,7 +401,8 @@ struct StorageLockPropagationTests {
             s.timedUnblock.updateGroupSelection(
                 groupId: groupID,
                 selection: updatedSelection,
-                customDomains: ["b.com"]
+                customDomains: ["b.com"],
+                screenTimeService: s.screenTime
             )
         )
     }

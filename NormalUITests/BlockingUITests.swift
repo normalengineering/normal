@@ -582,6 +582,52 @@ final class BlockingUITests: XCTestCase {
         XCTAssertTrue(app.switches["schedule.enabledToggle"].exists, "Schedule enable toggle should exist")
     }
 
+    func testReenablingWebsitesChecksSitesKeptDuringAppRepairsAndScheduleEdits() {
+        let app = launch([
+            "-uiTestSeedSchedule", "-uiTestSeedGroupKey", "-uiTestHiddenWebsite", "-uiTestReplacedSelection",
+        ])
+        app.mainTab("Schedules").tap()
+        app.staticTexts["Test Schedule"].tap()
+        app.buttons["Update"].tap()
+        app.mainTab("Groups").tap()
+        app.staticTexts["Test Group"].tap()
+        app.cells.buttons.firstMatch.tap()
+        app.buttons["Done"].tap()
+        require(app.buttons["group.blockButton"], "Choosing an available app should repair the group")
+        app.staticTexts["Test Group"].tap()
+        app.buttons["Update"].tap()
+
+        app.buttons["nav.settings"].tap()
+        app.swipeUp()
+        let toggle = app.switches["Enable Custom Websites"]
+        tapSwitch(toggle)
+        requireValue("1", of: toggle, "Custom Websites should be on again")
+        app.buttons["Close"].tap()
+
+        require(app.staticTexts["Needs Update"], "The repaired group should still have its missing website")
+        app.mainTab("Schedules").tap()
+        require(app.staticTexts["OFF"], "The retained website is missing from App Select")
+    }
+
+    func testCustomWebsitesCannotBeTurnedOffWhileOnlyAppsAreBlocked() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestStartBlocked"])
+        app.buttons["nav.settings"].tap()
+        require(app.switches["Prevent App Deletion on Block All"], "Settings should open")
+        let toggle = app.switches["Enable Custom Websites"]
+        for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+        require(toggle, "Settings should show the Custom Websites toggle")
+        XCTAssertEqual(toggle.value as? String, "1", "Starts on")
+        XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
+    }
+
+    func testBlockLinkOpensTheStaleGroupWithoutOfferingABlock() throws {
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+        app.open(try XCTUnwrap(URL(string: "normal://block?group=6E0A1C9B-2D4F-4B7A-9C3E-5F8D1A2B3C4D")))
+
+        require(app.staticTexts["Needs Update"], "The link should open the group that needs an update")
+        XCTAssertFalse(app.buttons["keySelect.blockWithoutKey"].exists)
+    }
+
     func testWebsiteOnlyScheduleCanBeCreated() {
         let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 
@@ -647,6 +693,73 @@ final class BlockingUITests: XCTestCase {
         let duplicate = app.buttons["Duplicate"]
         require(duplicate, "Schedule context menu should list Duplicate")
         XCTAssertFalse(duplicate.isEnabled, "Duplicate should be unavailable while apps are blocked")
+    }
+
+    func testNeedsSyncScheduleOpensReadOnlyWhenBlocked() {
+        let app = launch([
+            "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestCrowdedSelections",
+            "-uiTestWebsitesOnly", "-uiTestStartBlocked",
+        ])
+
+        app.mainTab("Schedules").tap()
+        let card = app.staticTexts["Test Schedule"]
+        require(card, "Seeded schedule card should render")
+        require(app.staticTexts["OFF"], "A schedule with missing websites should be off on launch")
+        card.tap()
+
+        require(app.navigationBars["Schedule"], "Needs-sync schedule should open read-only while blocked")
+
+        app.buttons["customDomains.subsetLink"].tap()
+        let website = app.buttons["customDomains.row.apple.com"]
+        require(website, "The schedule should still show a saved website removed from App Select")
+        XCTAssertFalse(website.isEnabled, "The saved website must be read-only while blocked")
+    }
+
+    func testScheduleCardOpensWithDisabledActionsWithoutGlobalKey() {
+        let app = launch(["-uiTestNoKeys", "-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Schedules").tap()
+        let card = app.staticTexts["Test Schedule"]
+        require(card, "Seeded schedule card should render")
+        card.tap()
+
+        let websitesLink = app.buttons["customDomains.subsetLink"]
+        require(websitesLink, "Schedule form should open when tapping card without a global key")
+        websitesLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Seeded custom domain should be selectable")
+        domainRow.tap()
+
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+        let update = app.buttons["Update"]
+        require(update, "Update button should appear in the form")
+        XCTAssertFalse(update.isEnabled, "Update should stay disabled without a global key even when form is valid")
+
+        app.swipeUp()
+        let delete = app.buttons["Delete Schedule"]
+        require(delete, "Delete button should appear in the form")
+        XCTAssertFalse(delete.isEnabled, "Delete should be disabled without a global key")
+    }
+
+    func testTogglingScheduleShowsNoticeAtActivityLimit() {
+        let app = launch(["-uiTestSeedSchedule", "-uiTestTimerLimitReached"])
+
+        app.mainTab("Schedules").tap()
+        let toggle = app.switches["schedule.enabledToggle"]
+        require(toggle, "Schedule enable toggle should exist")
+
+        toggle.tap()
+        let disable = app.buttons["Disable"]
+        require(disable, "Disable confirmation should appear")
+        disable.tap()
+
+        toggle.tap()
+        let enable = app.buttons["Enable"]
+        require(enable, "Enable confirmation should appear")
+        enable.tap()
+
+        require(app.alerts["Schedule Notice"], "Activity limit error should present the Schedule Notice alert")
     }
 
     func testBypassConfirmationSkippedWhenSettingIsOn() {

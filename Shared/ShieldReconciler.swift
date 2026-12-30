@@ -34,6 +34,9 @@ nonisolated enum ShieldReconciler {
                     scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
                     at: date
                 )
+            for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
+                manual.clearScheduleUnblocks(for: schedule.id)
+            }
             update(&manual)
             if manual != saved {
                 sharedStore.saveManualBlockState(manual)

@@ -35,6 +35,14 @@ struct GroupListCardView: View {
         screenTimeService.activeShieldCount() > 0
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: allKeys)
+    }
+
+    private var canManage: Bool {
+        !isBlocked && hasGlobalKey
+    }
+
     private var blockStatus: BlockStatus {
         screenTimeService.blockStatus(selection: appGroup.selection, customDomains: customDomains)
     }
@@ -51,50 +59,33 @@ struct GroupListCardView: View {
         blockStatus.showsGroupTimedUnblock(timedUnblockActive: isTimedUnblockActive)
     }
 
-    private var needsSync: Bool {
-        guard let main = selectedApps.first else { return false }
-        if !appGroup.selection.isSubset(of: main.selection) {
-            return true
-        }
-        if settings.enableCustomDomains,
-            CustomDomains.needsResync(appGroup.customDomains, main: main.customDomains)
-        {
-            return true
-        }
-        return false
+    private var mainSelection: SelectionConstraint {
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
     }
+
+    private var blockingError: BlockIntentError? { mainSelection.blockingError(for: appGroup) }
+
+    private var needsSync: Bool { blockingError == .groupNeedsUpdate }
 
     var body: some View {
         GlassCard {
             header
             tokenStrip
-            if needsSync {
-                syncWarningText
-            }
-            if !needsSync, showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
+            if let blockingError {
+                Text(blockingError.localizedStringResource)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
                 timedUnblockRow(endDate: endDate)
-            }
-            if !needsSync && !showsTimedUnblock {
+            } else {
                 actionRow
             }
         }
         .opacity(needsSync ? DS.Opacity.dim : 1)
-        .onTapGesture {
-            if needsSync {
-                isReselecting = true
-            } else {
-                isEditing = true
-            }
-        }
+        .onTapGesture(perform: openCard)
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
-            onEdit: {
-                if needsSync {
-                    isReselecting = true
-                } else {
-                    isEditing = true
-                }
-            },
+            isDisabled: !canManage,
+            onEdit: openCard,
             onDelete: { showDeleteConfirmation = true }
         )
         .sheet(isPresented: $isEditing) {
@@ -104,7 +95,8 @@ struct GroupListCardView: View {
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
                 customDomains: .constant(appGroup.customDomains),
-                onCommit: commitReselection
+                saveBlockedMessage: BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey),
+                onSave: commitReselection
             )
         }
         .deleteConfirmation(
@@ -112,9 +104,29 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                appGroup.deleteCascading(keys: allKeys, from: modelContext)
+                guard canManage else {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                if !BlockActions.deleteGroup(
+                    appGroup,
+                    keys: allKeys,
+                    from: modelContext,
+                    timedUnblockService: timedUnblockService,
+                    screenTimeService: screenTimeService
+                ) {
+                    unblockAlert = .deleteFailed
+                }
             }
         )
+    }
+
+    private func openCard() {
+        if needsSync, canManage {
+            isReselecting = true
+        } else {
+            isEditing = true
+        }
     }
 
     private func requestAction(_ action: ProtectedAction) {
@@ -123,12 +135,14 @@ struct GroupListCardView: View {
     }
 
     private func blockGroup() {
-        if !BlockActions.blockGroup(
-            appGroup,
-            settings: settings,
-            screenTimeService: screenTimeService,
-            timedUnblockService: timedUnblockService
-        ) {
+        do {
+            try BlockActions.blockGroup(
+                appGroup,
+                in: mainSelection,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
+        } catch {
             unblockAlert = .blockFailed
         }
     }
@@ -161,26 +175,25 @@ struct GroupListCardView: View {
         )
     }
 
-    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> Bool {
-        guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return true }
+    private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
+        guard canManage else {
+            screenTimeService.notifyUpdate()
+            return .blocked
+        }
+        guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return .saved }
         let effectiveDomains = settings.enableCustomDomains ? newDomains : []
         guard
             timedUnblockService.updateGroupSelection(
                 groupId: appGroup.id,
                 selection: newSelection,
-                customDomains: effectiveDomains
+                customDomains: effectiveDomains,
+                screenTimeService: screenTimeService
             )
-        else { return false }
+        else { return .failed() }
         appGroup.selection = newSelection
         appGroup.customDomains = newDomains
         appGroup.lastUpdated = .now
-        return true
-    }
-
-    private var syncWarningText: some View {
-        Text("Your selection changed. Please re-select apps or domains in this group.")
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
+        return .saved
     }
 
     private func timedUnblockRow(endDate: Date) -> some View {

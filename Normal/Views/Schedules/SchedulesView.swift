@@ -3,7 +3,6 @@ import SwiftUI
 
 struct SchedulesView: View {
     @Environment(ScreenTimeService.self) private var screenTimeService
-    @Environment(ScheduleService.self) private var scheduleService
     @Environment(\.navigationCoordinator) private var navigation
 
     @Query(sort: [SortDescriptor(\BlockSchedule.sortIndex)])
@@ -26,8 +25,12 @@ struct SchedulesView: View {
         Key.hasGlobalKey(in: keys)
     }
 
+    private var blockedMessage: LocalizedStringKey? {
+        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+    }
+
     private var canAdd: Bool {
-        hasItemsToBlock && hasGlobalKey && !isBlocked
+        hasItemsToBlock && blockedMessage == nil
     }
 
     var body: some View {
@@ -61,7 +64,7 @@ struct SchedulesView: View {
                 }, onMove: move
             )
             .bottomFooter {
-                if let message = bottomMessage {
+                if let message = blockedMessage {
                     FooterMessage(text: message)
                 }
             }
@@ -69,18 +72,7 @@ struct SchedulesView: View {
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        let reordered = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
-        scheduleService.syncAllToSharedStore(reordered)
-    }
-
-    private var bottomMessage: LocalizedStringKey? {
-        if isBlocked {
-            BlockedMessage.schedules
-        } else if !hasGlobalKey {
-            "Add a key in the Keys tab to manage schedules."
-        } else {
-            nil
-        }
+        _ = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
     }
 
     @ViewBuilder
@@ -116,6 +108,16 @@ struct SchedulesView: View {
     }
 
     private func openSheet() {
-        screenTimeService.ifAuthorized { isShowingSheet = true }
+        guard canAdd else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        screenTimeService.ifAuthorized {
+            guard canAdd else {
+                screenTimeService.notifyUpdate()
+                return
+            }
+            isShowingSheet = true
+        }
     }
 }
