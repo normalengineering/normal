@@ -13,17 +13,30 @@ nonisolated enum ShieldReconciler {
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
+        startingActivity: String? = nil,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
         SharedFileLock.withLock(at: sharedStore.lockURL) {
-            let schedules = sharedStore.loadSchedules()
-                .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
-
             let saved = sharedStore.loadManualBlockState()
+            var stored = sharedStore.loadSchedules()
+            let needsRecovery = saved == nil || stored.contains { $0.isEnabled == nil }
+            let overrideActive = needsRecovery && sharedStore.isScheduleOverrideActive()
+            let overrideSince = overrideActive ? sharedStore.loadScheduleOverrideSince() : nil
+            if overrideActive, overrideSince == nil {
+                let start = startingActivity.flatMap { monitoredActivities.contains($0) ? $0 : nil }
+                var changed = false
+                for index in stored.indices {
+                    if stored[index].recoverUndatedOverride(at: saved?.migratedAt ?? date, startingActivity: start, now: date) {
+                        changed = true
+                    }
+                }
+                if changed { sharedStore.saveSchedules(stored) }
+            }
+            let schedules = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             let corrections = TimerCorrection.active(for: storedTimers, saved: saved, at: date)
             let timedUnblocks = TimerCorrection.applying(corrections, to: storedTimers)
             if timedUnblocks != storedTimers { sharedStore.saveTimedUnblocks(timedUnblocks) }
@@ -33,10 +46,18 @@ nonisolated enum ShieldReconciler {
                     shielded: current,
                     enabledSchedules: schedules,
                     timedUnblocks: timedUnblocks,
-                    scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
-                    scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
+                    scheduleOverrideActive: overrideActive,
+                    scheduleOverrideSince: overrideSince,
                     at: date
                 )
+            if overrideActive, overrideSince == nil, let migration = manual.migratedAt,
+                !schedules.isEmpty, schedules.allSatisfy({ $0.isEnabled == nil })
+            {
+                manual.applications.clearMigrationBaseline(at: migration)
+                manual.webDomains.clearMigrationBaseline(at: migration)
+                manual.categories.clearMigrationBaseline(at: migration)
+                manual.customDomains.clearMigrationBaseline(at: migration)
+            }
             manual.correctedTimers = corrections
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)

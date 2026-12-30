@@ -82,6 +82,16 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         }
     }
 
+    func hasLegacyBaseline(at date: Date?) -> Bool {
+        baseline.date == date && baseline.inferredFromLegacyUnblock != false
+    }
+
+    mutating func clearMigrationBaseline(at migration: Date) {
+        if hasLegacyBaseline(at: migration) {
+            baseline = ManualEntry(isBlocked: false, date: .distantPast)
+        }
+    }
+
     mutating func inferLegacyBlocks(_ tokens: Set<Token>) {
         for token in tokens where entries[token] == nil {
             entries[token] = ManualEntry(isBlocked: true, date: .distantPast, inferredFromLegacyUnblock: true)
@@ -123,11 +133,11 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         }
     }
 
-    mutating func reset(blocking tokens: some Sequence<Token>, at date: Date) {
-        baseline = ManualEntry(isBlocked: false, date: date)
+    mutating func reset(blocking tokens: some Sequence<Token>, baseline: ManualEntry) {
+        self.baseline = baseline
         entries = [:]
         scheduleEntries = [:]
-        set(tokens, blocked: true, at: date)
+        set(tokens, blocked: true, at: baseline.date)
     }
 
     mutating func retain(_ tokens: Set<Token>, keepManualBlocks: Bool = true) {
@@ -195,11 +205,14 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     var appDeletionOwnedByBlockAll: Bool?
     var migratedAt: Date?
 
-    mutating func blockAll(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
-        applications.reset(blocking: selection.applicationTokens, at: date)
-        webDomains.reset(blocking: selection.webDomainTokens, at: date)
-        categories.reset(blocking: selection.categoryTokens, at: date)
-        customDomains.reset(blocking: domains.compactMap(DomainNormalizer.normalize), at: date)
+    mutating func blockAll(
+        _ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date, inferredFromLegacyUnblock: Bool = false
+    ) {
+        let baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: inferredFromLegacyUnblock)
+        applications.reset(blocking: selection.applicationTokens, baseline: baseline)
+        webDomains.reset(blocking: selection.webDomainTokens, baseline: baseline)
+        categories.reset(blocking: selection.categoryTokens, baseline: baseline)
+        customDomains.reset(blocking: domains.compactMap(DomainNormalizer.normalize), baseline: baseline)
     }
 
     mutating func setAppDeletionBlocked(_ blocked: Bool, ownedByBlockAll: Bool = false, at date: Date) {
@@ -383,7 +396,10 @@ nonisolated enum ShieldResolver {
         var state = ManualBlockState()
         state.migratedAt = date
         let shieldedSince = scheduleOverrideActive ? (scheduleOverrideSince ?? date) : .distantPast
-        state.blockAll(current.selection, customDomains: Array(current.customDomains), at: shieldedSince)
+        state.blockAll(
+            current.selection, customDomains: Array(current.customDomains), at: shieldedSince,
+            inferredFromLegacyUnblock: scheduleOverrideActive
+        )
         let shieldedDomains = state.customDomains.blockedTokens
         restored.customDomains.subtract(shieldedDomains)
 
