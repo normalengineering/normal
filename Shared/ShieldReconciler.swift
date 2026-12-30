@@ -19,19 +19,14 @@ nonisolated enum ShieldReconciler {
         SharedFileLock.withLock(at: sharedStore.lockURL) {
             let schedules = sharedStore.loadSchedules()
                 .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
-            var timedUnblocks = sharedStore.loadTimedUnblocks()
+            let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
 
             let saved = sharedStore.loadManualBlockState()
-            if saved == nil {
-                let futureStarts = timedUnblocks.indices.filter { timedUnblocks[$0].effectiveStartDate >= date }
-                if !futureStarts.isEmpty {
-                    let beforeMigration = ShieldResolver.lastLegacyInstant(before: date)
-                    for index in futureStarts { timedUnblocks[index].startDate = beforeMigration }
-                    sharedStore.saveTimedUnblocks(timedUnblocks)
-                }
-            }
+            let corrections = TimerCorrection.active(for: storedTimers, saved: saved, at: date)
+            let timedUnblocks = TimerCorrection.applying(corrections, to: storedTimers)
+            if timedUnblocks != storedTimers { sharedStore.saveTimedUnblocks(timedUnblocks) }
             var manual =
                 saved
                 ?? ShieldResolver.migratedManualState(
@@ -42,6 +37,7 @@ nonisolated enum ShieldReconciler {
                     scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
                     at: date
                 )
+            manual.correctedTimers = corrections
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)
             }
