@@ -53,15 +53,32 @@ jobs:
       - name: Run unit tests
         run: |
           set -o pipefail
-          xcodebuild test \
-            -project Normal.xcodeproj \
-            -scheme "$SCHEME" \
-            -destination "platform=iOS Simulator,name=$SIMULATOR" \
-            -only-testing:NormalTests \
-            -resultBundlePath TestResults.xcresult \
-            -enableCodeCoverage YES \
-            CODE_SIGNING_ALLOWED=NO \
-            | xcbeautify --renderer github-actions --report junit
+          options=(
+            -project Normal.xcodeproj
+            -scheme "$SCHEME"
+            -destination "platform=iOS Simulator,name=$SIMULATOR"
+            -enableCodeCoverage YES
+            CODE_SIGNING_ALLOWED=NO
+          )
+          activity=NormalTests/LiveActivityRenameTests
+          {
+            status=0
+            xcodebuild test "${options[@]}" -resultBundlePath Unit.xcresult \
+              -only-testing:NormalTests -skip-testing:"$activity" || status=$?
+            xcodebuild test-without-building "${options[@]}" -resultBundlePath Activity.xcresult \
+              -only-testing:"$activity" || status=$?
+            exit "$status"
+          } | xcbeautify --renderer github-actions --report junit
+
+      - name: Combine results and verify both test groups ran
+        id: combined
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          xcrun xcresulttool merge --output-path TestResults.xcresult Unit.xcresult Activity.xcresult
+          for bundle in Unit.xcresult Activity.xcresult; do
+            xcrun xcresulttool get test-results summary --path "$bundle" | jq -e '.passedTests > 0'
+          done
 
       - name: Summarize results
         if: ${{ !cancelled() }}
@@ -77,6 +94,6 @@ jobs:
         with:
           name: unit-test-results
           path: |
-            TestResults.xcresult
+            ${{ steps.combined.outcome == 'success' && 'TestResults.xcresult' || '*.xcresult/**' }}
             build/reports/junit.xml
           if-no-files-found: ignore
