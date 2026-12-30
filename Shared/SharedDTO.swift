@@ -58,7 +58,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
+nonisolated struct ScheduleDTO: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     let name: String
     let selectionData: Data
@@ -118,9 +118,18 @@ nonisolated extension ScheduleDTO {
     }
 
     mutating func recoverUndatedOverride(
-        at migration: Date, startingActivity: String?, now: Date, calendar: Calendar = .current
+        at migration: Date, startingActivity: String?, confirmed: ScheduleDTO?, now: Date, calendar: Calendar = .current
     ) -> Bool {
         guard isEnabled == nil, activatedAt == nil else { return false }
+        if let confirmed, let start = confirmed.activatedAt {
+            var restored = self
+            restored.activatedAt = start
+            restored.startsAfter = nil
+            if restored == confirmed {
+                self = restored
+                return true
+            }
+        }
         if startingActivity == SharedConstants.scheduleActivityName(for: id),
             let start = latestStart(atOrBefore: now, calendar: calendar), start <= migration,
             isActive(at: now, calendar: calendar) || (!isTimed && calendar.isDate(start, inSameDayAs: now))

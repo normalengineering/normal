@@ -81,7 +81,10 @@ final class ScheduleService {
         at now: Date
     ) throws -> [BlockSchedule] {
         let previousSchedules = sharedStore.loadSchedules()
-        if !previousSchedules.isEmpty, sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile(at: now) {
+        if !previousSchedules.isEmpty,
+            previousSchedules.contains(where: { $0.isEnabled == nil }) || sharedStore.loadManualBlockState() == nil,
+            !screenTimeService.reconcile(at: now)
+        {
             throw ScheduleRegistrationError.storageUnavailable
         }
         let enabled = Set(schedules.filter(\.isEnabled).map(\.id))
@@ -267,6 +270,9 @@ final class ScheduleService {
             schedules.compactMap { schedule in
                 if let activated, activated.id == schedule.id { return activated }
                 let stored = previous[schedule.id]
+                if let stored, stored.isEnabled == nil, stored.activatedAt != nil, !schedule.hasSameRules(as: stored) {
+                    return schedule.toDTO(startsAfter: sharedStore.loadManualBlockState()?.migratedAt)
+                }
                 return schedule.toDTO(activatedAt: stored?.activatedAt, startsAfter: stored?.startsAfter)
             })
     }

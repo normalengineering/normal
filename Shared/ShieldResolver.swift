@@ -165,6 +165,7 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     var appDeletionBlocked: ManualEntry?
     var appDeletionOwnedByBlockAll: Bool?
     var migratedAt: Date?
+    var confirmedScheduleStarts: [UUID: ScheduleDTO]?
 
     mutating func blockAll(
         _ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date, inferredFromLegacyUnblock: Bool = false
