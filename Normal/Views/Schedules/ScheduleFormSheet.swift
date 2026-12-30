@@ -7,6 +7,7 @@ struct ScheduleFormSheet: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.modelContext) private var modelContext
     @Environment(ScheduleService.self) private var scheduleService
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query private var allSchedules: [BlockSchedule]
@@ -34,12 +35,8 @@ struct ScheduleFormSheet: View {
         existing == nil
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var isReadOnly: Bool {
-        !isNew && isBlocked
+        blockedMessage != nil
     }
 
     private var isDurationTooShort: Bool {
@@ -119,7 +116,10 @@ struct ScheduleFormSheet: View {
                         CustomDomainsSubsetLink(
                             available: displayedDomains,
                             selected: $customDomains,
-                            isEditable: !isReadOnly
+                            isEditable: !isReadOnly,
+                            disabledMessage: editState == .requiresKey
+                                ? "Unblock editing to change websites."
+                                : (editState.isBlocked ? BlockedMessage.customDomains : BlockedMessage.noGlobalKeyForSchedules)
                         )
                     }
                 }
@@ -134,7 +134,7 @@ struct ScheduleFormSheet: View {
             }
             .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
-            .bottomFooter {
+            .editProtectionBar(editState, unblockAllMessage: BlockedMessage.schedules) {
                 if let message = blockedMessage {
                     FooterMessage(text: message)
                 }
@@ -165,6 +165,7 @@ struct ScheduleFormSheet: View {
                 onDelete: deleteSchedule
             )
         }
+        .editUnblockHost()
     }
 
     private var deleteSection: some View {
@@ -296,7 +297,11 @@ struct ScheduleFormSheet: View {
     }
 
     private func presentPicker() {
-        screenTimeService.ifAuthorized { isShowingAppSelect = true }
+        guard blockedMessage == nil else { return }
+        screenTimeService.ifAuthorized {
+            guard blockedMessage == nil else { return }
+            isShowingAppSelect = true
+        }
     }
 
     private var hasGlobalKey: Bool {
@@ -304,7 +309,7 @@ struct ScheduleFormSheet: View {
     }
 
     private var blockedMessage: LocalizedStringKey? {
-        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+        BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     static func resolvedDurationMinutes(
@@ -326,7 +331,7 @@ struct ScheduleFormSheet: View {
         }
         let remaining = allSchedules.filter { $0.id != existing.id }
         do {
-            try scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
+            try scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService, hasEditAccess: { blockedMessage == nil })
             dismiss()
         } catch {
             self.error = error
@@ -355,19 +360,19 @@ struct ScheduleFormSheet: View {
                 try scheduleService.update(
                     target,
                     allSchedules: schedules,
-                    screenTimeService: screenTimeService
-                ) { schedule in
-                    schedule.name = trimmed
-                    schedule.selection = selection
-                    schedule.startHour = components.hour ?? 0
-                    schedule.startMinute = components.minute ?? 0
-                    schedule.durationMinutes = durationMinutes
-                    schedule.weekdays = selectedWeekdays
-                    schedule.shouldBlock = shouldBlock
-                    schedule.isTimed = isTimed
-                    schedule.isEnabled = isEnabled
-                    schedule.customDomains = storedCustomDomains
-                }
+                    screenTimeService: screenTimeService, hasEditAccess: { blockedMessage == nil },
+                    edit: { schedule in
+                        schedule.name = trimmed
+                        schedule.selection = selection
+                        schedule.startHour = components.hour ?? 0
+                        schedule.startMinute = components.minute ?? 0
+                        schedule.durationMinutes = durationMinutes
+                        schedule.weekdays = selectedWeekdays
+                        schedule.shouldBlock = shouldBlock
+                        schedule.isTimed = isTimed
+                        schedule.isEnabled = isEnabled
+                        schedule.customDomains = storedCustomDomains
+                    })
             } else {
                 let nextIndex = SortIndexing.nextIndex(after: allSchedules, sortIndex: \.sortIndex)
                 let schedule = BlockSchedule(
@@ -388,7 +393,7 @@ struct ScheduleFormSheet: View {
                 try scheduleService.syncAndPersist(
                     schedule,
                     allSchedules: allSchedules + [schedule],
-                    screenTimeService: screenTimeService
+                    screenTimeService: screenTimeService, hasEditAccess: { blockedMessage == nil }
                 )
             }
             dismiss()

@@ -163,10 +163,11 @@ final class ScheduleService {
     func remove(
         _ schedule: BlockSchedule,
         remaining: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
     ) throws {
         let activity = activityName(for: schedule)
-        let now = try commitEdit(screenTimeService, in: schedule.modelContext) { now, main in
+        let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
             let id = schedule.id
             let invalid = main?.needsSync(schedule) == true
             if !invalid, let previous = sharedStore.loadSchedules().first(where: { $0.id == id }),
@@ -193,6 +194,7 @@ final class ScheduleService {
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool,
         edit: (BlockSchedule) -> Void
     ) throws {
         let snapshot = BlockSchedule.Snapshot(schedule)
@@ -202,6 +204,7 @@ final class ScheduleService {
                 schedule,
                 allSchedules: allSchedules,
                 screenTimeService: screenTimeService,
+                hasEditAccess: hasEditAccess,
                 replacing: snapshot
             )
         } catch let error as ScheduleRegistrationError where error != .tooManyActivities {
@@ -215,9 +218,10 @@ final class ScheduleService {
     func toggleEnabled(
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
-        screenTimeService: any ScreenTimeProviding
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
     ) throws {
-        try update(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService) {
+        try update(schedule, allSchedules: allSchedules, screenTimeService: screenTimeService, hasEditAccess: hasEditAccess) {
             $0.isEnabled.toggle()
         }
     }
@@ -275,9 +279,10 @@ final class ScheduleService {
         _ schedule: BlockSchedule,
         allSchedules: [BlockSchedule],
         screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool,
         replacing original: BlockSchedule.Snapshot? = nil
     ) throws {
-        let now = try commitEdit(screenTimeService, in: schedule.modelContext) { now, main in
+        let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
             if let main {
                 if let original, main.needsSync(selection: original.selection, customDomains: original.customDomains) {
                     if !original.isEnabled && schedule.isEnabled { throw ScheduleRegistrationError.needsUpdate }
@@ -331,6 +336,7 @@ final class ScheduleService {
     private func commitEdit(
         _ screenTimeService: any ScreenTimeProviding,
         in context: ModelContext?,
+        hasEditAccess: () -> Bool,
         changes: (Date, SelectionConstraint?) throws -> Void
     ) throws -> Date {
         try commit(screenTimeService) { now in
@@ -344,6 +350,7 @@ final class ScheduleService {
                 throw ScheduleRegistrationError.storageUnavailable
             }
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
+            guard hasEditAccess() else { throw ScheduleRegistrationError.editingBlocked }
             try changes(now, main)
         }
     }
@@ -427,6 +434,7 @@ final class ScheduleService {
 enum ScheduleRegistrationError: LocalizedError, Equatable {
     case tooManyActivities
     case storageUnavailable
+    case editingBlocked
     case needsUpdate
 
     var errorDescription: String? {
@@ -438,7 +446,7 @@ enum ScheduleRegistrationError: LocalizedError, Equatable {
             )
         case .needsUpdate:
             String(localized: "Choose apps or websites in this schedule again before turning it on.")
-        case .storageUnavailable:
+        case .storageUnavailable, .editingBlocked:
             String(
                 localized:
                     "Couldn't update this schedule right now. Try again."

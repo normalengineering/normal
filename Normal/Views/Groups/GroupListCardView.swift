@@ -3,6 +3,7 @@ import SwiftData
 import SwiftUI
 
 struct GroupListCardView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(\.modelContext) private var modelContext
@@ -31,16 +32,12 @@ struct GroupListCardView: View {
         settings.enableCustomDomains ? appGroup.customDomains : []
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: allKeys)
     }
 
     private var canManage: Bool {
-        !isBlocked && hasGlobalKey
+        !editState.isBlocked && hasGlobalKey
     }
 
     private var blockStatus: BlockStatus {
@@ -95,7 +92,7 @@ struct GroupListCardView: View {
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
                 customDomains: .constant(appGroup.customDomains),
-                saveBlockedMessage: BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey),
+                saveBlockedMessage: BlockedMessage.managingGroups(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey),
                 onSave: commitReselection
             )
         }
@@ -113,7 +110,8 @@ struct GroupListCardView: View {
                     keys: allKeys,
                     from: modelContext,
                     timedUnblockService: timedUnblockService,
-                    screenTimeService: screenTimeService
+                    screenTimeService: screenTimeService,
+                    hasEditAccess: { canManage }
                 ) {
                     unblockAlert = .deleteFailed
                 }
@@ -181,18 +179,18 @@ struct GroupListCardView: View {
             return .blocked
         }
         guard newSelection != appGroup.selection || newDomains != appGroup.customDomains else { return .saved }
-        let effectiveDomains = settings.enableCustomDomains ? newDomains : []
+        let items = SelectionConstraint(
+            selection: newSelection, customDomains: newDomains, customDomainsEnabled: settings.enableCustomDomains
+        )
         guard
-            timedUnblockService.updateGroupSelection(
-                groupId: appGroup.id,
-                selection: newSelection,
-                customDomains: effectiveDomains,
-                screenTimeService: screenTimeService
+            BlockActions.saveGroupSelection(
+                items,
+                for: appGroup,
+                timedUnblockService: timedUnblockService,
+                screenTimeService: screenTimeService,
+                hasEditAccess: { canManage }
             )
         else { return .failed() }
-        appGroup.selection = newSelection
-        appGroup.customDomains = newDomains
-        appGroup.lastUpdated = .now
         return .saved
     }
 

@@ -346,12 +346,14 @@ struct PermanentSchedulePreservationTests {
                 return next
             }
         )
-        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime)
+        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true })
 
         screenTimeNow = beforeStart
-        try service.update(schedule, allSchedules: [schedule], screenTimeService: screenTime) {
-            $0.selection = TokenFixtures.selection(apps: [1, 2])
-        }
+        try service.update(
+            schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true },
+            edit: {
+                $0.selection = TokenFixtures.selection(apps: [1, 2])
+            })
 
         screenTimeNow = atNineOhFive
         screenTime.reconcile()
@@ -456,16 +458,18 @@ struct PermanentSchedulePreservationTests {
             isEnabled: true
         )
         let container = try InMemoryModelContainer.make(storing: SelectedApps(selection: schedule.selection), schedule)
-        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime)
+        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true })
         let originalDTO = try #require(store.schedules.first)
         let originalActivities = activity.monitoredActivityNames
 
         screenTime.preserveScheduleResult = false
         #expect(throws: ScheduleRegistrationError.storageUnavailable) {
-            try service.update(schedule, allSchedules: [schedule], screenTimeService: screenTime) {
-                $0.startHour = 22
-                $0.isEnabled = false
-            }
+            try service.update(
+                schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true },
+                edit: {
+                    $0.startHour = 22
+                    $0.isEnabled = false
+                })
         }
 
         let reader = ModelContext(container)
@@ -499,13 +503,13 @@ struct PermanentSchedulePreservationTests {
             isEnabled: true
         )
         let container = try InMemoryModelContainer.make(storing: SelectedApps(selection: schedule.selection), schedule)
-        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime)
+        try service.syncAndPersist(schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true })
         let originalDTO = try #require(store.schedules.first)
         let originalActivities = activity.monitoredActivityNames
 
         screenTime.preserveScheduleResult = false
         #expect(throws: ScheduleRegistrationError.storageUnavailable) {
-            try service.remove(schedule, remaining: [], screenTimeService: screenTime)
+            try service.remove(schedule, remaining: [], screenTimeService: screenTime, hasEditAccess: { true })
         }
 
         let reader = ModelContext(container)

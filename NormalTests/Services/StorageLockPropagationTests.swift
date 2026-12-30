@@ -372,7 +372,7 @@ struct StorageLockPropagationTests {
             s.timedUnblock.updateGroupSelection(
                 groupId: groupID,
                 selection: updatedSelection,
-                screenTimeService: s.screenTime
+                screenTimeService: s.screenTime, hasEditAccess: { true }
             )
         )
         try s.timedUnblock.startGroup(
@@ -390,7 +390,7 @@ struct StorageLockPropagationTests {
                 groupId: groupID,
                 selection: updatedSelection,
                 customDomains: ["b.com"],
-                screenTimeService: s.screenTime
+                screenTimeService: s.screenTime, hasEditAccess: { true }
             )
         )
         #expect(s.store.timedUnblocks.first { $0.id == groupID.uuidString } == originalGroupDTO)
@@ -402,7 +402,7 @@ struct StorageLockPropagationTests {
                 groupId: groupID,
                 selection: updatedSelection,
                 customDomains: ["b.com"],
-                screenTimeService: s.screenTime
+                screenTimeService: s.screenTime, hasEditAccess: { true }
             )
         )
     }

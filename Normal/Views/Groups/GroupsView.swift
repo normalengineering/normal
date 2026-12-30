@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct GroupsView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.navigationCoordinator) private var navigation
     @Environment(\.modelContext) private var modelContext
@@ -21,16 +22,12 @@ struct GroupsView: View {
         selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: keys)
     }
 
     private var canManage: Bool {
-        !isBlocked && hasGlobalKey
+        !editState.isBlocked && hasGlobalKey
     }
 
     private var canAdd: Bool {
@@ -38,12 +35,17 @@ struct GroupsView: View {
     }
 
     private var bottomMessage: LocalizedStringKey? {
-        BlockedMessage.managingGroups(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+        BlockedMessage.managingGroups(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
     }
 
     var body: some View {
         NavigationStack {
             content
+                .editProtectionBar(editState, unblockAllMessage: BlockedMessage.groups) {
+                    if let message = bottomMessage, !appGroups.isEmpty {
+                        FooterMessage(text: message)
+                    }
+                }
                 .navigationTitle("App Groups")
                 .settingsToolbar()
                 .toolbar {
@@ -77,11 +79,6 @@ struct GroupsView: View {
                     )
                 }, onMove: move
             )
-            .bottomFooter {
-                if let message = bottomMessage {
-                    FooterMessage(text: message)
-                }
-            }
             // Host the key prompt on the stable list, scoped to whichever card
             // triggered it, instead of on the card row.
             .protectedAction(
@@ -119,7 +116,7 @@ struct GroupsView: View {
                 Button("Go to Keys") { navigation.show(.keys) }
                     .buttonStyle(.borderedProminent)
             }
-        } else if isBlocked {
+        } else if editState == .requiresUnblockAll {
             ContentUnavailableView(
                 "Apps Blocked",
                 systemImage: "lock.fill",
@@ -132,6 +129,7 @@ struct GroupsView: View {
                 Text("Groups give you more granular control over which apps to block and unblock.")
             } actions: {
                 Button("Create Group", action: openSheet)
+                    .disabled(!canAdd)
                     .buttonStyle(.borderedProminent)
             }
         }
