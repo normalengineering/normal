@@ -282,6 +282,8 @@ final class TimedUnblockService {
 
         let outcome: Outcome? = withLock {
             let now = clock()
+            let needsMigration = sharedStore.loadManualBlockState() == nil
+            if needsMigration, !screenTimeService.reconcile(at: now) { return .failed }
             guard let existing = sharedStore.findTimedUnblock(activityName: activityName) else {
                 guard activeUnblocks[id] != nil else { return .completed }
                 return Outcome(expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService))
@@ -299,9 +301,7 @@ final class TimedUnblockService {
                 return .failed
             }
             guard updated != existing else { return .completed }
-            if sharedStore.loadManualBlockState() == nil {
-                guard screenTimeService.reconcile(at: now) else { return .failed }
-            } else {
+            if !needsMigration {
                 sharedStore.recoverWidgetGroupSelections(from: [existing])
             }
             sharedStore.upsertTimedUnblock(updated)
@@ -334,6 +334,9 @@ final class TimedUnblockService {
         screenTimeService: any ScreenTimeProviding
     ) throws -> UnblockTiming {
         let selectionData = try selection.toData()
+        if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+            throw BlockActionError.reconciliationFailed
+        }
         guard let stored = withLock({ sharedStore.loadTimedUnblocks() }) else {
             throw BlockActionError.reconciliationFailed
         }
