@@ -13,6 +13,7 @@ nonisolated enum ShieldReconciler {
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
+        startingActivity: String? = nil,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
@@ -40,6 +41,7 @@ nonisolated enum ShieldReconciler {
                     timedUnblocks: timedUnblocks,
                     scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
                     scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
+                    startingActivity: startingActivity,
                     at: date
                 )
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {

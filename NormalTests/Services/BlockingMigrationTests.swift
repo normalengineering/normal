@@ -155,6 +155,36 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test(arguments: [true, false])
+    func firstScheduleStartOverridesOnlyItsOwnItemsAfterUpgrade(timed: Bool) throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        _ = try legacySchedule(h, apps: [2], from: (8, 30), minutes: 60, block: true)
+        let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: timed)
+        let now = h.at(9).addingTimeInterval(2)
+        ShieldReconciler.reconcile(
+            sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames,
+            startingActivity: SharedConstants.scheduleActivityName(for: work.id), at: now
+        )
+
+        #expect(h.blocked == h.apps(1))
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked == (timed ? [] : h.apps(1)))
+    }
+
+    @Test func anUnblockAfterTheScheduledStartWinsOverALateFirstCallback() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        h.store.scheduleOverrideSince = h.at(9).addingTimeInterval(1)
+        let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: false)
+        ShieldReconciler.reconcile(
+            sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames,
+            startingActivity: SharedConstants.scheduleActivityName(for: work.id), at: h.at(9).addingTimeInterval(2)
+        )
+
+        #expect(h.blocked.isEmpty)
+    }
+
     @Test func legacyOverrideWithoutTimestampSuppressesTheRunningWindow() throws {
         let h = BlockingHarness()
         _ = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 480, block: true)

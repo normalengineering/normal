@@ -313,6 +313,7 @@ nonisolated enum ShieldResolver {
         timedUnblocks: [TimedUnblockDTO],
         scheduleOverrideActive: Bool,
         scheduleOverrideSince: Date?,
+        startingActivity: String? = nil,
         at date: Date
     ) -> ManualBlockState {
         var restored = ShieldPlan()
@@ -353,6 +354,13 @@ nonisolated enum ShieldResolver {
             state.customDomains.set(normalizedDomains, blocked: true, at: date)
         }
 
+        if scheduleOverrideActive, scheduleOverrideSince == nil, let startingActivity,
+            let schedule = enabledSchedules.first(where: { SharedConstants.scheduleActivityName(for: $0.id) == startingActivity }),
+            schedule.shouldBlock, schedule.activatedAt == nil,
+            let start = claim(for: schedule, migratedAt: date, at: date, calendar: .current)
+        {
+            state.unblock(start.selection, customDomains: schedule.customDomains, at: start.date)
+        }
         restoreBlock(restored.selection, normalizedDomains: restored.customDomains, at: .distantPast)
         if shieldedSince >= date {
             restoreBlock(current.selection, normalizedDomains: shieldedDomains, at: lastLegacyInstant(before: date))
