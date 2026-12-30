@@ -73,8 +73,8 @@ struct GroupListCardView: View {
                 Text(blockingError.localizedStringResource)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if needsSync, let failedRepair {
-                    MessageView(message: failedRepair.message, color: .red)
+                if needsSync, failedRepair != nil {
+                    InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
                 }
             } else if showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
                 timedUnblockRow(endDate: endDate)
