@@ -270,8 +270,14 @@ final class ScheduleService {
             schedules.compactMap { schedule in
                 if let activated, activated.id == schedule.id { return activated }
                 let stored = previous[schedule.id]
-                if let stored, stored.isEnabled == nil, stored.activatedAt != nil, !schedule.hasSameRules(as: stored) {
-                    return schedule.toDTO(startsAfter: sharedStore.loadManualBlockState()?.migratedAt)
+                if let stored, stored.isEnabled == nil, stored.activatedAt != nil || stored.startsAfter != nil,
+                    !schedule.hasSameRules(as: stored)
+                {
+                    if schedule.isTimed {
+                        return schedule.toDTO(startsAfter: stored.startsAfter ?? sharedStore.loadManualBlockState()?.migratedAt)
+                    }
+                    let now = clock()
+                    return schedule.toDTO(activatedAt: now, startsAfter: now)
                 }
                 return schedule.toDTO(activatedAt: stored?.activatedAt, startsAfter: stored?.startsAfter)
             })

@@ -320,6 +320,30 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(2))
     }
 
+    @Test(arguments: [true, false])
+    func interruptedPermanentEditDoesNotApplyTheCurrentOccurrence(confirmed: Bool) throws {
+        let h = BlockingHarness()
+        let edited = try h.addSchedule([2], from: (9, 0), minutes: 15, block: true, timed: false)
+        h.store.manualBlockState = nil
+        h.store.schedules = []
+        h.store.scheduleOverrideActive = true
+        let old = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: false, id: edited.id)
+        if confirmed {
+            deliverStart(old, in: h, at: h.at(9, 1))
+        } else {
+            h.wake(at: h.at(9, 1))
+        }
+        h.wake(at: h.at(9, 2, dayOffset: 1))
+        try #require(h.blocked == h.apps(1))
+        h.unblockGroupPermanently(h.group([1]))
+        try #require(h.blocked.isEmpty)
+
+        try #require(h.scheduleService.registerAll([edited], selection: h.mainConstraint, screenTimeService: h.screenTime))
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(9, dayOffset: 2))
+        #expect(h.blocked == h.apps(2))
+    }
+
     @Test func recoveryKeepsAConfirmedStartIfOnlySchedulesWereSaved() throws {
         let h = BlockingHarness()
         h.store.scheduleOverrideActive = true
