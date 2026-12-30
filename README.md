@@ -1,6 +1,8 @@
-# Normal
+# Normal: Screen Time Control
 
-Normal is an open-source Screen Time blocker for iPhone and iPad. Use an NFC tag, QR code, barcode, or location as a key to unblock apps and websites. All features are free, with no subscription required.
+**Unblock only what you need, for as long as you need it.**
+
+Normal is a free, open-source Screen Time blocker for iPhone and iPad. Tap an NFC tag to unblock email for 15 minutes while social media and games stay blocked. Normal blocks email again when the timer ends.
 
 [Download on the App Store](https://apps.apple.com/app/normal-screen-time-control/id6768861415) · [FAQ](https://www.normalengineering.org/#faq) · [Contributing](#contributing)
 
@@ -10,30 +12,47 @@ Normal is an open-source Screen Time blocker for iPhone and iPad. Use an NFC tag
   <img src="docs/screenshots/schedules.png" width="32%" alt="Schedules block distractions on weekdays and unblock email for half an hour each evening">
 </p>
 
-## Use a book as your key
+## Groups and timed unblocks
 
-Leave a book in the kitchen. To check social media in bed, you'll have to get up and scan its barcode.
+Choose apps, categories, and websites in **App Select**. Organize them into groups like Email, Social, and Entertainment. Block everything you selected with **Block All**, or block one group at a time.
 
-1. Give Normal access to Screen Time. In **App Select**, choose your social media apps and websites.
-2. In **Keys**, tap **Add Key**. Name the key and choose **QR / Barcode**. Scan the book's barcode and save the key.
-3. On **Home**, tap **Block All**. Choose **Block without key** and confirm.
-4. For a break, tap **Unblock All** and choose **QR Code / Barcode**. Scan the book again. Select 15 minutes and tap **Confirm**.
+Each group can have its own keys, default duration, and timer. Unblock YouTube for an hour to follow a workout and Messages for 15 minutes to reply to friends. When Normal blocks Messages again, your workout can continue.
 
-Normal blocks the apps and websites again when the timer ends.
+## Keys
 
-## More ways to use Normal
+A key is something you scan or a place you go to unblock apps.
 
-- Put email and social media in separate **Groups** so you can check your inbox while your feeds stay blocked.
-- Use **Schedules** to block games on weekdays from 9 a.m. to 5 p.m. Add an unblock schedule for your lunch break.
-- In **Settings**, open **Max Daily Limits** to give Instagram and TikTok a shared 30 minutes a day. Daily limits work without a key. Once you reach a limit, scanning a key won't extend it.
-- Turn on **Hide Blocked Apps**. Apps you block individually disappear from the Home Screen, App Library, and Search.
+- Keep an **NFC tag** on your desk for work apps.
+- Scan a **QR code** on the fridge to take a social media break.
+- Use the **barcode** on your gym membership card to unblock your music app.
+- Set the library as a **location** where you can unblock study apps.
+
+A key from the **Keys** tab works for every group. A key you add directly to a group unblocks only that group.
+
+## Schedules
+
+Set recurring times to block or unblock apps and websites. For example, block social media on weekdays from 9 a.m. to 5 p.m. Add a second schedule to unblock it from noon to 12:30 p.m. You can check your feeds at lunch without scanning a key.
+
+## Max Daily Limits
+
+For extra protection, set a daily limit alongside your timed unblocks. A timer runs even when you put your phone down. A daily limit counts the time you spend using the apps across all your breaks.
+
+Set a shared 30-minute limit for Instagram and TikTok. Spend 20 minutes on Instagram and you have 10 minutes left for either app. Once you reach the limit, both apps stay blocked until the daily reset. **Keys and schedules can't override a daily limit.**
+
+You can also use **Max Daily Limits** in **Settings** without a key.
+
+## More controls
+
+- Start a timed unblock from a Home Screen widget and follow the countdown with a Live Activity.
+- Block apps from Control Center or automate blocking with Shortcuts.
+- Hide individually blocked apps from the Home Screen, App Library, and Search.
 - Use **Block Adult Websites** to turn on Apple's built-in filter.
 
 If you lose your key, **Emergency Unblock** in **Settings** clears all blocks and turns off your schedules. You get three uses. Each use returns after 180 days.
 
 ## Privacy
 
-Normal works offline. Your keys, groups, and schedules stay on your device. There are no accounts, analytics, or trackers.
+Normal works offline. Your keys, groups, and schedules stay on your device. There are no accounts, analytics, or trackers. All features are free, with no subscription required.
 
 ## Contributing
 
