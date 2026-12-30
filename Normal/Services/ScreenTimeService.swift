@@ -191,7 +191,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             }
             if !new.onlyAddsWebsites(to: old) {
                 state.customDomains.retain(
-                    Set(new.customDomains.compactMap(DomainNormalizer.normalize)),
+                    new.savedDomains,
                     through: cutoff, keepManualBlocks: old.customDomainsEnabled && new.customDomainsEnabled
                 )
             }

@@ -133,7 +133,7 @@ struct MainSelectionEditor {
         from old: SelectionConstraint, to new: SelectionConstraint, duringMainBreak: Bool, at date: Date
     ) -> ShieldPlan {
         let added = new.selection.subtracting(old.selection)
-        let domains = new.domains.subtracting(old.domains)
+        let domains = new.domains.subtracting(old.savedDomains)
         let removed = old.selection.subtracting(new.selection)
         guard !added.isEmpty || !domains.isEmpty, duringMainBreak || !removed.isEmpty else { return ShieldPlan() }
 
