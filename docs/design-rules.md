@@ -27,7 +27,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 - **Always `block` / `unblock`, never `lock` / `unlock`** across all UI, widgets, Shortcuts, onboarding, and FAQ (`normal://unlock` URL scheme is frozen for backwards compatibility).
 - **Short, direct English:** Before App Select opens the picker, warn that iOS can change all identifiers. Affected schedules turn off immediately and apps can block again. Explain how to repair an affected schedule and enable it explicitly.
-- **Never fail silently:** Surface errors and degraded timing (such as 30-minute heartbeat fallback or daily-limit registration failure) via alerts or inline `MessageView`. If the action needs a key, wait for the key sheet to close before showing its error or timing warning.
+- **Never fail silently:** Surface errors and degraded timing (such as 30-minute heartbeat fallback or daily-limit registration failure) via alerts or inline `MessageView`. If a link replaces a key request, show the new request in the same sheet. Wait for that sheet to close before showing an error or timing warning.
 - **Strings:** English-only in `Normal/Resources/Localizable.xcstrings`; sync via `xcodebuild -exportLocalizations` (see `AGENTS.md`), never edit by hand.
 
 ## Visual system and SwiftUI
