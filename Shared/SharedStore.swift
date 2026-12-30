@@ -20,7 +20,7 @@ struct SharedStore: SharedStoreProviding, Sendable {
         injectedLockURL = lockURL
     }
 
-    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO] {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.timedUnblocks) else {
             return []
         }
@@ -30,10 +30,6 @@ struct SharedStore: SharedStoreProviding, Sendable {
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         let data = try? PropertyListEncoder().encode(unblocks)
         defaults.set(data, forKey: SharedConstants.DefaultsKey.timedUnblocks)
-    }
-
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
-        loadTimedUnblocks().first { $0.activityName == activityName }
     }
 
     func saveSchedules(_ dtos: [ScheduleDTO]) {
