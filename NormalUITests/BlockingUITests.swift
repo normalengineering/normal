@@ -620,6 +620,14 @@ final class BlockingUITests: XCTestCase {
         XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
     }
 
+    func testBlockLinkOpensTheStaleGroupWithoutOfferingABlock() throws {
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+        app.open(try XCTUnwrap(URL(string: "normal://block?group=6E0A1C9B-2D4F-4B7A-9C3E-5F8D1A2B3C4D")))
+
+        require(app.staticTexts["Needs Update"], "The link should open the group that needs an update")
+        XCTAssertFalse(app.buttons["keySelect.blockWithoutKey"].exists)
+    }
+
     func testWebsiteOnlyScheduleCanBeCreated() {
         let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 

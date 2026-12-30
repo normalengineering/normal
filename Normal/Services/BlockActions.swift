@@ -34,22 +34,24 @@ enum BlockActions {
 
     static func blockGroup(
         _ group: AppGroup,
-        settings: Settings,
+        in main: SelectionConstraint,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) -> Bool {
-        let customDomains = settings.enableCustomDomains ? group.customDomains : []
-        let stoppedActivity: String?? = timedUnblockService.withLock {
-            let canceledActivity = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
-            _ = screenTimeService.block(selection: group.selection, customDomains: customDomains)
-            return canceledActivity
+    ) throws {
+        let stoppedActivity: String?? = try timedUnblockService.withLock {
+            if let error = main.blockingError(for: group) { throw error }
+            let domains = main.customDomainsEnabled ? group.customDomains : []
+            let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
+            guard screenTimeService.block(selection: group.selection, customDomains: domains) else {
+                throw BlockIntentError.blockFailed
+            }
+            return canceled
         }
-        guard let stoppedActivity else { return false }
+        guard let stoppedActivity else { throw BlockIntentError.blockFailed }
         if let stoppedActivity {
             timedUnblockService.stopMonitoring(activityNames: [stoppedActivity])
         }
         playHaptic()
-        return true
     }
 
     @discardableResult

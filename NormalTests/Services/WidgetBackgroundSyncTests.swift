@@ -515,7 +515,12 @@ final class WidgetBackgroundSyncTests {
         if blockAll {
             try #require(BlockActions.blockAll(mainSelection: main, settings: settings, screenTimeService: screenTime, timedUnblockService: timers))
         } else {
-            try #require(BlockActions.blockGroup(group, settings: settings, screenTimeService: screenTime, timedUnblockService: timers))
+            try BlockActions.blockGroup(
+                group,
+                in: SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains),
+                screenTimeService: screenTime,
+                timedUnblockService: timers
+            )
         }
         #expect(screenTime.blockStatus(selection: selection) == .all)
         #expect(widgetStore.blockStatus(forGroupId: group.id) == .blocked)

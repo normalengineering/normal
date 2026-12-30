@@ -97,13 +97,11 @@ struct StorageLockPropagationTests {
         )
         stopLockStates.removeAll()
         s.activity.stopCalls.removeAll()
-        #expect(
-            BlockActions.blockGroup(
-                group,
-                settings: Settings(),
-                screenTimeService: s.screenTime,
-                timedUnblockService: s.timedUnblock
-            )
+        try BlockActions.blockGroup(
+            group,
+            in: SelectionConstraint(selection: selection, customDomains: [], customDomainsEnabled: false),
+            screenTimeService: s.screenTime,
+            timedUnblockService: s.timedUnblock
         )
         #expect(
             s.activity.stopCalls.flatMap { $0 }.map(\.rawValue)

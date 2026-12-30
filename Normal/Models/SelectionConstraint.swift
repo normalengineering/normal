@@ -22,6 +22,17 @@ struct SelectionConstraint: Equatable {
             && domains.isStrictSuperset(of: old.domains)
     }
 
+    func blockingError(for group: AppGroup) -> BlockIntentError? {
+        if needsSync(selection: group.selection, customDomains: group.customDomains) {
+            return .groupNeedsUpdate
+        }
+        if group.selection.isEmpty {
+            guard !group.customDomains.isEmpty else { return .groupNeedsUpdate }
+            if !customDomainsEnabled { return .websitesDisabled }
+        }
+        return nil
+    }
+
     func needsSync(_ schedule: BlockSchedule) -> Bool {
         needsSync(selection: schedule.selection, customDomains: schedule.customDomains)
     }
