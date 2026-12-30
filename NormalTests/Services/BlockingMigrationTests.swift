@@ -200,7 +200,7 @@ struct BlockingMigrationTests {
         let h = BlockingHarness(mainApps: [1, 2])
         legacyShields(h, apps: [1])
         try legacyTimedUnblock(h, apps: [1, 2], group: true, endDate: h.at(10, 30), startDate: h.at(10))
-        try legacySchedule(h, apps: [1], from: (10, 5), minutes: 60, block: false, timed: timed)
+        _ = try legacySchedule(h, apps: [1], from: (10, 5), minutes: 60, block: false, timed: timed)
 
         h.wake(at: h.at(10, 15))
         #expect(h.blocked == h.apps(1))
@@ -215,8 +215,8 @@ struct BlockingMigrationTests {
         let h = BlockingHarness(mainApps: [1, 2])
         legacyShields(h, apps: [1, 2])
         try legacyTimedUnblock(h, apps: [1, 2], group: true, endDate: h.at(10, 30), startDate: h.at(10))
-        try legacySchedule(h, apps: [1], from: (10, 5), minutes: 60, block: false, timed: timed)
-        try legacySchedule(h, apps: [2], from: (10, 35), minutes: 60, block: false, timed: timed)
+        _ = try legacySchedule(h, apps: [1], from: (10, 5), minutes: 60, block: false, timed: timed)
+        _ = try legacySchedule(h, apps: [2], from: (10, 35), minutes: 60, block: false, timed: timed)
 
         h.wake(at: h.at(10, 40))
         #expect(h.blocked == h.apps(1))
