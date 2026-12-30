@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftData
 import UIKit
 
 struct EditUnblockGrant: Identifiable {
@@ -135,6 +136,65 @@ final class EditSessionService {
             activeShieldCount: activeShieldCount(),
             now: now
         )
+    }
+
+    func requestModeChange(
+        to mode: EditProtectionMode, settings: Settings, keys: [Key], screenTime: any ScreenTimeProviding, timers: TimedUnblockService,
+        onSaveFailure: @escaping () -> Void = {}
+    ) -> ProtectedAction? {
+        let current = settings.editProtectionMode
+        guard mode != current, mode != .requireKey || Key.hasUsableGlobalKey(in: keys) else { return nil }
+
+        func access() -> EditProtectionState {
+            modeChangeAccess(from: current, to: mode, keys: keys, activeShieldCount: screenTime.activeShieldCount())
+        }
+
+        func apply() {
+            guard let context = settings.modelContext else {
+                onSaveFailure()
+                return
+            }
+            let original = settings.editProtectionRawValue
+            settings.editProtectionMode = mode
+            do {
+                try context.save()
+                if mode == .unblockAll { block() }
+            } catch {
+                settings.editProtectionRawValue = original
+                onSaveFailure()
+            }
+        }
+
+        guard mode == .unblockAll else {
+            block()
+            apply()
+            return nil
+        }
+
+        func ifStoreClear(_ action: () -> Void) {
+            let result: Void? = timers.withLock {
+                if screenTime.reconcileForEditing(at: timers.now, onFailure: onSaveFailure) {
+                    action()
+                }
+            }
+            if result == nil { onSaveFailure() }
+        }
+
+        var request: ProtectedAction?
+        ifStoreClear {
+            switch access() {
+            case .open, .sessionActive:
+                apply()
+            case .requiresKey:
+                request = .weaken { proof in
+                    guard proof.coversAllApps else { return }
+                    ifStoreClear(apply)
+                }
+            case .requiresUnblockAll:
+                break
+            }
+        }
+        return request
     }
 
     private func activatePermanentSession() {

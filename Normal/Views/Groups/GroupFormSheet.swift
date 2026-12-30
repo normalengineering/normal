@@ -40,41 +40,6 @@ struct GroupFormSheet: View {
         return KeyType.allCases.filter { type in keys.contains { $0.type == type } }
     }
 
-    private var appDefaultDurationLabel: String {
-        allSettings.first?.defaultDuration?.label ?? String(localized: "None")
-    }
-
-    private var appDefaultKeyLabel: String {
-        guard let keyType = allSettings.first?.defaultKeyType, groupKeyTypes.contains(keyType) else {
-            return String(localized: "None")
-        }
-        return keyType.label
-    }
-
-    private var durationSelection: Binding<DefaultOverride<TimedUnblockDuration>> {
-        Binding(
-            get: {
-                if case .value(let duration) = durationOverride, !durations.contains(duration) {
-                    return .none
-                }
-                return durationOverride
-            },
-            set: { durationOverride = $0 }
-        )
-    }
-
-    private var keySelection: Binding<DefaultOverride<KeyType>> {
-        Binding(
-            get: {
-                if case .value(let keyType) = keyOverride, !groupKeyTypes.contains(keyType) {
-                    return .none
-                }
-                return keyOverride
-            },
-            set: { keyOverride = $0 }
-        )
-    }
-
     private var isNew: Bool {
         existing == nil
     }
@@ -236,65 +201,16 @@ struct GroupFormSheet: View {
     }
 
     private var unblockingSection: some View {
-        Section("Unblocking") {
-            Group {
-                if #available(iOS 18.0, *) {
-                    Picker("Default Duration", selection: durationSelection) {
-                        durationOptions(appDefault: String(localized: "App Default (\(appDefaultDurationLabel))"))
-                    } currentValueLabel: {
-                        Text(rowLabel(for: durationSelection.wrappedValue) { $0.label })
-                    }
-                } else {
-                    Picker("Default Duration", selection: durationSelection) {
-                        durationOptions(appDefault: String(localized: "App Default"))
-                    }
-                }
-            }
-            .adaptivePickerStyle()
-            .accessibilityIdentifier("groupForm.defaultDuration")
-
-            Group {
-                if #available(iOS 18.0, *) {
-                    Picker("Default Key", selection: keySelection) {
-                        keyOptions(appDefault: String(localized: "App Default (\(appDefaultKeyLabel))"))
-                    } currentValueLabel: {
-                        Text(rowLabel(for: keySelection.wrappedValue) { $0.label })
-                    }
-                } else {
-                    Picker("Default Key", selection: keySelection) {
-                        keyOptions(appDefault: String(localized: "App Default"))
-                    }
-                }
-            }
-            .adaptivePickerStyle()
-            .accessibilityIdentifier("groupForm.defaultKey")
-        }
-    }
-
-    @ViewBuilder
-    private func durationOptions(appDefault: String) -> some View {
-        Text(appDefault).tag(DefaultOverride<TimedUnblockDuration>.appDefault)
-        Text("None").tag(DefaultOverride<TimedUnblockDuration>.none)
-        ForEach(durations) { duration in
-            Text(duration.label).tag(DefaultOverride.value(duration))
-        }
-    }
-
-    @ViewBuilder
-    private func keyOptions(appDefault: String) -> some View {
-        Text(appDefault).tag(DefaultOverride<KeyType>.appDefault)
-        Text("None").tag(DefaultOverride<KeyType>.none)
-        ForEach(groupKeyTypes) { type in
-            Label(type.label, systemImage: type.icon).tag(DefaultOverride.value(type))
-        }
-    }
-
-    private func rowLabel<Value>(for choice: DefaultOverride<Value>, value: (Value) -> String) -> String {
-        switch choice {
-        case .appDefault: String(localized: "App Default")
-        case .none: String(localized: "None")
-        case .value(let chosen): value(chosen)
-        }
+        UnblockingDefaultsSection(
+            durationOverride: $durationOverride,
+            keyOverride: $keyOverride,
+            durations: durations,
+            availableKeyTypes: groupKeyTypes,
+            appDefaultDuration: allSettings.first?.defaultDuration,
+            appDefaultKeyType: allSettings.first?.defaultKeyType,
+            durationAccessibilityID: "groupForm.defaultDuration",
+            keyAccessibilityID: "groupForm.defaultKey"
+        )
     }
 
     private var groupKeysSection: some View {

@@ -14,7 +14,7 @@ struct MainSelectionEditor {
     }
 
     private func canEdit(at date: Date) -> Bool {
-        screenTime.reconcile(at: date) && screenTime.activeShieldCount() == 0
+        screenTime.reconcileForEditing(at: date)
     }
 
     func save(_ main: SelectedApps, selection: FamilyActivitySelection, domains: [String], settings: Settings) -> Bool {

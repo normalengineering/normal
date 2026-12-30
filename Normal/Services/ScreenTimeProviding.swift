@@ -37,6 +37,14 @@ extension ScreenTimeProviding {
         reconcile(at: nil)
     }
 
+    func reconcileForEditing(at date: Date, onFailure: () -> Void = {}) -> Bool {
+        guard reconcile(at: date) else {
+            onFailure()
+            return false
+        }
+        return activeShieldCount() == 0
+    }
+
     func ifAuthorized(_ action: @MainActor @escaping () -> Void) {
         Task {
             if await ensureAuthorized() {

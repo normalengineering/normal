@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 import UIKit
 
@@ -193,6 +194,148 @@ struct EditSessionServiceTests {
 
         #expect(service.state == .permanent)
         #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .permanent)
+    }
+
+    @Test func enablingKeyProtectionPersistsWhileBlocked() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        h.blockAll()
+
+        _ = service.requestModeChange(to: .requireKey, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock)
+
+        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Settings>()).first)
+        #expect(saved.editProtectionMode == .requireKey)
+    }
+
+    @Test(arguments: [
+        (EditProtectionMode.requireKey, EditProtectionMode.unblockAll, EditSessionState.permanent),
+        (.unblockAll, .requireKey, .blocked),
+    ])
+    func failedModeChangeKeepsOnlyAValidSession(from: EditProtectionMode, to: EditProtectionMode, expected: EditSessionState) throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness()
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "settings.store")
+        func openStore(allowsSave: Bool) throws -> ModelContainer {
+            let schema = Schema(NormalApp.models)
+            return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave))
+        }
+        do {
+            let writer = try ModelContext(openStore(allowsSave: true))
+            let initial = Settings()
+            initial.editProtectionMode = from
+            writer.insert(initial)
+            try writer.save()
+        }
+        let reader = try ModelContext(openStore(allowsSave: false))
+        let settings = try #require(reader.fetch(FetchDescriptor<Settings>()).first)
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        service.unblock(for: .permanent, grant: try globalGrant())
+        var failed = false
+
+        _ = service.requestModeChange(to: to, settings: settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock) {
+            failed = true
+        }
+
+        #expect(failed)
+        #expect(settings.editProtectionMode == from)
+        #expect(EditSessionService(defaults: defaults).state == expected)
+    }
+
+    @Test(arguments: [true, false])
+    func verificationReportsAnUnavailableBlockState(missingLock: Bool) throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness()
+        h.settings.editProtectionMode = .requireKey
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        let screenTime = FakeScreenTimeService()
+        var failed = false
+        let pending = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: screenTime, timers: h.timedUnblock
+            ) { failed = true })
+        if missingLock {
+            h.store.lockURL = nil
+        } else {
+            screenTime.reconcileResult = false
+        }
+
+        pending.run(with: KeyProof(keyGroupID: nil))
+
+        #expect(failed)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+    }
+
+    @Test func aBlockStartingDuringKeyVerificationPreventsChangingToUnblockAll() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        func request() throws -> ProtectedAction {
+            try #require(
+                service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock) {
+                    Issue.record("A new block already has its own explanation")
+                })
+        }
+
+        let pending = try request()
+        h.passTime(to: h.at(9))
+        pending.run(with: KeyProof(keyGroupID: nil))
+        try #require(h.settings.editProtectionMode == .requireKey)
+
+        h.passTime(to: h.at(10))
+        try request().run(with: KeyProof(keyGroupID: nil))
+        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Settings>()).first)
+        #expect(saved.editProtectionMode == .unblockAll)
+    }
+
+    @Test func aBlockThatEndsDuringVerificationDoesNotDiscardTheKey() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let pending = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: h.screenTime, timers: h.timedUnblock))
+
+        h.wake(at: h.at(9))
+        try #require(h.blocked == h.apps(1))
+        h.passTime(to: h.at(10))
+        pending.run(with: KeyProof(keyGroupID: nil))
+
+        #expect(h.blocked.isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .unblockAll)
+    }
+
+    @Test func anEditSessionCannotLowerProtectionAsABlockStarts() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        service.unblock(for: .permanent, grant: try globalGrant())
+
+        h.passTime(to: h.at(9))
+        _ = service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock)
+
+        #expect(h.settings.editProtectionMode == .requireKey)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
     @Test func accessReflectsLiveSessionAndClock() throws {
