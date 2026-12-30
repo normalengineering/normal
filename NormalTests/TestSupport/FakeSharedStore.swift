@@ -125,9 +125,12 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
         usageLimitConfig
     }
 
+    var didSaveManualBlockState: ((ManualBlockState) -> Void)?
+
     func saveManualBlockState(_ state: ManualBlockState) {
         manualBlockState = state
         manualBlockStateSaveCount += 1
+        didSaveManualBlockState?(state)
     }
 
     func loadManualBlockState() -> ManualBlockState? {

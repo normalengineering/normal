@@ -55,7 +55,7 @@ struct ScheduleFormSheet: View {
     }
 
     private var storedCustomDomains: [String] {
-        CustomDomains.subset(customDomains, of: availableDomains)
+        CustomDomains.selectionToSave(customDomains, main: availableDomains, enabled: customDomainsEnabled)
     }
 
     private var displayedDomains: [String] {
@@ -392,12 +392,12 @@ struct ScheduleFormSheet: View {
                 )
             }
             dismiss()
-        } catch ScheduleRegistrationError.storageUnavailable {
+        } catch let error as ScheduleRegistrationError where error != .tooManyActivities {
             if inserting, let inserted {
                 modelContext.delete(inserted)
                 self.inserted = nil
             }
-            error = ScheduleRegistrationError.storageUnavailable
+            self.error = error
         } catch {
             self.error = error
         }

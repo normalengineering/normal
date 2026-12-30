@@ -99,10 +99,14 @@ final class BlockingHarness {
         screenTime.reconcile()
     }
 
+    var mainConstraint: SelectionConstraint {
+        SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
+    }
+
     func openApp(at date: Date) {
         clock.now = date
         timedUnblock.reconcile(screenTimeService: screenTime)
-        scheduleService.registerAll(schedules, screenTimeService: screenTime)
+        scheduleService.registerAll(schedules, selection: mainConstraint, screenTimeService: screenTime)
     }
 
     @discardableResult
@@ -113,7 +117,11 @@ final class BlockingHarness {
     }
 
     var editor: MainSelectionEditor {
-        MainSelectionEditor(screenTime: screenTime, timers: timedUnblock)
+        MainSelectionEditor(screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules)
+    }
+
+    func setCustomDomainsEnabled(_ enabled: Bool) -> Bool {
+        editor.setCustomDomainsEnabled(enabled, main: main, settings: settings)
     }
 
     func blockAll() {

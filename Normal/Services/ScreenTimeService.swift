@@ -142,13 +142,17 @@ final class ScreenTimeService: ScreenTimeProviding {
         to new: SelectionConstraint,
         mainUnblockStart: Date?,
         at date: Date
-    ) -> Bool {
+    ) {
         reconcile(at: date) { state in
             let removed = old.selection.subtracting(new.selection)
-            state.applications.removeBlocks(for: removed.applicationTokens)
-            state.webDomains.removeBlocks(for: removed.webDomainTokens)
-            state.categories.removeBlocks(for: removed.categoryTokens)
-            state.customDomains.removeBlocks(for: old.domains.subtracting(new.domains))
+            state.applications.remove(removed.applicationTokens)
+            state.webDomains.remove(removed.webDomainTokens)
+            state.categories.remove(removed.categoryTokens)
+            if old.customDomainsEnabled != new.customDomainsEnabled {
+                state.customDomains.clearManualBlocks()
+            } else {
+                state.customDomains.remove(old.domains.subtracting(new.domains))
+            }
             if let mainUnblockStart {
                 state.block(
                     new.selection.subtracting(old.selection),
@@ -263,8 +267,4 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        _ = lastUpdate
-        return shield.hasActiveCustomDomainFilter()
-    }
 }
