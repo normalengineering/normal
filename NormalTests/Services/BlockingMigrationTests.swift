@@ -43,6 +43,14 @@ struct BlockingMigrationTests {
         return dto
     }
 
+    private func deliverStart(_ schedule: ScheduleDTO, in h: BlockingHarness, at date: Date) {
+        h.passTime(to: date)
+        ShieldReconciler.reconcile(
+            sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames,
+            startingActivity: SharedConstants.scheduleActivityName(for: schedule.id), at: date
+        )
+    }
+
     private func legacyTimedUnblock(
         _ h: BlockingHarness,
         apps: [UInt8],
@@ -162,14 +170,45 @@ struct BlockingMigrationTests {
         _ = try legacySchedule(h, apps: [2], from: (8, 30), minutes: 60, block: true)
         let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: timed)
         let now = h.at(9).addingTimeInterval(2)
-        ShieldReconciler.reconcile(
-            sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames,
-            startingActivity: SharedConstants.scheduleActivityName(for: work.id), at: now
-        )
+        deliverStart(work, in: h, at: now)
 
         #expect(h.blocked == h.apps(1))
         h.wake(at: h.at(9, 15))
         #expect(h.blocked == (timed ? [] : h.apps(1)))
+    }
+
+    @Test func legacyStartsAfterAHeartbeatKeepLaterUserActions() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let work = try legacySchedule(h, apps: [1, 3], from: (9, 0), minutes: 15, block: true)
+        let study = try legacySchedule(h, apps: [2, 3], from: (9, 0), minutes: 15, block: true, timed: false)
+
+        h.wake(at: h.at(9).addingTimeInterval(1))
+        #expect(h.blocked.isEmpty)
+        deliverStart(work, in: h, at: h.at(9).addingTimeInterval(2))
+        #expect(h.blocked == h.apps(1, 3))
+        h.unblockGroupPermanently(h.group([3]))
+        deliverStart(study, in: h, at: h.at(9).addingTimeInterval(3))
+        #expect(h.blocked == h.apps(1, 2))
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked == h.apps(2))
+    }
+
+    @Test(arguments: [0, 5])
+    func aLatePermanentStartSurvivesAnOverlappingTimer(timedStartMinute: Int) throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let expired = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true)
+        let timed = try legacySchedule(h, apps: [2], from: (9, timedStartMinute), minutes: 60, block: true)
+        let permanent = try legacySchedule(h, apps: [2, 3], from: (9, 0), minutes: 15, block: true, timed: false)
+
+        deliverStart(expired, in: h, at: h.at(9, 16))
+        #expect(h.blocked.isEmpty)
+        deliverStart(timed, in: h, at: h.at(9, 17))
+        #expect(h.blocked == h.apps(2))
+        deliverStart(permanent, in: h, at: h.at(9, 18))
+        h.wake(at: h.at(10, 5))
+        #expect(h.blocked == h.apps(2, 3))
     }
 
     @Test func anUnblockAfterTheScheduledStartWinsOverALateFirstCallback() throws {
@@ -177,20 +216,24 @@ struct BlockingMigrationTests {
         h.store.scheduleOverrideActive = true
         h.store.scheduleOverrideSince = h.at(9).addingTimeInterval(1)
         let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: false)
-        ShieldReconciler.reconcile(
-            sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames,
-            startingActivity: SharedConstants.scheduleActivityName(for: work.id), at: h.at(9).addingTimeInterval(2)
-        )
+        deliverStart(work, in: h, at: h.at(9).addingTimeInterval(2))
 
         #expect(h.blocked.isEmpty)
     }
 
     @Test func legacyOverrideWithoutTimestampSuppressesTheRunningWindow() throws {
         let h = BlockingHarness()
-        _ = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 480, block: true)
+        let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 480, block: true)
         h.store.scheduleOverrideActive = true
 
         h.wake(at: h.at(11))
+        #expect(h.blocked.isEmpty)
+        let registered = ScheduleDTO(
+            id: work.id, name: work.name, selectionData: work.selectionData, startHour: 9, startMinute: 0,
+            durationMinutes: 480, weekdays: work.weekdays, shouldBlock: true, isTimed: true, isEnabled: true
+        )
+        h.store.schedules = [registered]
+        deliverStart(registered, in: h, at: h.at(11, 1))
         #expect(h.blocked.isEmpty)
         h.wake(at: h.at(9, 30, dayOffset: 1))
         #expect(h.blocked == h.apps(1))

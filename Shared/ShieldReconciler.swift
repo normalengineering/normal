@@ -41,9 +41,15 @@ nonisolated enum ShieldReconciler {
                     timedUnblocks: timedUnblocks,
                     scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
                     scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
-                    startingActivity: startingActivity,
                     at: date
                 )
+            if let startingActivity,
+                let schedule = schedules.first(where: { SharedConstants.scheduleActivityName(for: $0.id) == startingActivity }),
+                schedule.isEnabled == nil, schedule.shouldBlock,
+                sharedStore.isScheduleOverrideActive(), sharedStore.loadScheduleOverrideSince() == nil
+            {
+                ShieldResolver.applyLegacyStart(schedule, to: &manual, at: date)
+            }
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)
             }

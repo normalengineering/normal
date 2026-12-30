@@ -82,6 +82,16 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         }
     }
 
+    mutating func applyLegacyStart(_ schedule: ScheduleDTO, to tokens: Set<Token>, at start: Date) {
+        for token in tokens {
+            if let current = entries[token], current.scheduleID == nil || current.date <= start { continue }
+            entries[token] = ManualEntry(isBlocked: false, date: start, scheduleID: schedule.id)
+        }
+        if !schedule.isTimed {
+            setScheduleIfNewer(ManualEntry(isBlocked: true, date: start, scheduleID: schedule.id), for: tokens)
+        }
+    }
+
     mutating func inferLegacyBlocks(_ tokens: Set<Token>) {
         for token in tokens where entries[token] == nil {
             entries[token] = ManualEntry(isBlocked: true, date: .distantPast, inferredFromLegacyUnblock: true)
@@ -313,7 +323,6 @@ nonisolated enum ShieldResolver {
         timedUnblocks: [TimedUnblockDTO],
         scheduleOverrideActive: Bool,
         scheduleOverrideSince: Date?,
-        startingActivity: String? = nil,
         at date: Date
     ) -> ManualBlockState {
         var restored = ShieldPlan()
@@ -354,13 +363,6 @@ nonisolated enum ShieldResolver {
             state.customDomains.set(normalizedDomains, blocked: true, at: date)
         }
 
-        if scheduleOverrideActive, scheduleOverrideSince == nil, let startingActivity,
-            let schedule = enabledSchedules.first(where: { SharedConstants.scheduleActivityName(for: $0.id) == startingActivity }),
-            schedule.shouldBlock, schedule.activatedAt == nil,
-            let start = claim(for: schedule, migratedAt: date, at: date, calendar: .current)
-        {
-            state.unblock(start.selection, customDomains: schedule.customDomains, at: start.date)
-        }
         restoreBlock(restored.selection, normalizedDomains: restored.customDomains, at: .distantPast)
         if shieldedSince >= date {
             restoreBlock(current.selection, normalizedDomains: shieldedDomains, at: lastLegacyInstant(before: date))
@@ -404,6 +406,21 @@ nonisolated enum ShieldResolver {
         guard let liftingUnblock else { return manual.appDeletionBlocked?.isBlocked }
         guard let entry = manual.appDeletionBlocked else { return false }
         return entry.date > liftingUnblock.effectiveStartDate ? entry.isBlocked : false
+    }
+
+    static func applyLegacyStart(
+        _ schedule: ScheduleDTO, to manual: inout ManualBlockState, at date: Date, calendar: Calendar = .current
+    ) {
+        guard let migration = manual.migratedAt, manual.applications.baseline.date == migration,
+            let start = claim(for: schedule, migratedAt: nil, at: date, calendar: calendar),
+            start.date < migration,
+            calendar.isDate(start.date, inSameDayAs: date) || schedule.isActive(at: date, calendar: calendar)
+        else { return }
+
+        manual.applications.applyLegacyStart(schedule, to: start.selection.applicationTokens, at: start.date)
+        manual.webDomains.applyLegacyStart(schedule, to: start.selection.webDomainTokens, at: start.date)
+        manual.categories.applyLegacyStart(schedule, to: start.selection.categoryTokens, at: start.date)
+        manual.customDomains.applyLegacyStart(schedule, to: start.customDomains, at: start.date)
     }
 
     static func materializeSchedule(
