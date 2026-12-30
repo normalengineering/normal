@@ -328,7 +328,7 @@ final class ScheduleService {
                 if let activated, activated.id == schedule.id { return activated }
                 let stored = previous[schedule.id]
                 if let stored, let correction = activations[schedule.id], stored.activatedAt == correction.original, schedule.isEnabled {
-                    return schedule.toDTO(activatedAt: correction.windowStart, startsAfter: stored.startsAfter)
+                    return schedule.toDTO(activatedAt: correction.windowStart)
                 }
                 return schedule.toDTO(activatedAt: stored?.activatedAt, startsAfter: stored?.startsAfter)
             })
@@ -536,9 +536,9 @@ struct ScheduleActivationCorrection: Codable {
 
     static func forUnblock(_ schedules: [ScheduleDTO], migratedAt: Date?, at date: Date) -> [UUID: Self] {
         var corrections: [UUID: Self] = [:]
-        for schedule in schedules where schedule.shouldBlock && schedule.isEnabled != false {
+        for schedule in schedules where schedule.isEnabled != false {
             guard schedule.effectiveActivation(migratedAt: migratedAt) > date,
-                let start = schedule.activeWindowStart(at: date)
+                let start = schedule.latestStart(atOrBefore: date)
             else { continue }
             corrections[schedule.id] = Self(original: schedule.activatedAt, windowStart: start)
         }

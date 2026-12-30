@@ -453,19 +453,25 @@ struct InterruptedEditTests {
     }
 
     enum Activation: CaseIterable {
-        case timed, permanent, migratedPermanent
+        case timed, permanent, editedPermanent, migratedPermanent
     }
 
-    @Test(arguments: Activation.allCases)
-    func aVerifiedSaveWaitsForTheNextWindowWhenTheClockMovesBack(_ activation: Activation) throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func activateWork(_ activation: Activation) throws {
         h.passTime(to: h.at(9, 10))
-        let work = try h.addSchedule([2], from: (9, 0), minutes: 120, block: true, timed: activation == .timed)
+        let startHour = activation == .editedPermanent ? 10 : 9
+        let work = try h.addSchedule([2], from: (startHour, 0), minutes: 120, block: true, timed: activation == .timed)
+        if activation == .editedPermanent { try h.update(work) { $0.startHour = 9 } }
         try persist(work)
         if activation == .migratedPermanent {
             h.store.schedules = [try #require(work.toDTO())]
             h.store.manualBlockState?.migratedAt = h.clock.now
         }
+    }
+
+    @Test(arguments: Activation.allCases)
+    func aVerifiedSaveWaitsForTheNextWindowWhenTheClockMovesBack(_ activation: Activation) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try activateWork(activation)
         h.passTime(to: h.at(9, 5))
         let next = relaunchSnapshot()
         try saveVerifiedReplacement()
@@ -475,6 +481,46 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
         next.wake(at: h.at(9, dayOffset: 1))
         #expect(next.blocked == next.apps(2))
+    }
+
+    @Test(arguments: [Activation.permanent, .editedPermanent])
+    func aRollbackBeforeWorkKeepsTheNextPermanentStart(_ activation: Activation) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try activateWork(activation)
+        h.passTime(to: h.at(8, 55))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        #expect(h.blocked.isEmpty)
+
+        h.wake(at: h.at(9))
+        #expect(h.blocked == h.apps(2))
+        try reopen(next, at: h.at(9, 1))
+        #expect(next.blocked == next.apps(2))
+    }
+
+    @Test func aVerifiedSaveAtTheEditedStartKeepsTheBlock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try activateWork(.editedPermanent)
+        h.passTime(to: h.at(9))
+        try saveVerifiedReplacement()
+
+        #expect(h.blocked == h.apps(2))
+    }
+
+    @Test func aRollbackCannotMakeAnOldUnblockOverrideANewerBlockAll() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.passTime(to: h.at(9, 10))
+        let lunch = try h.addSchedule([2], from: (9, 0), minutes: 120, block: false, timed: false)
+        try persist(lunch)
+        h.passTime(to: h.at(9, 5))
+        try saveVerifiedReplacement()
+        h.passTime(to: h.at(9, 6))
+        h.blockAll()
+
+        h.wake(at: h.at(9, 10))
+        #expect(h.blocked == h.apps(2, 3))
+        h.wake(at: h.at(9, dayOffset: 1))
+        #expect(h.blocked == h.apps(3))
     }
 
     @Test func anInterruptedVerifiedSaveReleasesBlocksFromBeforeAClockRollback() throws {
