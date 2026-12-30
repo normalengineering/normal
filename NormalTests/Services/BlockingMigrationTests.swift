@@ -177,6 +177,19 @@ struct BlockingMigrationTests {
         #expect(h.blocked == (timed ? [] : h.apps(1)))
     }
 
+    @Test func aLegacyStartDoesNotActivateOtherSchedulesForTheSameApps() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let work = try legacySchedule(h, apps: [1, 2], from: (9, 0), minutes: 15, block: true)
+        _ = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 60, block: true)
+        _ = try legacySchedule(h, apps: [2], from: (9, 0), minutes: 15, block: true, timed: false)
+
+        deliverStart(work, in: h, at: h.at(9).addingTimeInterval(2))
+        #expect(h.blocked == h.apps(1, 2))
+        h.wake(at: h.at(9, 15))
+        #expect(h.blocked.isEmpty)
+    }
+
     @Test func legacyStartsAfterAHeartbeatKeepLaterUserActions() throws {
         let h = BlockingHarness()
         h.store.scheduleOverrideActive = true
@@ -211,6 +224,57 @@ struct BlockingMigrationTests {
         #expect(h.blocked == h.apps(2, 3))
     }
 
+    @Test(arguments: [true, false])
+    func aLatePermanentUnblockWinsOverAnEarlierBlock(blockFirst: Bool) throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let block = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: false)
+        let unblock = try legacySchedule(h, apps: [1], from: (9, 5), minutes: 15, block: false, timed: false)
+        deliverStart(blockFirst ? block : unblock, in: h, at: h.at(9, 21))
+        deliverStart(blockFirst ? unblock : block, in: h, at: h.at(9, 22))
+
+        #expect(h.blocked.isEmpty)
+    }
+
+    @Test func aLegacyStartCanFollowAnEarlierVersionsRecovery() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let work = try legacySchedule(h, apps: [1, 2], from: (9, 0), minutes: 60, block: true)
+        let upgrade = h.at(9, 1)
+        var state = ManualBlockState()
+        state.migratedAt = upgrade
+        state.unblockAll(at: upgrade)
+        h.store.manualBlockState = state
+
+        h.passTime(to: h.at(9, 2))
+        h.unblockGroupPermanently(h.group([2]))
+        deliverStart(work, in: h, at: h.at(9, 3))
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func recoveryKeepsAConfirmedStartIfOnlySchedulesWereSaved() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 15, block: true, timed: false)
+        deliverStart(work, in: h, at: h.at(9, 1))
+        h.store.manualBlockState = nil
+        legacyShields(h, apps: [])
+
+        h.wake(at: h.at(9, 16))
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func recoveryKeepsAnUndatedOverrideIfOnlyManualHistoryWasSaved() throws {
+        let h = BlockingHarness()
+        h.store.scheduleOverrideActive = true
+        let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 60, block: true)
+        h.wake(at: h.at(9, 1))
+        h.store.schedules = [work]
+
+        h.wake(at: h.at(9, 2))
+        #expect(h.blocked.isEmpty)
+    }
+
     @Test func anUnblockAfterTheScheduledStartWinsOverALateFirstCallback() throws {
         let h = BlockingHarness()
         h.store.scheduleOverrideActive = true
@@ -221,20 +285,27 @@ struct BlockingMigrationTests {
         #expect(h.blocked.isEmpty)
     }
 
-    @Test func legacyOverrideWithoutTimestampSuppressesTheRunningWindow() throws {
+    @Test(arguments: [true, false])
+    func legacyOverrideWithoutTimestampSuppressesTheRunningWindow(convertToPermanent: Bool) throws {
         let h = BlockingHarness()
         let work = try legacySchedule(h, apps: [1], from: (9, 0), minutes: 480, block: true)
         h.store.scheduleOverrideActive = true
 
         h.wake(at: h.at(11))
         #expect(h.blocked.isEmpty)
-        let registered = ScheduleDTO(
-            id: work.id, name: work.name, selectionData: work.selectionData, startHour: 9, startMinute: 0,
+        let schedule = BlockSchedule(
+            name: work.name, selection: TokenFixtures.selection(apps: [1]), startHour: 9, startMinute: 0,
             durationMinutes: 480, weekdays: work.weekdays, shouldBlock: true, isTimed: true, isEnabled: true
         )
-        h.store.schedules = [registered]
+        schedule.id = work.id
+        try #require(h.scheduleService.registerAll([schedule], selection: h.mainConstraint, screenTimeService: h.screenTime))
+        let registered = try #require(h.store.schedules.first)
         deliverStart(registered, in: h, at: h.at(11, 1))
         #expect(h.blocked.isEmpty)
+        if convertToPermanent {
+            try h.scheduleService.update(schedule, allSchedules: [schedule], screenTimeService: h.screenTime) { $0.isTimed = false }
+            #expect(h.blocked.isEmpty)
+        }
         h.wake(at: h.at(9, 30, dayOffset: 1))
         #expect(h.blocked == h.apps(1))
     }

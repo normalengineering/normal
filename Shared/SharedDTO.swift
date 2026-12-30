@@ -69,8 +69,8 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let shouldBlock: Bool
     let isTimed: Bool
     let isEnabled: Bool?
-    let activatedAt: Date?
-    let startsAfter: Date?
+    private(set) var activatedAt: Date?
+    private(set) var startsAfter: Date?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
@@ -115,6 +115,23 @@ nonisolated extension ScheduleDTO {
 
     func isActive(at date: Date, calendar: Calendar = .current) -> Bool {
         activeWindowStart(at: date, calendar: calendar) != nil
+    }
+
+    mutating func recoverUndatedOverride(
+        at migration: Date, startingActivity: String?, now: Date, calendar: Calendar = .current
+    ) -> Bool {
+        guard isEnabled == nil, activatedAt == nil else { return false }
+        if startingActivity == SharedConstants.scheduleActivityName(for: id),
+            let start = latestStart(atOrBefore: now, calendar: calendar), start <= migration,
+            isActive(at: now, calendar: calendar) || (!isTimed && calendar.isDate(start, inSameDayAs: now))
+        {
+            activatedAt = start
+            startsAfter = nil
+        } else {
+            guard startsAfter == nil else { return false }
+            startsAfter = migration
+        }
+        return true
     }
 
     func hasStartedTimedUnblock(at date: Date, calendar: Calendar = .current) -> Bool {
