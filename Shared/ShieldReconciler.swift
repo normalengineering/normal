@@ -11,26 +11,16 @@ nonisolated protocol ShieldApplying: AnyObject {
 nonisolated enum ShieldReconciler {
     static let monitorDidReconcile = SharedConstants.appGroupID + ".monitorDidReconcile"
 
-    static func reconcileFromMonitor(
-        sharedStore: some SharedStoreProviding,
-        shields: some ShieldApplying,
-        monitoredActivities: Set<String>,
-        at now: @autoclosure () -> Date = .now
-    ) -> ShieldPlan? {
-        let plan = reconcile(sharedStore: sharedStore, shields: shields, monitoredActivities: monitoredActivities, at: now())
-        if plan != nil { notify_post(monitorDidReconcile) }
-        return plan
-    }
-
     @discardableResult
     static func reconcile(
+        notifyApp: Bool = false,
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        SharedFileLock.withLock(at: sharedStore.lockURL) {
+        let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
             let schedules = sharedStore.loadSchedules()
                 .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
             var timedUnblocks = sharedStore.loadTimedUnblocks()
@@ -90,6 +80,8 @@ nonisolated enum ShieldReconciler {
             }
             return plan
         }
+        if notifyApp, result != nil { notify_post(monitorDidReconcile) }
+        return result
     }
 
     private static func updateWidgetBlockStatuses(

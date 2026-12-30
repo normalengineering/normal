@@ -66,7 +66,8 @@ final class NormalMonitor: DeviceActivityMonitor {
         let before = store.currentShields()
         let widgetBefore = sharedStore.widgetTimelineState
         guard
-            let plan = ShieldReconciler.reconcileFromMonitor(
+            let plan = ShieldReconciler.reconcile(
+                notifyApp: true,
                 sharedStore: sharedStore,
                 shields: store,
                 monitoredActivities: Set(center.activities.map(\.rawValue))

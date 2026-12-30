@@ -26,7 +26,8 @@ struct MainSelectionEditTests {
         #expect(initial == .open)
         h.passTime(to: h.at(9))
         _ = try #require(
-            ShieldReconciler.reconcileFromMonitor(
+            ShieldReconciler.reconcile(
+                notifyApp: true,
                 sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames, at: h.clock.now
             ))
         var updates = changes.makeAsyncIterator()
