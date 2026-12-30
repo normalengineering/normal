@@ -48,16 +48,19 @@ struct BlockingMigrationTests {
         apps: [UInt8],
         group: Bool,
         endDate: Date,
+        domains: [String]? = nil,
         preventsAppDelete: Bool? = nil
     ) throws {
+        let groupID = UUID()
         try h.store.timedUnblocks.append(
             TimedUnblockDTO(
-                id: group ? UUID().uuidString : TimedUnblockService.mainID,
+                id: group ? groupID.uuidString : TimedUnblockService.mainID,
                 selectionData: TokenFixtures.selection(apps: apps).toData(),
                 endDate: endDate,
-                activityName: group ? "timedUnblock_group" : SharedConstants.mainTimedUnblockActivityName,
+                activityName: group ? SharedConstants.groupTimedUnblockActivityName(for: groupID) : SharedConstants.mainTimedUnblockActivityName,
                 isGroupUnblock: group,
-                blockAllPreventsAppDelete: preventsAppDelete
+                blockAllPreventsAppDelete: preventsAppDelete,
+                customDomains: domains
             ))
     }
 
@@ -296,6 +299,57 @@ struct BlockingMigrationTests {
         return next
     }
 
+    @Test func blockAfterLegacyUnblockAllDoesNotSpreadToAnAddedWebsite() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        legacyShields(h, apps: [1])
+        h.store.scheduleOverrideActive = true
+        h.wake(at: h.at(8))
+        h.passTime(to: h.at(8, 1))
+        try h.unblockAllTimed(.fifteenMinutes)
+
+        try #require(h.updateMain(domains: ["first.com", "added.com"]))
+        h.wake(at: h.at(8, 16))
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains.isEmpty)
+
+        h.blockAll()
+        h.passTime(to: h.at(8, 17))
+        try h.unblockAllTimed(.fifteenMinutes)
+        try #require(h.updateMain(domains: ["first.com", "added.com", "later.com"]))
+        h.wake(at: h.at(8, 32))
+        #expect(h.blockedDomains == ["first.com", "added.com", "later.com"])
+    }
+
+    @Test func firstWebsiteAdditionDuringALegacyBreakDoesNotInventABlock() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["first.com"])
+        try legacyTimedUnblock(h, apps: [1], group: false, endDate: h.at(9))
+        h.store.lockURL = nil
+        h.wake(at: h.at(8))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        try #require(h.updateMain(domains: ["first.com", "added.com"]))
+        h.wake(at: h.at(9))
+
+        #expect(h.blocked == h.apps(1))
+        #expect(h.blockedDomains.isEmpty)
+    }
+
+    @Test(arguments: [("www.www.news.com", "news.com"), ("news.com", "www.www.news.com")])
+    func overlappingLegacyWebsiteBreaksEndAtTheLastDeadline(earlier: String, later: String) throws {
+        let h = BlockingHarness(mainApps: [], customDomains: ["news.com", "video.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(9), domains: [earlier, "video.com"])
+        try legacyTimedUnblock(h, apps: [], group: true, endDate: h.at(10), domains: [later])
+
+        h.wake(at: h.at(8))
+        #expect(h.blockedDomains.isEmpty)
+
+        h.wake(at: h.at(9))
+        #expect(h.blockedDomains == ["video.com"])
+
+        h.wake(at: h.at(10))
+        #expect(h.blockedDomains == ["news.com", "video.com"])
+    }
+
     @Test func legacyCustomDomainFilterCarriesOver() {
         let h = BlockingHarness(customDomains: ["b.com"])
         legacyShields(h, apps: [1], domains: ["b.com"])
@@ -304,6 +358,28 @@ struct BlockingMigrationTests {
 
         #expect(h.blocked == h.apps(1))
         #expect(h.blockedDomains == ["b.com"])
+    }
+
+    @Test func legacyWebsiteAliasesShareManualActionsAndGroupBreaks() throws {
+        let h = BlockingHarness(mainApps: [1], customDomains: ["www.www.video.com", "news.com", "social.com"])
+        var state = ManualBlockState()
+        state.blockAll(h.main.selection, customDomains: ["social.com"], at: h.at(8))
+        state.customDomains.set(["www.video.com", "www.news.com"], blocked: true, at: h.at(8))
+        state.customDomains.set(["news.com"], blocked: false, at: h.at(8))
+        state.customDomains.set(["www.social.com"], blocked: false, at: h.at(8, 30))
+        let suite = "website-legacy-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = SharedStore(defaults: defaults)
+        store.saveManualBlockState(state)
+        h.store.saveManualBlockState(try #require(store.loadManualBlockState()))
+
+        h.openApp(at: h.at(9))
+        #expect(h.blockedDomains == ["video.com", "news.com"])
+        try h.unblockGroupTimed(h.group([1], domains: ["www.www.video.com"]), .thirtyMinutes)
+        #expect(h.blockedDomains == ["news.com"])
+        h.wake(at: h.at(9, 30))
+        #expect(h.blockedDomains == ["video.com", "news.com"])
     }
 
     @Test func manualStatePersistsThroughTheRealSharedStore() throws {

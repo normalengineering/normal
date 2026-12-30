@@ -130,16 +130,20 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: date)
     }
 
-    mutating func clearManualBlocks() {
-        entries = entries.filter { !$0.value.isBlocked }
+    mutating func retain(_ tokens: Set<Token>, keepManualBlocks: Bool = true) {
+        entries = entries.filter { tokens.contains($0.key) && (keepManualBlocks || !$0.value.isBlocked) }
+        discardScheduleEntries { token, _ in !tokens.contains(token) }
     }
 
-    mutating func remove(_ tokens: some Sequence<Token>) {
-        let removed = Set(tokens)
-        for token in removed {
-            entries.removeValue(forKey: token)
+    mutating func normalizeStoredDomains() where Token == String {
+        func normalized(_ claims: [String: ManualEntry]) -> [String: ManualEntry] {
+            guard claims.keys.contains(where: { $0.hasPrefix("www.") }) else { return claims }
+            return Dictionary(claims.map { (DomainNormalizer.normalize($0.key) ?? $0.key, $0.value) }) {
+                $0.supersedes($1) ? $0 : $1
+            }
         }
-        discardScheduleEntries { token, _ in removed.contains(token) }
+        entries = normalized(entries)
+        scheduleEntries = scheduleEntries.mapValues(normalized)
     }
 }
 
