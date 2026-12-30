@@ -780,6 +780,28 @@ struct InterruptedEditTests {
         #expect(saved.first { $0.id == evening.id }?.name == "Dinner")
     }
 
+    @Test func aStaleUnblockCannotAuthorizeAddingAGroupKey() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([2])
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
+        h.blockGroup(group)
+        let context = container.mainContext
+        context.insert(group)
+        context.insert(Key(name: "Home", type: .qr, rawValue: "HOME"))
+        h.main.selection = TokenFixtures.selection(apps: [2])
+        try persist(lunch)
+        h.wake(at: h.at(10))
+        try #require(h.blocked.isEmpty)
+
+        let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) { h.screenTime.activeShieldCount() == 0 }
+        #expect(!edits.insert(Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: group.id)))
+        try context.save()
+
+        #expect(h.blocked == h.apps(2))
+        let keys = try ModelContext(container).fetch(FetchDescriptor<Key>())
+        #expect(keys.map(\.name) == ["Home"])
+    }
+
     @Test func aRejectedRenameCannotRestoreTheStaleUnblockThatJustTurnedOff() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)

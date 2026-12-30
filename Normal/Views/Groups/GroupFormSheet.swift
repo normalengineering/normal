@@ -27,6 +27,7 @@ struct GroupFormSheet: View {
     @State private var showDeleteConfirmation = false
     @State private var didSave = false
     @State private var unblockAlert: UnblockAlert?
+    @State private var keyUpdateFailed = false
 
     private var groupKeys: [Key] {
         allKeys.filter { $0.groupID == groupID }
@@ -177,6 +178,7 @@ struct GroupFormSheet: View {
         }
         .editUnblockHost()
         .unblockAlert($unblockAlert)
+        .keyUpdateAlert($keyUpdateFailed)
         .onDisappear(perform: discardStagedKeysIfNeeded)
     }
 
@@ -192,7 +194,7 @@ struct GroupFormSheet: View {
         guard !editState.isBlocked else { return nil }
         return { offsets in
             let keys = groupKeys
-            if !$editState.delete(offsets.map { keys[$0] }) { unblockAlert = .updateFailed }
+            keyUpdateFailed = !$editState.delete(offsets.map { keys[$0] })
         }
     }
 

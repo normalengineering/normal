@@ -5,7 +5,7 @@ struct GroupKeyRow: View {
     let key: Key
 
     @State private var isEditing = false
-    @State private var keySaveFailed = false
+    @State private var keyUpdateFailed = false
 
     var body: some View {
         Button {
@@ -30,9 +30,9 @@ struct GroupKeyRow: View {
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
             onEdit: { isEditing = true },
-            onDelete: { keySaveFailed = !$editState.delete([key]) }
+            onDelete: { keyUpdateFailed = !$editState.delete([key]) }
         )
-        .keySaveAlert($keySaveFailed)
+        .keyUpdateAlert($keyUpdateFailed)
         .sheet(isPresented: $isEditing) {
             KeyFormSheet(existing: key)
         }

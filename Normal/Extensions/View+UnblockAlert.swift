@@ -40,8 +40,8 @@ enum UnblockAlert {
 }
 
 extension View {
-    func keySaveAlert(_ presented: Binding<Bool>) -> some View {
-        alert("Couldn't Save", isPresented: presented) {
+    func keyUpdateAlert(_ presented: Binding<Bool>) -> some View {
+        alert("Couldn't Update Keys", isPresented: presented) {
             Button("OK", role: .cancel) {}
         }
     }

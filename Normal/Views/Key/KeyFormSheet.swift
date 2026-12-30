@@ -31,7 +31,7 @@ struct KeyFormSheet: View {
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
     @State private var didSave = false
-    @State private var keySaveFailed = false
+    @State private var keyUpdateFailed = false
 
     private var isNew: Bool {
         existing == nil
@@ -187,7 +187,7 @@ struct KeyFormSheet: View {
                 isPresented: $showDeleteConfirmation,
                 onDelete: deleteKey
             )
-            .keySaveAlert($keySaveFailed)
+            .keyUpdateAlert($keyUpdateFailed)
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -218,7 +218,7 @@ struct KeyFormSheet: View {
         guard let existing else { return }
         guard Key.canDelete(existing, in: keys) else { return }
         guard $editState.delete([existing]) else {
-            keySaveFailed = true
+            keyUpdateFailed = true
             return
         }
         dismiss()
@@ -265,7 +265,7 @@ struct KeyFormSheet: View {
             saved = $editState.insert(key)
         }
         guard saved else {
-            keySaveFailed = true
+            keyUpdateFailed = true
             return
         }
         didSave = true

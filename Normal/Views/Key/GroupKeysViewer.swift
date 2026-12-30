@@ -3,7 +3,7 @@ import SwiftUI
 
 struct GroupKeysViewer: View {
     @EditAccess private var editState
-    @State private var keySaveFailed = false
+    @State private var keyUpdateFailed = false
 
     @Query(filter: #Predicate<Key> { $0.groupID != nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var groupKeys: [Key]
@@ -28,7 +28,7 @@ struct GroupKeysViewer: View {
                 }
             }
         }
-        .keySaveAlert($keySaveFailed)
+        .keyUpdateAlert($keyUpdateFailed)
         .navigationTitle("Group Keys")
         .navigationBarTitleDisplayMode(.inline)
         .editProtectionBar(editState, unblockAllMessage: BlockedMessage.deleteKeys)
@@ -44,6 +44,6 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
-        keySaveFailed = !$editState.delete(offsets.map { keys[$0] })
+        keyUpdateFailed = !$editState.delete(offsets.map { keys[$0] })
     }
 }

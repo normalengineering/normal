@@ -8,7 +8,7 @@ struct KeyListCardView: View {
     @Query private var keys: [Key]
 
     @State private var isEditing = false
-    @State private var keySaveFailed = false
+    @State private var keyUpdateFailed = false
     @State private var showDeleteConfirmation = false
     @State private var showLastKeyAlert = false
 
@@ -53,10 +53,10 @@ struct KeyListCardView: View {
             isPresented: $showDeleteConfirmation,
             onDelete: {
                 guard Key.canDelete(key, in: keys) else { return }
-                keySaveFailed = !$editState.delete([key])
+                keyUpdateFailed = !$editState.delete([key])
             }
         )
-        .keySaveAlert($keySaveFailed)
+        .keyUpdateAlert($keyUpdateFailed)
         .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
             Button("OK", role: .cancel) {}
         } message: {

@@ -21,7 +21,7 @@ struct LocationPickerSheet: View {
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var permissionDenied = false
     @State private var inspectedKey: Key?
-    @State private var keySaveFailed = false
+    @State private var keyUpdateFailed = false
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
         if editState.isBlocked {
@@ -88,7 +88,7 @@ struct LocationPickerSheet: View {
                     deleteDisabledReason: deleteDisabledReason(for: key),
                     onDelete: { delete(key) }
                 )
-                .keySaveAlert($keySaveFailed)
+                .keyUpdateAlert($keyUpdateFailed)
             }
             .task(initialResolve)
         }
@@ -150,7 +150,7 @@ struct LocationPickerSheet: View {
             return
         }
         guard $editState.delete([key]) else {
-            keySaveFailed = true
+            keyUpdateFailed = true
             return
         }
         inspectedKey = nil
