@@ -12,6 +12,7 @@ struct ScheduleFormSheet: View {
     @Query private var allSchedules: [BlockSchedule]
     @Query private var allSettings: [Settings]
     @Query private var selectedApps: [SelectedApps]
+    @Query private var keys: [Key]
 
     let existing: BlockSchedule?
 
@@ -55,6 +56,13 @@ struct ScheduleFormSheet: View {
 
     private var storedCustomDomains: [String] {
         CustomDomains.subset(customDomains, of: availableDomains)
+    }
+
+    private var displayedDomains: [String] {
+        if isReadOnly, CustomDomains.needsResync(customDomains, main: availableDomains) {
+            return customDomains
+        }
+        return availableDomains
     }
 
     private var effectiveCustomDomains: [String] {
@@ -109,7 +117,7 @@ struct ScheduleFormSheet: View {
                 if customDomainsEnabled {
                     Section {
                         CustomDomainsSubsetLink(
-                            available: availableDomains,
+                            available: displayedDomains,
                             selected: $customDomains,
                             isEditable: !isReadOnly
                         )
@@ -121,14 +129,14 @@ struct ScheduleFormSheet: View {
                 weekdaySection.disabled(isReadOnly)
                 errorSection
                 if !isNew, !isReadOnly {
-                    deleteSection
+                    deleteSection.disabled(!hasGlobalKey)
                 }
             }
             .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
             .bottomFooter {
-                if isReadOnly {
-                    FooterMessage(text: BlockedMessage.schedules)
+                if let message = blockedMessage {
+                    FooterMessage(text: message)
                 }
             }
             .toolbar {
@@ -143,7 +151,7 @@ struct ScheduleFormSheet: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
-                            .disabled(!canSave)
+                            .disabled(!canSave || blockedMessage != nil)
                     }
                 }
             }
@@ -291,8 +299,20 @@ struct ScheduleFormSheet: View {
         screenTimeService.ifAuthorized { isShowingAppSelect = true }
     }
 
+    private var hasGlobalKey: Bool {
+        Key.hasGlobalKey(in: keys)
+    }
+
+    private var blockedMessage: LocalizedStringKey? {
+        BlockedMessage.managingSchedules(isBlocked: isBlocked, hasGlobalKey: hasGlobalKey)
+    }
+
     private func deleteSchedule() {
         guard let existing else { return }
+        guard blockedMessage == nil else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let remaining = allSchedules.filter { $0.id != existing.id }
         scheduleService.remove(existing, remaining: remaining, screenTimeService: screenTimeService)
         modelContext.delete(existing)
@@ -300,8 +320,13 @@ struct ScheduleFormSheet: View {
     }
 
     private func save() {
+        guard blockedMessage == nil else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
+        error = nil
         let components = Calendar.current.dateComponents([.hour, .minute], from: startTime)
         let durationMinutes = computedDurationMinutes
 
