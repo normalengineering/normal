@@ -23,10 +23,6 @@ struct KeySelectModifier: ViewModifier {
     private static let sheetResizeTime: Duration = .seconds(1)
     private static let nfcPopupRiseTime: Duration = .milliseconds(500)
 
-    private struct SheetID: Identifiable {
-        let id: UUID
-    }
-
     private struct Trigger: Equatable {
         let hasAction: Bool
         let requestID: UUID?
@@ -72,8 +68,9 @@ struct KeySelectModifier: ViewModifier {
             } message: { missingKey in
                 Text(message(for: missingKey))
             }
-            .sheet(item: keySheet, onDismiss: handleKeySheetDismissed) { _ in
+            .sheet(isPresented: keySheet, onDismiss: handleKeySheetDismissed) {
                 keySelectSheet
+                    .id(flow.request?.id ?? flow.finishedRequestID)
                     .onAppear {
                         isKeySheetPresented?.wrappedValue = true
                     }
@@ -177,10 +174,10 @@ struct KeySelectModifier: ViewModifier {
         }
     }
 
-    private var keySheet: Binding<SheetID?> {
+    private var keySheet: Binding<Bool> {
         Binding(
-            get: { flow.showsKeySheet ? flow.request.map { SheetID(id: $0.id) } : nil },
-            set: { if $0 == nil { flow.keySheetClosed() } }
+            get: { flow.showsKeySheet },
+            set: { if !$0 { flow.keySheetClosed() } }
         )
     }
 
