@@ -30,7 +30,9 @@ final class EditProtectionUITests: XCTestCase {
 
     private func closeSettings(_ app: XCUIApplication) {
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.buttons["Close"].tap()
+        let close = visible(app.buttons["Close"])
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: timeout))
     }
 
     private func editButton(_ id: String, in app: XCUIApplication) -> XCUIElement {
