@@ -25,6 +25,7 @@ final class FakeScreenTimeService: ScreenTimeProviding {
     var unblockCustomDomains: [String]?
     var reconcileCallCount = 0
     var reconcileResult = true
+    var preserveScheduleResult = true
     var enablePreventAppDeleteCalled = false
     var disablePreventAppDeleteCalled = false
     var notifyUpdateCallCount = 0
@@ -130,6 +131,11 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         addedBlockedAsOf _: Date
     ) -> Bool {
         reconcileResult
+    }
+
+    @discardableResult
+    func preserveSchedule(_: ScheduleDTO, at _: Date) -> Bool {
+        preserveScheduleResult
     }
 
     @discardableResult

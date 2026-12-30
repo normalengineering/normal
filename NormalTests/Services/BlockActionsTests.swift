@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -213,7 +214,7 @@ struct BlockActionsTests {
         #expect(foreground.blockCalled == false)
     }
 
-    @Test func emergencyUnblockDisablesSchedules() {
+    @Test func emergencyUnblockDisablesSchedules() throws {
         let schedule = BlockSchedule(
             name: "Work",
             selection: FamilyActivitySelection(),
@@ -224,8 +225,12 @@ struct BlockActionsTests {
             isTimed: true,
             isEnabled: true
         )
+        let container = try InMemoryModelContainer.make(storing: schedule)
         emergencyUnblock(schedules: [schedule])
 
+        let reader = ModelContext(container)
+        let saved = try #require(reader.fetch(FetchDescriptor<BlockSchedule>()).first)
+        #expect(!saved.isEnabled)
         #expect(schedule.isEnabled == false)
         #expect(store.schedules.first?.isEnabled == false)
     }
