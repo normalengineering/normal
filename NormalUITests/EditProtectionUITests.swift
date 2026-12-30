@@ -124,8 +124,9 @@ final class EditProtectionUITests: XCTestCase {
 
     func testGroupRepairKeepsPicksWhenABlockStartsBeforeDone() {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
-        let app = launch(["-uiTestSeedGroupKey", "-uiTestReplacedSelection", "-uiTestPendingBlock", request], withKey: false)
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestReplacedSelection", "-uiTestPendingBlock", request])
         app.mainTab("Groups").tap()
+        unblockEditing(app)
         visible(app.staticTexts["Test Group"]).tap()
         visible(app.cells.buttons.firstMatch).tap()
         queueBlock(request)
@@ -137,6 +138,9 @@ final class EditProtectionUITests: XCTestCase {
 
         unblockAll(app)
         app.mainTab("Groups").tap()
+        editButton("blockButton", in: app).tap()
+        visible(app.staticTexts["Your changes weren't saved. Tap Unblock Editing, then try again."])
+        unblockEditing(app)
         visible(app.staticTexts["Test Group"]).tap()
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
