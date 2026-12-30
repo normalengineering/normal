@@ -65,7 +65,7 @@ struct GroupOwnershipTests {
         #expect(h.blockedDomains.isEmpty)
 
         _ = try #require(
-            ShieldReconciler.reconcileFromMonitor(
+            ShieldReconciler.reconcile(
                 sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames, at: h.at(9, 30)))
         #expect(h.blockedDomains == ["example.com"])
         #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .blocked)
