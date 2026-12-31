@@ -577,7 +577,16 @@ struct InterruptedEditTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
-    @Test func aFailedForegroundCheckDuringKeyVerificationKeepsProtectionOn() throws {
+    enum CheckDuringScan {
+        case succeeded, unavailable, recovered
+    }
+
+    @Test(arguments: [
+        (CheckDuringScan.succeeded, EditProtectionMode.unblockAll),
+        (.unavailable, .requireKey),
+        (.recovered, .requireKey),
+    ])
+    func onlyAnUninterruptedKeyCheckCanChangeProtection(check: CheckDuringScan, expected: EditProtectionMode) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.editProtectionMode = .requireKey
         try container.mainContext.save()
@@ -591,11 +600,11 @@ struct InterruptedEditTests {
                 screenTime: h.screenTime, timers: h.timedUnblock
             ))
 
-        try failRefresh(h)
+        if check != .succeeded { try failRefresh(h) }
+        if check != .unavailable { try #require(refresh(h)) }
         request.run(with: KeyProof(keyGroupID: nil))
-        try #require(refresh(h))
 
-        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == expected)
     }
 
     @Test func editingAnotherScheduleCannotRepublishAStaleBlock() throws {

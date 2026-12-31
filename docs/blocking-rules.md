@@ -51,7 +51,7 @@ Apps (`ApplicationToken`), web domains (`WebDomainToken`), categories (`Activity
 
 ## Editing while blocked
 
-When Normal opens or becomes active, check saved edits, timers and schedules. If this fails, show “Checking your blocks…” and retry every five seconds while active. Keep affected forms read-only until the check succeeds. Keep With a Key on. Never replay a rejected action or use Save to retry a failed foreground check. The first usable global key, existing block and unblock controls and Emergency Unblock keep their own checks. Daily limits are independent.
+When Normal opens or becomes active, check saved edits, timers and schedules. If this fails, show “Checking your blocks…” and retry every five seconds while active. Keep affected forms read-only until the check succeeds. Keep With a Key on. Cancel any key check to start editing or turn off With a Key. A late scan cannot complete that request after recovery. Never replay a rejected action or use Save to retry a failed foreground check. The first usable global key, existing block and unblock controls and Emergency Unblock keep their own checks. Daily limits are independent.
 
 For example, Normal saved a 9 AM Instagram block but stopped before applying it. At 10 AM, the first check fails. The user can read a group while Normal retries. When the check succeeds, Instagram blocks and the group stays read-only. If a break still covers all blocked apps, the usual editing rules apply.
 
