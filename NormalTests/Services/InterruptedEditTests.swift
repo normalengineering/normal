@@ -98,9 +98,7 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try h.toggle(work)
         next.passTime(to: h.at(10))
-        next.store.lockURL = nil
-        next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime)
-        next.store.lockURL = FakeSharedStore.testLockURL
+        try failRefresh(next)
         return next
     }
 
@@ -114,6 +112,8 @@ struct InterruptedEditTests {
         } else {
             #expect(!next.editor.canOpenPicker())
         }
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(next.blocked == next.apps(1))
     }
 
@@ -166,8 +166,10 @@ struct InterruptedEditTests {
         next.passTime(to: h.at(10, 5))
 
         try withoutCleanup {
+            #expect(!refresh(next))
             #expect(!next.updateMain(apps: [2]))
         }
+        try #require(refresh(next))
         #expect(next.updateMain(apps: [2]))
         try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
         next.wake(at: h.at(10, 31))
@@ -317,6 +319,8 @@ struct InterruptedEditTests {
 
         if saving {
             #expect(!h.updateMain(apps: []))
+            #expect(h.blocked.isEmpty)
+            try #require(refresh(h))
         } else {
             #expect(!h.editor.canOpenPicker())
         }
@@ -476,9 +480,10 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(h.updateMain(apps: [2, 3]))
         next.main.selection = h.main.selection
-        next.passTime(to: h.at(8, 15))
-        let later = try next.addSchedule([3], from: (9, 0), minutes: 45, block: true)
+        h.passTime(to: h.at(8, 15))
+        let later = try h.addSchedule([3], from: (9, 0), minutes: 45, block: true)
         try persist(later)
+        next.store.schedules = h.store.schedules
 
         try reopen(next, at: h.at(9, 5))
 
@@ -509,6 +514,8 @@ struct InterruptedEditTests {
         )
 
         #expect(!saved)
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(group.selection.applicationTokens == next.apps(1))
         #expect(next.blocked == next.apps(1))
     }
@@ -564,7 +571,30 @@ struct InterruptedEditTests {
             screenTime: next.screenTime, timers: next.timedUnblock
         )
 
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(next.blocked == next.apps(1))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+    }
+
+    @Test func aFailedForegroundCheckDuringKeyVerificationKeepsProtectionOn() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.editProtectionMode = .requireKey
+        try container.mainContext.save()
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = EditSessionService(defaults: defaults)
+        let request = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: h.screenTime, timers: h.timedUnblock
+            ))
+
+        try failRefresh(h)
+        request.run(with: KeyProof(keyGroupID: nil))
+        try #require(refresh(h))
+
         #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
@@ -576,10 +606,22 @@ struct InterruptedEditTests {
         h.main.selection = TokenFixtures.selection(apps: [2])
         try persist(evening)
         let next = relaunchSnapshot()
-        next.store.lockURL = nil
-        next.timedUnblock.reconcile(screenTimeService: next.screenTime)
-        next.store.lockURL = FakeSharedStore.testLockURL
+        try failRefresh(next)
 
+        let original = evening.name
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+            try next.scheduleService.update(
+                evening, allSchedules: [work, evening], screenTimeService: next.screenTime,
+                hasEditAccess: { true }, edit: { $0.name = "Draft" }
+            )
+        }
+        #expect(work.isEnabled)
+        #expect(evening.name == original)
+        evening.name = "Unsaved"
+        try #require(refresh(next))
+        let stored = try ModelContext(container).fetch(FetchDescriptor<BlockSchedule>())
+        #expect(stored.first { $0.id == evening.id }?.name == original)
+        #expect(evening.name == "Unsaved")
         try next.scheduleService.update(
             evening, allSchedules: [work, evening], screenTimeService: next.screenTime,
             hasEditAccess: { next.blocked.isEmpty }, edit: { $0.name = "Dinner" }
@@ -604,6 +646,14 @@ struct InterruptedEditTests {
         try #require(h.blocked.isEmpty)
         let oldName = lunch.name
 
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+            try h.scheduleService.update(
+                lunch, allSchedules: [work, lunch], screenTimeService: h.screenTime, hasEditAccess: { true }, edit: { $0.name = "Draft" }
+            )
+        }
+        #expect(!h.editor.canOpenPicker())
+        #expect(h.blocked.isEmpty)
+        try #require(refresh(h))
         #expect(throws: ScheduleRegistrationError.editingBlocked) {
             try h.scheduleService.update(
                 lunch, allSchedules: [work, lunch], screenTimeService: h.screenTime,
@@ -644,16 +694,18 @@ struct InterruptedEditTests {
         return next
     }
 
+    private func failRefresh(_ next: BlockingHarness) throws {
+        next.store.lockURL = nil
+        defer { next.store.lockURL = FakeSharedStore.testLockURL }
+        try #require(!refresh(next))
+    }
+
+    private func refresh(_ next: BlockingHarness) -> Bool {
+        next.scheduleService.refreshBlocks(in: container.mainContext, screenTime: next.screenTime, timers: next.timedUnblock)
+    }
+
     private func reopen(_ next: BlockingHarness, at now: Date) throws {
-        let reader = ModelContext(container)
-        let selection = try SelectionConstraint(in: reader, customDomainsEnabled: false)
-        let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
         next.passTime(to: now)
-        try #require(
-            MainSelectionEditor.recoverPendingEdits(
-                screenTime: next.screenTime, timers: next.timedUnblock, scheduleService: next.scheduleService
-            ))
-        next.timedUnblock.reconcile(screenTimeService: next.screenTime)
-        try #require(next.scheduleService.registerAll(schedules, selection: selection, screenTimeService: next.screenTime))
+        try #require(refresh(next))
     }
 }

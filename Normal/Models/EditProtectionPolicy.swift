@@ -9,13 +9,14 @@ nonisolated enum EditSessionState: Equatable, Sendable {
 nonisolated enum EditProtectionState: Equatable, Sendable {
     case open
     case sessionActive(endDate: Date?)
+    case checkingBlocks
     case requiresKey
     case requiresUnblockAll
 
     var isBlocked: Bool {
         switch self {
         case .open, .sessionActive: false
-        case .requiresKey, .requiresUnblockAll: true
+        case .checkingBlocks, .requiresKey, .requiresUnblockAll: true
         }
     }
 }

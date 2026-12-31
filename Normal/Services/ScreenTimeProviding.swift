@@ -5,6 +5,7 @@ import Foundation
 protocol ScreenTimeProviding: AnyObject {
     var authorizationState: AuthorizationState { get set }
     var lastUpdate: Date { get set }
+    var isCheckingBlocks: Bool { get set }
     var isAppDeleteDisabled: Bool { get }
     var isAuthorizedNow: Bool { get }
 

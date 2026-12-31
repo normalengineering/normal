@@ -55,6 +55,8 @@ struct InterruptedSelectionMessage: View {
 
     private var message: Text {
         switch editState {
+        case .checkingBlocks:
+            Text(BlockedMessage.checking)
         case .requiresUnblockAll:
             Text("Your changes weren't saved. Unblock all apps, then try again.")
         case .requiresKey:
