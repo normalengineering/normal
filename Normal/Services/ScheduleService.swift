@@ -277,7 +277,6 @@ final class ScheduleService {
             }
         }
         syncAllToSharedStore(schedules)
-        pendingEdits?.schedule.clear()
     }
 
     func stopAllMonitoring(_ schedules: [BlockSchedule]) {
