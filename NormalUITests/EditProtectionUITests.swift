@@ -145,7 +145,7 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
 
-    func testCancelDiscardsAnInterruptedScheduleRepair() {
+    private func interruptedScheduleRepair() -> XCUIApplication {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
         let app = launch(
             ["-uiTestSeedSchedule", "-uiTestHiddenWebsite", "-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestPendingBlock", request],
@@ -158,6 +158,37 @@ final class EditProtectionUITests: XCTestCase {
         visible(app.staticTexts[interruption])
 
         unblockAll(app)
+        return app
+    }
+
+    func testRetryKeepsOnlyTheChosenWebsiteWhenTheOriginalReturns() {
+        let app = interruptedScheduleRepair()
+        app.mainTab("App Select").tap()
+        visible(app.buttons["appSelect.customDomainsLink"]).tap()
+        let field = visible(app.textFields["customDomains.field"])
+        field.tap()
+        field.typeText("news.com")
+        app.buttons["customDomains.addButton"].tap()
+        visible(app.staticTexts["news.com"])
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        app.mainTab("Schedules").tap()
+        let retry = visible(app.staticTexts["Your changes weren't saved. Tap to try again."])
+        visible(app.staticTexts["Test Schedule"]).tap()
+        let done = visible(app.buttons["Done"])
+        XCTAssertTrue(done.isEnabled)
+        app.buttons["customDomains.row.example.com"].tap()
+        XCTAssertFalse(done.isEnabled)
+        app.buttons["Cancel"].tap()
+
+        let schedule = visible(app.staticTexts["Test Schedule"])
+        XCTAssertFalse(retry.exists)
+        schedule.tap()
+        visible(app.buttons["Update"])
+    }
+
+    func testCancelDiscardsAnInterruptedScheduleRepair() {
+        let app = interruptedScheduleRepair()
         app.mainTab("Schedules").tap()
         let schedule = app.staticTexts["Test Schedule"]
         visible(app.staticTexts["OFF"])
