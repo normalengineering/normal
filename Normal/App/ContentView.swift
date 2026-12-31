@@ -87,7 +87,10 @@ struct ContentView: View {
     }
 
     private var shouldRetry: Bool {
-        scenePhase == .active && screenTimeService.isCheckingBlocks
+        guard scenePhase == .active else { return false }
+        if screenTimeService.isCheckingBlocks { return true }
+        return scheduleService.needsMonitoringRetry
+            && screenTimeService.authorizationState == .authorized && screenTimeService.isAuthorizedNow
     }
 
     private func refreshBlocks() {

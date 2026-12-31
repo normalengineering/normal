@@ -30,7 +30,7 @@ struct AppUnblockIntentPerformerTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
         location = FakeLocationProvider(
             outcome: .location(Self.fix(latitude: 37.3349, longitude: -122.0090, at: now)),
@@ -151,7 +151,7 @@ struct AppUnblockIntentPerformerTests {
                 activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id), isGroupUnblock: true, customDomains: group.customDomains
             )
         ])
-        let timers = TimedUnblockService(activityCenter: activity, sharedStore: shared, clock: { end }, onExpirationAt: { _ in })
+        let timers = TimedUnblockService(activityCenter: activity, sharedStore: shared, clock: { end }, onExpirationAt: { _ in true })
         var stateOnReload: WidgetGroupState?
         let shortcut = AppUnblockIntentPerformer(
             container: container, screenTimeService: screenTime, timedUnblockService: timers,

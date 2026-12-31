@@ -2,7 +2,8 @@ import DeviceActivity
 import Foundation
 
 extension DeviceActivityProviding {
-    func syncHeartbeat(sharedStore: any SharedStoreProviding, at date: Date) {
+    @discardableResult
+    func syncHeartbeat(sharedStore: any SharedStoreProviding, at date: Date) -> Bool {
         let name = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
         let monitored = monitoredActivityNames
         let dailyLimitsNeeded =
@@ -16,11 +17,11 @@ extension DeviceActivityProviding {
             sharedStore.loadSchedules().contains { $0.isEffectivelyEnabled(monitoredActivities: monitored) }
             || dailyLimitsNeeded
             || !sharedStore.loadTimedUnblocks().isEmpty
-        if needed {
-            try? ensureHeartbeat()
-        } else if registeredSchedule(for: name) != nil || monitored.contains(name.rawValue) {
+        if needed { return (try? ensureHeartbeat()) != nil }
+        if registeredSchedule(for: name) != nil || monitored.contains(name.rawValue) {
             stopMonitoring([name])
         }
+        return false
     }
 
     func ensureHeartbeat() throws {

@@ -472,7 +472,7 @@ struct GroupAndKeySafetyTests {
             activityCenter: h.activity,
             sharedStore: h.store,
             clock: { h.clock.now },
-            onExpirationAt: { h.wake(at: $0) }
+            onExpirationAt: { h.screenTime.reconcile(at: $0) }
         )
 
         try #require(
