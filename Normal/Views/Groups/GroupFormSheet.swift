@@ -266,10 +266,14 @@ struct GroupFormSheet: View {
         }
     }
 
+    private func applyDefaults(to group: AppGroup) {
+        group.durationOverride = durationOverride
+        group.keyOverride = keyOverride
+    }
+
     private func saveDefaults() {
         if let existing, existing.durationOverride != durationOverride || existing.keyOverride != keyOverride {
-            existing.durationOverride = durationOverride
-            existing.keyOverride = keyOverride
+            applyDefaults(to: existing)
             existing.lastUpdated = .now
         }
         dismiss()
@@ -289,6 +293,7 @@ struct GroupFormSheet: View {
                 sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
                 customDomains: storedCustomDomains
             )
+        if isNew { applyDefaults(to: group) }
         if isNew || group.selection != selection || group.customDomains != storedCustomDomains {
             let items = SelectionConstraint(
                 selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
@@ -309,9 +314,10 @@ struct GroupFormSheet: View {
         } else {
             group.lastUpdated = .now
         }
-        group.name = trimmed
-        group.durationOverride = durationOverride
-        group.keyOverride = keyOverride
+        if let existing {
+            existing.name = trimmed
+            applyDefaults(to: existing)
+        }
         didSave = true
         dismiss()
     }
