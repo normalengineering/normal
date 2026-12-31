@@ -64,7 +64,7 @@ struct PendingEdits {
                 guard let data = try stagedData() else { return nil }
                 return try PropertyListDecoder().decode(Value.self, from: data)
             } catch is DecodingError {
-                clear()
+                guard clear() else { throw ScheduleRegistrationError.storageUnavailable }
                 return nil
             } catch {
                 throw ScheduleRegistrationError.storageUnavailable
@@ -158,10 +158,9 @@ struct PendingEdits {
 
     func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at date: Date) throws -> Bool {
         guard let edit = try schedule.read() else {
-            let unfinished = store.loadSchedules().compactMap(\.pendingUnblockID)
-            guard !unfinished.isEmpty else { return false }
-            guard try schedule.stagedData() == nil else { throw ScheduleRegistrationError.storageUnavailable }
-            for id in unfinished { clearStart(id, in: store) }
+            for id in store.loadSchedules().compactMap(\.pendingUnblockID) {
+                clearStart(id, in: store)
+            }
             return false
         }
         let applied = try apply(edit, in: store, screenTime: screenTime, at: date)

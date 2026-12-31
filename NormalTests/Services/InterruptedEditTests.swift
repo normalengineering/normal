@@ -305,6 +305,21 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1, 2))
     }
 
+    @Test func editingWaitsUntilADamagedScheduleFileCanBeRemoved() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = relaunchSnapshot()
+        let folder = directory.appending(path: "relaunch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "pending-schedule.plist"))
+
+        try withoutCleanup {
+            #expect(!refresh(next))
+        }
+
+        try #require(refresh(next))
+        #expect(next.editor.canOpenPicker())
+    }
+
     @Test func aFinishedEditCannotPreventBlockingWhenItsStartRecordBecomesReadOnly() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try interruptedTimedUnblock(duringBreak: true).next
