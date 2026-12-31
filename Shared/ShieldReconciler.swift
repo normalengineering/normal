@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import notify
 
 nonisolated protocol ShieldApplying: AnyObject {
     func currentShields() -> ShieldPlan
@@ -8,8 +9,11 @@ nonisolated protocol ShieldApplying: AnyObject {
 }
 
 nonisolated enum ShieldReconciler {
+    static let monitorDidReconcile = SharedConstants.appGroupID + ".monitorDidReconcile"
+
     @discardableResult
     static func reconcile(
+        notifyApp: Bool = false,
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
@@ -17,7 +21,7 @@ nonisolated enum ShieldReconciler {
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        SharedFileLock.withLock(at: sharedStore.lockURL) {
+        let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
             let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
@@ -102,6 +106,8 @@ nonisolated enum ShieldReconciler {
             }
             return plan
         }
+        if notifyApp, result != nil { notify_post(monitorDidReconcile) }
+        return result
     }
 
     private static func updateWidgetBlockStatuses(

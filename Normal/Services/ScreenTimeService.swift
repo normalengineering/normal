@@ -3,6 +3,7 @@ import FamilyControls
 import Foundation
 import OSLog
 import Observation
+import notify
 
 @MainActor
 @Observable
@@ -10,6 +11,7 @@ final class ScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
 
+    @ObservationIgnored private var monitorToken = Int32(NOTIFY_TOKEN_INVALID)
     private let shield: ShieldStoring
     private let sharedStore: any SharedStoreProviding
     private let activityCenter: any DeviceActivityProviding
@@ -35,6 +37,16 @@ final class ScreenTimeService: ScreenTimeProviding {
         self.sharedStore = sharedStore
         self.activityCenter = activityCenter
         self.clock = clock
+        let status = notify_register_dispatch(ShieldReconciler.monitorDidReconcile, &monitorToken, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.notifyUpdate() }
+        }
+        if status != NOTIFY_STATUS_OK {
+            logger.error("Could not observe monitor updates: \(status)")
+        }
+    }
+
+    deinit {
+        if monitorToken != NOTIFY_TOKEN_INVALID { notify_cancel(monitorToken) }
     }
 
     var isAuthorizedNow: Bool {

@@ -24,8 +24,10 @@ struct ScheduleCardView: View {
         settings.enableCustomDomains ? schedule.customDomains : []
     }
 
+    @Binding var failedRepair: FailedSelectionRepair?
+
     @State private var isEditing = false
-    @State private var isReselecting = false
+    @State private var repair: SelectionDraft?
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
     @State private var error: Error?
@@ -35,10 +37,11 @@ struct ScheduleCardView: View {
         Key.hasGlobalKey(in: keys)
     }
 
-    private var needsSync: Bool {
+    private var mainSelection: SelectionConstraint {
         SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
-            .needsSync(schedule)
     }
+
+    private var needsSync: Bool { mainSelection.needsSync(schedule) }
 
     private var blockedMessage: LocalizedStringKey? {
         BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
@@ -46,6 +49,10 @@ struct ScheduleCardView: View {
 
     private var isLocked: Bool {
         blockedMessage != nil || needsSync
+    }
+
+    private var hasRetry: Bool {
+        failedRepair?.matches(schedule.selection, domains: schedule.customDomains, websitesEnabled: settings.enableCustomDomains) == true
     }
 
     var body: some View {
@@ -56,6 +63,9 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
+            }
+            if hasRetry {
+                InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
             }
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
@@ -71,17 +81,19 @@ struct ScheduleCardView: View {
             ScheduleFormSheet(existing: schedule)
         }
         .sheet(
-            isPresented: $isReselecting,
+            item: $repair,
             onDismiss: {
                 if let pendingReselectionError {
                     error = pendingReselectionError
                     self.pendingReselectionError = nil
                 }
             }
-        ) {
+        ) { request in
             SelectAppsForGroupSheet(
                 selection: .constant(schedule.selection),
                 customDomains: .constant(schedule.customDomains),
+                repair: request,
+                failedRepair: $failedRepair,
                 saveBlockedMessage: blockedMessage,
                 onSave: commitReselection
             )
@@ -252,8 +264,10 @@ struct ScheduleCardView: View {
     }
 
     private func openCard() {
-        if needsSync, blockedMessage == nil {
-            isReselecting = true
+        guard repair == nil else { return }
+        if needsSync || hasRetry, blockedMessage == nil {
+            repair = SelectionDraft(retry: failedRepair)
+            failedRepair = nil
         } else {
             isEditing = true
         }
@@ -262,7 +276,7 @@ struct ScheduleCardView: View {
     private func commitReselection(_ newSelection: FamilyActivitySelection, _ newDomains: [String]) -> SelectionSaveResult {
         guard blockedMessage == nil else {
             screenTimeService.notifyUpdate()
-            return .blocked
+            return .failed()
         }
         do {
             try scheduleService.update(

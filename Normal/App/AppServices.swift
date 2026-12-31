@@ -20,6 +20,7 @@ final class AppServices {
                 lockURL: URL.temporaryDirectory.appending(path: "uitest-shields.lock")
             )
             store.setCustomDomainsEnabled(UITestSupport.customDomains)
+            UITestSupport.preparePendingBlock(in: store)
             if let usedMinutes = UITestSupport.usageMinutesToday {
                 center.onUsageLimitsStarted = { events in
                     for (name, event) in events

@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import notify
 
 enum UITestSupport {
     private static let arguments = ProcessInfo.processInfo.arguments
@@ -74,6 +75,20 @@ enum UITestSupport {
     static let usageLimitSelection = selection(apps: [1, 2, 3, 4, 5, 6, 7, 8])
 
     static let groupSelection = selection(apps: [1])
+
+    static func preparePendingBlock(in store: SharedStore) {
+        guard let name = value(after: "-uiTestPendingBlock") else { return }
+        var token: Int32 = 0
+        notify_register_dispatch(name, &token, .main) { token in
+            MainActor.assumeIsolated {
+                var state = ManualBlockState()
+                state.blockAll(savedSelection, customDomains: mainCustomDomains, at: .now)
+                store.saveManualBlockState(state)
+                notify_cancel(token)
+                notify_post(name + ".ready")
+            }
+        }
+    }
 
     private static func selection(apps: [UInt8]) -> FamilyActivitySelection {
         var selection = FamilyActivitySelection()
