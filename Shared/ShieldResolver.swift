@@ -210,6 +210,13 @@ nonisolated struct TimerCorrection: Codable, Equatable {
         }
     }
 
+    static func original(_ timer: TimedUnblockDTO, in state: ManualBlockState?) -> TimedUnblockDTO {
+        guard let correction = state?.correctedTimers?[timer.id], correction.matches(timer) else { return timer }
+        var original = timer
+        original.startDate = correction.originalStart
+        return original
+    }
+
     private func matches(_ timer: TimedUnblockDTO) -> Bool {
         instanceID == timer.instanceID && deadline == timer.storedEndDate
             && (timer.startDate == originalStart || timer.startDate == correctedStart)

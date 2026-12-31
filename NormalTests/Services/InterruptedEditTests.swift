@@ -584,7 +584,8 @@ struct InterruptedEditTests {
         )
     }
 
-    @Test func aVerifiedSaveStillEndsTheOriginalBreakIfItsClockCorrectionIsLost() throws {
+    @Test(arguments: [false, true])
+    func aVerifiedSaveStillEndsTheOriginalBreakIfItsClockCorrectionIsLost(lostManualState: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
         try persist(work)
@@ -595,10 +596,11 @@ struct InterruptedEditTests {
         h.wake(at: h.at(8, 55))
         let next = relaunchSnapshot()
         try saveVerifiedReplacement()
-        next.store.manualBlockState = h.store.manualBlockState
+        next.store.manualBlockState = lostManualState ? nil : h.store.manualBlockState
         next.store.timedUnblocks = original
 
-        try reopen(next, at: h.at(9, 1))
+        try reopen(next, at: h.at(8, 56))
+        next.wake(at: h.at(9, 1))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
         #expect(next.blocked == next.apps(2))
