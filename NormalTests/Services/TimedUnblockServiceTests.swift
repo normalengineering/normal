@@ -17,7 +17,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
         return (service, activity, store)
     }
@@ -372,7 +372,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         #expect(service.isMainUnblockActive)
@@ -396,7 +396,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         #expect(!service.isMainUnblockActive)
@@ -449,7 +449,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -475,7 +475,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -508,7 +508,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         service.reconcile(screenTimeService: screenTime)
@@ -534,7 +534,7 @@ struct TimedUnblockServiceTests {
         let service = TimedUnblockService(
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: store,
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         service.reconcile(screenTimeService: screenTime)

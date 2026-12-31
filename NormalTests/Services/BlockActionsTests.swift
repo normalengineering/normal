@@ -17,7 +17,7 @@ struct BlockActionsTests {
     }
 
     private func makeTimedUnblock() -> TimedUnblockService {
-        TimedUnblockService(activityCenter: activity, sharedStore: store, onExpirationAt: { _ in })
+        TimedUnblockService(activityCenter: activity, sharedStore: store, onExpirationAt: { _ in true })
     }
 
     private func makeSchedule() -> ScheduleService {

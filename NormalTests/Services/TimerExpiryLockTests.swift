@@ -254,10 +254,10 @@ struct TimerExpiryLockTests {
             clock: { now },
             expirationRetryDelay: .milliseconds(10),
             onExpirationAt: { date in
-                if screenTime.reconcile(at: date) {
-                    onRecovered?.resume()
-                    onRecovered = nil
-                }
+                guard screenTime.reconcile(at: date) else { return false }
+                onRecovered?.resume()
+                onRecovered = nil
+                return true
             }
         )
 
@@ -404,7 +404,7 @@ struct TimerExpiryLockTests {
         let group = UUID()
         let name = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: group))
         let service = TimedUnblockService(
-            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in }
+            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in true }
         )
         let selection = TokenFixtures.selection(apps: [1])
         let screenTime = FakeScreenTimeService()
@@ -451,7 +451,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startMain(
@@ -490,7 +490,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startGroup(
@@ -547,7 +547,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { base },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         let activeGroup = UUID()
@@ -648,7 +648,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { base },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startGroup(

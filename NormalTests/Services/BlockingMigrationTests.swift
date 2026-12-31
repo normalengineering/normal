@@ -1021,7 +1021,7 @@ struct BlockingMigrationTests {
         let before = deadline.addingTimeInterval(-1)
 
         let restored = TimedUnblockService(
-            activityCenter: FakeDeviceActivityCenter(), sharedStore: store, clock: { before }, onExpirationAt: { _ in })
+            activityCenter: FakeDeviceActivityCenter(), sharedStore: store, clock: { before }, onExpirationAt: { _ in true })
         #expect(restored.groupUnblockEndDate(groupId: group) == deadline)
         ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], at: before)
         #expect(shields.currentShields().applications.isEmpty)

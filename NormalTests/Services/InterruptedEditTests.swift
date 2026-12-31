@@ -1,5 +1,6 @@
 import FamilyControls
 import Foundation
+import Observation
 import SwiftData
 import Testing
 
@@ -322,12 +323,7 @@ struct InterruptedEditTests {
 
     @Test func aFinishedEditCannotPreventBlockingWhenItsStartRecordBecomesReadOnly() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let next = try interruptedTimedUnblock(duringBreak: true).next
-        next.store.manualBlockState = h.store.manualBlockState
-        next.passTime(to: h.at(10, 30))
-        try withoutCleanup {
-            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
-        }
+        let next = try pendingStartDuringBreak()
         try FileManager.default.removeItem(at: directory.appending(path: "relaunch/pending-schedule.plist"))
         next.passTime(to: h.at(11))
 
@@ -343,14 +339,54 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1, 2))
     }
 
-    @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func pendingStartDuringBreak() throws -> BlockingHarness {
         let next = try interruptedTimedUnblock(duringBreak: true).next
         next.store.manualBlockState = h.store.manualBlockState
         next.passTime(to: h.at(10, 30))
         try withoutCleanup {
-            #expect(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
         }
+        return next
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func anExpiredBreakKeepsItsMonitorUntilBlocksCanReturn(foreground: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
+        let timer = try #require(next.store.timedUnblocks.first)
+        do {
+            let path = directory.appending(path: "relaunch/shared").path
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+
+            next.passTime(to: timer.endDate)
+            if foreground {
+                #expect(!refresh(next))
+            } else {
+                let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+                let deadline = withObservationTracking {
+                    next.timedUnblock.mainUnblockEndDate
+                } onChange: {
+                    observer.yield(())
+                }
+                try #require(deadline == timer.endDate)
+                var updates = changes.makeAsyncIterator()
+                _ = try #require(await updates.next())
+            }
+            #expect(!next.timedUnblock.isMainUnblockActive)
+            #expect(next.store.timedUnblocks == [timer])
+            #expect(next.activity.monitoredActivityNames.contains(timer.activityName))
+        }
+
+        try #require(refresh(next))
+        #expect(next.blocked == next.apps(2))
+        #expect(next.store.timedUnblocks.isEmpty)
+        #expect(!next.activity.monitoredActivityNames.contains(timer.activityName))
+    }
+
+    @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
         let timer = try #require(next.store.timedUnblocks.first)
         next.passTime(to: h.at(11))
         func unblockAll() throws {
