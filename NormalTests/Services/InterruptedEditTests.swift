@@ -150,6 +150,69 @@ struct InterruptedEditTests {
         #expect(h.blocked == h.apps(1))
     }
 
+    @Test func aPendingDeletionCannotRestoreAnAppRemovedDuringABreak() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.passTime(to: h.at(10, 5))
+
+        try withoutCleanup {
+            #expect(!next.updateMain(apps: [2]))
+        }
+        #expect(next.updateMain(apps: [2]))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+        next.wake(at: h.at(10, 31))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test func aSavedBlockTakesEffectWhileCleanupIsUnavailable() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        try h.toggle(work)
+        try persist(work)
+        let next = relaunchSnapshot()
+        try h.toggle(work)
+        next.passTime(to: h.at(10))
+
+        try withoutCleanup {
+            #expect(!next.editor.canOpenPicker())
+            #expect(next.blocked == next.apps(1))
+        }
+    }
+
+    private func withoutCleanup(_ action: () -> Void) throws {
+        let files = FileManager.default
+        let path = directory.appending(path: "relaunch").path
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        action()
+    }
+
+    @Test func aCompletedTimedStartStaysAppliedWhenTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 15, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.isTimed = true
+            $0.startHour = 11
+            $0.selection = TokenFixtures.selection(apps: [1])
+        }
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(11))
+        try #require(next.blocked == next.apps(2))
+        try reopen(next, at: h.at(10, 30))
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
     @Test func anUncommittedDeletionCannotCancelTheNextStart() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
