@@ -459,48 +459,39 @@ struct GroupAndKeySafetyTests {
     }
 
     @Test func narrowingGroupTimerPreservesLegacyMigration() throws {
-        let base = Date(timeIntervalSinceReferenceDate: 800_000_000)
-        let suiteName = "legacy-narrow-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        let store = FakeSharedStore()
-        let shields = InMemoryShieldStore(startBlocked: false)
-        let activity = FakeDeviceActivityCenter()
-        let screenTime = ScreenTimeService(
-            defaults: defaults,
-            shield: shields,
-            sharedStore: store,
-            activityCenter: activity,
-            clock: { base }
-        )
-        let groupID = UUID()
-        store.timedUnblocks = try [
-            TimedUnblockDTO(
-                id: groupID.uuidString,
-                selectionData: TokenFixtures.selection(apps: [1, 2]).toData(),
-                endDate: base.addingTimeInterval(900),
-                activityName: SharedConstants.groupTimedUnblockActivityName(for: groupID),
+        let h = BlockingHarness()
+        let group = h.group([1, 2, 3])
+        h.store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: group.id.uuidString,
+                selectionData: group.selection.toData(),
+                endDate: h.at(8, 15),
+                activityName: SharedConstants.groupTimedUnblockActivityName(for: group.id),
                 isGroupUnblock: true,
-                startDate: base.addingTimeInterval(-60)
+                startDate: h.at(8, 1)
             )
         ]
         let timed = TimedUnblockService(
-            activityCenter: activity,
-            sharedStore: store,
-            clock: { base },
-            onExpirationAt: { screenTime.reconcile(at: $0) }
+            activityCenter: h.activity,
+            sharedStore: h.store,
+            clock: { h.clock.now },
+            onExpirationAt: { h.wake(at: $0) }
         )
 
-        #expect(
+        try #require(
             timed.updateGroupSelection(
-                groupId: groupID,
-                selection: TokenFixtures.selection(apps: [1]),
-                screenTimeService: screenTime, hasEditAccess: { screenTime.activeShieldCount() == 0 }
+                groupId: group.id,
+                selection: TokenFixtures.selection(apps: [1, 3]),
+                screenTimeService: h.screenTime,
+                hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
             )
         )
+        #expect(timed.isGroupUnblockActive(groupId: group.id))
+        #expect(h.blocked == h.apps(2))
 
-        #expect(timed.isGroupUnblockActive(groupId: groupID))
-        #expect(shields.currentShields().applications == TokenFixtures.selection(apps: [2]).applicationTokens)
+        h.blockGroup(h.group([3]))
+        #expect(h.blocked == h.apps(2, 3))
+        h.wake(at: h.at(8, 15))
+        #expect(h.blocked == h.apps(1, 2, 3))
     }
 }
