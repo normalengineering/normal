@@ -36,9 +36,8 @@ struct GroupAndKeySafetyTests {
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(9))
 
-        let saved = BlockActions.saveGroupSelection(
-            SelectionConstraint(main: h.main, customDomainsEnabled: true),
-            for: h.group([1]), insertingInto: context,
+        let saved = BlockActions.createGroup(
+            h.group([1]), keys: [], in: container, customDomainsEnabled: true,
             timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
             hasEditAccess: {
                 !session.access(mode: .requireKey, keys: keys, activeShieldCount: h.screenTime.activeShieldCount()).isBlocked
@@ -472,7 +471,7 @@ struct GroupAndKeySafetyTests {
             activityCenter: h.activity,
             sharedStore: h.store,
             clock: { h.clock.now },
-            onExpirationAt: { h.wake(at: $0) }
+            onExpirationAt: { h.screenTime.reconcile(at: $0) }
         )
 
         try #require(

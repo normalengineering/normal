@@ -444,7 +444,7 @@ final class WidgetBackgroundSyncTests {
         let intents = IntentContext(
             container: try InMemoryModelContainer.make(),
             screenTimeService: FakeScreenTimeService(),
-            timedUnblockService: TimedUnblockService(activityCenter: FakeDeviceActivityCenter(), sharedStore: store, onExpirationAt: { _ in })
+            timedUnblockService: TimedUnblockService(activityCenter: FakeDeviceActivityCenter(), sharedStore: store, onExpirationAt: { _ in true })
         )
         var statusOnReload: WidgetBlockStatus?
         let synced = intents.syncExternalSurfaces(
@@ -482,7 +482,7 @@ final class WidgetBackgroundSyncTests {
             activityCenter: activity,
             clock: { now }
         )
-        let timers = TimedUnblockService(activityCenter: activity, sharedStore: store, clock: { now }, onExpirationAt: { _ in })
+        let timers = TimedUnblockService(activityCenter: activity, sharedStore: store, clock: { now }, onExpirationAt: { _ in true })
         return (screenTime, timers)
     }
 
@@ -533,7 +533,7 @@ final class WidgetBackgroundSyncTests {
             activityCenter: FakeDeviceActivityCenter(),
             sharedStore: lockedStore,
             clock: { now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
         let intents = IntentContext(
             container: container,

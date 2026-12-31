@@ -1,5 +1,7 @@
+import DeviceActivity
 import FamilyControls
 import Foundation
+import Observation
 import SwiftData
 import Testing
 
@@ -322,12 +324,7 @@ struct InterruptedEditTests {
 
     @Test func aFinishedEditCannotPreventBlockingWhenItsStartRecordBecomesReadOnly() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let next = try interruptedTimedUnblock(duringBreak: true).next
-        next.store.manualBlockState = h.store.manualBlockState
-        next.passTime(to: h.at(10, 30))
-        try withoutCleanup {
-            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
-        }
+        let next = try pendingStartDuringBreak()
         try FileManager.default.removeItem(at: directory.appending(path: "relaunch/pending-schedule.plist"))
         next.passTime(to: h.at(11))
 
@@ -343,14 +340,161 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1, 2))
     }
 
-    @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func pendingStartDuringBreak() throws -> BlockingHarness {
         let next = try interruptedTimedUnblock(duringBreak: true).next
         next.store.manualBlockState = h.store.manualBlockState
         next.passTime(to: h.at(10, 30))
         try withoutCleanup {
-            #expect(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
         }
+        return next
+    }
+
+    private func waitForDeadlineChange(_ timers: TimedUnblockService, from originalDeadline: Date?) async throws {
+        let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+        let deadline = withObservationTracking {
+            timers.mainUnblockEndDate
+        } onChange: {
+            observer.yield(())
+        }
+        try #require(deadline == originalDeadline)
+        var updates = changes.makeAsyncIterator()
+        _ = try #require(await updates.next())
+    }
+
+    private func mainBreakWithSecondReader(_ duration: TimedUnblockDuration) throws -> (BlockingHarness, TimedUnblockService) {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(duration)
+        let reader = TimedUnblockService(
+            activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
+            expirationRetryDelay: .seconds(120), onExpirationAt: { h.screenTime.reconcile(at: $0) }
+        )
+        return (h, reader)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
+        let (h, reader) = try mainBreakWithSecondReader(.fifteenMinutes)
+        h.passTime(to: h.at(9).addingTimeInterval(2))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let replacement = try #require(h.timedUnblock.mainUnblockEndDate)
+        let unavailable = FakeScreenTimeService()
+        unavailable.reconcileResult = false
+        h.passTime(to: h.at(9, 15))
+        try #require(!reader.reconcile(screenTimeService: unavailable))
+
+        h.passTime(to: replacement)
+        try await waitForDeadlineChange(reader, from: replacement)
+
+        #expect(!reader.isMainUnblockActive)
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func failedRefreshesKeepTheEarlierWake(shortened: Bool) async throws {
+        let (h, reader) = try mainBreakWithSecondReader(.thirtyMinutes)
+        if shortened {
+            h.passTime(to: h.at(9, 15).addingTimeInterval(-2))
+            try h.unblockAllTimed(.fifteenMinutes)
+        } else {
+            h.store.timedUnblocks = []
+        }
+        h.passTime(to: h.at(9, 30).addingTimeInterval(-2))
+        h.store.lockURL = nil
+        try #require(!reader.reconcile(screenTimeService: h.screenTime))
+        try #require(!reader.isMainUnblockActive)
+        try #require(!reader.reconcile(screenTimeService: h.screenTime))
+        h.store.lockURL = FakeSharedStore.testLockURL
+
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 30))
+        try await waitForDeadlineChange(reader, from: nil)
+
+        #expect(reader.mainUnblockEndDate == h.at(10).addingTimeInterval(-2))
+        #expect(h.blocked.isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func anOldDeadlineCannotStopAnotherMonitorBeforeRestrictionsReturn() async throws {
+        let h = BlockingHarness()
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let reader = TimedUnblockService(
+            activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
+            prepareSchedules: { _ in false }, onExpirationAt: { h.screenTime.reconcile(at: $0) }
+        )
+        h.passTime(to: h.at(9, 5))
+        try h.unblockAllTimed(.oneHour)
+        let other = SharedConstants.groupTimedUnblockActivityName(for: UUID())
+        h.activity.monitoredActivityNames.insert(other)
+
+        h.passTime(to: h.at(9, 15))
+        try await waitForDeadlineChange(reader, from: h.at(9, 15))
+
+        #expect(reader.mainUnblockEndDate == h.at(10, 5))
+        #expect(h.activity.monitoredActivityNames.contains(other))
+        try #require(h.timedUnblock.reconcile(screenTimeService: h.screenTime))
+        #expect(!h.activity.monitoredActivityNames.contains(other))
+    }
+
+    @Test(.timeLimit(.minutes(5)), arguments: [true, false])
+    func anExpiredBreakKeepsItsMonitorUntilBlocksCanReturn(foreground: Bool) async throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
+        let timer = try #require(next.store.timedUnblocks.first)
+        let heartbeat = SharedConstants.reblockHeartbeatActivityName
+        next.activity.stopMonitoring([.init(heartbeat)])
+        do {
+            let path = directory.appending(path: "relaunch/shared").path
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+
+            next.passTime(to: timer.endDate)
+            if foreground {
+                #expect(!refresh(next))
+            } else {
+                try await waitForDeadlineChange(next.timedUnblock, from: timer.endDate)
+            }
+            #expect(!next.timedUnblock.isMainUnblockActive)
+            #expect(next.store.timedUnblocks == [timer])
+            #expect(next.activity.monitoredActivityNames.contains(heartbeat))
+            #expect(next.activity.monitoredActivityNames.contains(timer.activityName))
+        }
+
+        try #require(refresh(next))
+        #expect(next.blocked == next.apps(2))
+        #expect(next.store.timedUnblocks.isEmpty)
+        #expect(!next.activity.monitoredActivityNames.contains(timer.activityName))
+    }
+
+    @Test(arguments: [false, true])
+    func aFailedRefreshClearsTheCountdownForARemovedBreak(lockUnavailable: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
+        let deadline = try #require(next.timedUnblock.mainUnblockEndDate)
+        let monitor = SharedConstants.groupTimedUnblockActivityName(for: UUID())
+        next.activity.monitoredActivityNames.insert(monitor)
+        next.store.timedUnblocks = []
+        next.passTime(to: h.at(11))
+        try #require(deadline > next.clock.now)
+
+        if lockUnavailable {
+            try failRefresh(next)
+        } else {
+            try withoutCleanup(in: "relaunch/shared") {
+                try #require(!refresh(next))
+            }
+        }
+        #expect(!next.timedUnblock.isMainUnblockActive)
+        #expect(next.activity.monitoredActivityNames.contains(monitor))
+    }
+
+    @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
         let timer = try #require(next.store.timedUnblocks.first)
         next.passTime(to: h.at(11))
         func unblockAll() throws {
