@@ -76,15 +76,13 @@ struct MainSelectionEditor {
         var disabled: [BlockSchedule] = []
         let saved = timers.withLock {
             let now = timers.now
+            let addingWebsites = new.onlyAddsWebsites(to: old)
+            let canSave = addingWebsites ? screenTime.reconcile(at: now) : canEdit(at: now)
             let timer = timers.activeStoredMainTimer(at: now)
             if timer == nil, timers.isMainUnblockActive {
                 timers.clearStaleMainTimer()
             }
-            if new.onlyAddsWebsites(to: old) {
-                guard screenTime.reconcile(at: now) else { return false }
-            } else {
-                guard canEdit(at: now) else { return false }
-            }
+            guard canSave else { return false }
 
             let inherited = inheritedBlockAll(from: old, to: new, duringMainBreak: timer != nil, at: now)
             let edit = SelectionEdit(

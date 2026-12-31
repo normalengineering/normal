@@ -160,7 +160,8 @@ final class TimedUnblockService {
                 isGroupUnblock: existing.isGroupUnblock,
                 blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete,
                 customDomains: existing.customDomains,
-                startDate: existing.startDate
+                startDate: existing.startDate,
+                instanceID: existing.instanceID
             )
             sharedStore.upsertTimedUnblock(expired)
             guard screenTimeService.reconcile(at: now) else {
@@ -240,16 +241,7 @@ final class TimedUnblockService {
         customDomains: [String],
         matching existing: TimedUnblockDTO
     ) {
-        persist(
-            id: Self.mainID,
-            selectionData: selectionData,
-            customDomains: customDomains,
-            startDate: existing.startDate,
-            endDate: existing.storedEndDate,
-            activityName: existing.activityName,
-            isGroupUnblock: false,
-            blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete
-        )
+        sharedStore.upsertTimedUnblock(existing.replacingSelection(selectionData, domains: customDomains))
     }
 
     func pruneGroupTimers(from old: SelectionConstraint, to new: SelectionConstraint, at date: Date, startedBy: Date) -> [String] {
@@ -311,6 +303,9 @@ final class TimedUnblockService {
         screenTimeService: any ScreenTimeProviding
     ) throws -> UnblockTiming {
         let selectionData = try selection.toData()
+        if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+            throw BlockActionError.reconciliationFailed
+        }
         guard let stored = withLock({ sharedStore.loadTimedUnblocks() }) else {
             throw BlockActionError.reconciliationFailed
         }
@@ -344,7 +339,8 @@ final class TimedUnblockService {
             isGroupUnblock: isGroupUnblock,
             blockAllPreventsAppDelete: blockAllPreventsAppDelete,
             customDomains: customDomains,
-            startDate: start
+            startDate: start,
+            instanceID: UUID()
         )
         let canceledGroups: [TimedUnblockDTO]? = withLock {
             let previousStored = sharedStore.loadTimedUnblocks()
@@ -397,29 +393,6 @@ final class TimedUnblockService {
                         ?? SharedConstants.mainTimedUnblockActivityName
                 }
         )
-    }
-
-    private func persist(
-        id: String,
-        selectionData: Data,
-        customDomains: [String],
-        startDate: Date?,
-        endDate: Date,
-        activityName: String,
-        isGroupUnblock: Bool,
-        blockAllPreventsAppDelete: Bool? = nil
-    ) {
-        let dto = TimedUnblockDTO(
-            id: id,
-            selectionData: selectionData,
-            endDate: endDate,
-            activityName: activityName,
-            isGroupUnblock: isGroupUnblock,
-            blockAllPreventsAppDelete: blockAllPreventsAppDelete,
-            customDomains: customDomains,
-            startDate: startDate
-        )
-        sharedStore.upsertTimedUnblock(dto)
     }
 
     private func scheduleExpiration(id: String, at date: Date) {
@@ -608,15 +581,6 @@ extension TimedUnblockDTO {
         let sites = CustomDomains.subset(customDomains, of: domains)
         if kept.isEmpty && sites.isEmpty && (!current.isEmpty || !customDomains.isEmpty) { return nil }
         guard kept != current || sites != customDomains else { return self }
-        return try Self(
-            id: id,
-            selectionData: kept.toData(),
-            endDate: storedEndDate,
-            activityName: activityName,
-            isGroupUnblock: isGroupUnblock,
-            blockAllPreventsAppDelete: blockAllPreventsAppDelete,
-            customDomains: sites,
-            startDate: startDate
-        )
+        return try replacingSelection(kept.toData(), domains: sites)
     }
 }
