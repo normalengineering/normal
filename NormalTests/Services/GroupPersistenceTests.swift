@@ -99,6 +99,36 @@ struct GroupPersistenceTests {
         #expect(saved.last?.matches(location: office) == true)
     }
 
+    @Test(.timeLimit(.minutes(5)), arguments: [Change.create, .delete])
+    func rejectedChangeIsNotSavedLater(_ change: Change) async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try RejectingModelContainer(in: directory)
+        let context = ModelContext(database.container)
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
+        context.insert(group)
+        context.insert(Key(name: "Desk", type: .qr, rawValue: "CODE", groupID: group.id))
+        try context.save()
+        let h = BlockingHarness()
+
+        try database.reject(change == .create ? .insert : .delete, on: "ZAPPGROUP")
+        if change == .create {
+            #expect(!h.createGroup("Work", in: database.container))
+        } else {
+            #expect(
+                !BlockActions.deleteGroup(
+                    group, from: context, timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime, hasEditAccess: { true }))
+        }
+        try database.stopRejecting()
+        let autosaved = ModelContext(database.container)
+        autosaved.insert(Settings())
+        while autosaved.hasChanges { try await Task.sleep(for: .milliseconds(100)) }
+
+        let reader = ModelContext(database.container)
+        #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.id) == [group.id])
+        #expect(try reader.fetchCount(FetchDescriptor<Key>()) == 1)
+    }
+
     @Test func newGroupStaysSavedWithItsKeyWhenOnlyTheBlockRefreshFails() throws {
         let container = try InMemoryModelContainer.make()
         let h = BlockingHarness()

@@ -114,7 +114,7 @@ enum BlockActions {
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
-                let writer = ModelContext(container)
+                let writer = ModelContext(container, isAutosaveEnabled: false)
                 writer.insert(group)
                 for key in keys { writer.insert(Key(copying: key)) }
                 try writer.save()
