@@ -40,6 +40,7 @@ struct EditProtectionView: View {
             guard !screenTimeService.isCheckingBlocks else { return }
             timedUnblockService.reconcile(screenTimeService: screenTimeService)
         }
+        .onChange(of: screenTimeService.blockCheckID) { authAction = nil }
         .navigationBarTitleDisplayMode(.inline)
         .keySelect(
             action: $authAction,
