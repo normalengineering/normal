@@ -11,6 +11,7 @@ final class ScheduleService {
     private let sharedStore: any SharedStoreProviding
     private let clock: () -> Date
     let pendingEdits: PendingEdits?
+    private(set) var needsMonitoringRetry = false
 
     init(
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
@@ -115,10 +116,12 @@ final class ScheduleService {
         if !stale.isEmpty {
             activityCenter.stopMonitoring(stale.map { DeviceActivityName($0) })
         }
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
+        var missingMonitor = false
         for schedule in schedules where schedule.isEnabled && !isRegistered(schedule) {
-            try? sync(schedule)
+            if (try? sync(schedule)) == nil { missingMonitor = true }
         }
+        needsMonitoringRetry = missingMonitor && !heartbeatActive
         return true
     }
 
