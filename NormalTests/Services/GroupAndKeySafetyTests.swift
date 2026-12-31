@@ -30,7 +30,7 @@ struct GroupAndKeySafetyTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let session = EditSessionService(defaults: defaults, notificationCenter: NotificationCenter())
-        session.unblock(for: .permanent, grant: try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil))))
+        session.unblock(for: .permanent, grant: try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil), checkID: UUID())))
         let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
         let h = BlockingHarness(mainApps: [1])
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
