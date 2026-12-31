@@ -204,7 +204,7 @@ extension TimedUnblockService {
             if pending?.clear() == false { screenTimeService.isCheckingBlocks = true }
             return true
         }
-        if let stopped { stopMonitoring(activityNames: [stopped]) }
+        if saved == true, let stopped { stopMonitoring(activityNames: [stopped]) }
         return saved == true
     }
 }
