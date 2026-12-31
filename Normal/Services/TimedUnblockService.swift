@@ -586,22 +586,20 @@ final class TimedUnblockService {
             syncHeartbeat()
         } else {
             let now = clock()
-            var expiredIDs = Set<String>()
-            for (id, endDate) in Array(activeUnblocks) where endDate <= now {
-                activeUnblocks.removeValue(forKey: id)
+            let stored = sharedStore.loadTimedUnblocks()
+            var expiredIDs = Set(stored.lazy.filter { $0.endDate <= now }.map(\.id))
+            for (id, endDate) in activeUnblocks where endDate <= now {
                 expiredIDs.insert(id)
             }
-            for unblock in sharedStore.loadTimedUnblocks() {
-                if unblock.endDate > now {
-                    if activeUnblocks[unblock.id] != unblock.endDate || expirationTasks[unblock.id] == nil {
-                        activeUnblocks[unblock.id] = unblock.endDate
-                        scheduleExpiration(id: unblock.id, at: unblock.endDate)
-                    }
-                } else {
-                    expiredIDs.insert(unblock.id)
+            for unblock in stored where unblock.endDate > now {
+                expiredIDs.remove(unblock.id)
+                if activeUnblocks[unblock.id] != unblock.endDate || expirationTasks[unblock.id] == nil {
+                    activeUnblocks[unblock.id] = unblock.endDate
+                    scheduleExpiration(id: unblock.id, at: unblock.endDate)
                 }
             }
-            for id in expiredIDs where activeUnblocks[id] == nil {
+            for id in expiredIDs {
+                activeUnblocks.removeValue(forKey: id)
                 scheduleExpirationRetry(id: id)
             }
         }
