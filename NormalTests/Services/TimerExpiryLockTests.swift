@@ -249,12 +249,17 @@ struct TimerExpiryLockTests {
             clock: { now }
         )
         let (updates, recovery) = AsyncStream.makeStream(of: Void.self)
+        var screenTimeUnavailable = true
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
             expirationRetryDelay: .milliseconds(10),
             onExpirationAt: { date in
+                if screenTimeUnavailable {
+                    screenTimeUnavailable = false
+                    return false
+                }
                 guard screenTime.reconcile(at: date) else { return false }
                 recovery.yield(())
                 return true

@@ -594,10 +594,11 @@ final class TimedUnblockService {
                 }
             }
             for id in retryIDs {
-                if let deadline = activeUnblocks.removeValue(forKey: id), deadline > now,
-                    Duration.seconds(deadline.timeIntervalSince(now)) <= expirationRetryDelay, expirationTasks[id] != nil
-                {
-                    continue
+                let deadline = activeUnblocks.removeValue(forKey: id)
+                if expirationTasks[id] != nil {
+                    guard let deadline else { continue }
+                    let remaining = deadline.timeIntervalSince(now)
+                    if remaining > 0, Duration.seconds(remaining) <= expirationRetryDelay { continue }
                 }
                 scheduleExpirationRetry(id: id)
             }

@@ -362,11 +362,11 @@ struct InterruptedEditTests {
         _ = try #require(await updates.next())
     }
 
-    private func mainBreakWithSecondReader() throws -> (BlockingHarness, TimedUnblockService) {
+    private func mainBreakWithSecondReader(_ duration: TimedUnblockDuration) throws -> (BlockingHarness, TimedUnblockService) {
         let h = BlockingHarness(mainApps: [1])
         h.blockAll()
         h.passTime(to: h.at(9))
-        try h.unblockAllTimed(.fifteenMinutes)
+        try h.unblockAllTimed(duration)
         let reader = TimedUnblockService(
             activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
             expirationRetryDelay: .seconds(120), onExpirationAt: { h.screenTime.reconcile(at: $0) }
@@ -376,7 +376,7 @@ struct InterruptedEditTests {
 
     @Test(.timeLimit(.minutes(1)))
     func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
-        let (h, reader) = try mainBreakWithSecondReader()
+        let (h, reader) = try mainBreakWithSecondReader(.fifteenMinutes)
         h.passTime(to: h.at(9).addingTimeInterval(2))
         try h.unblockAllTimed(.fifteenMinutes)
         let replacement = try #require(h.timedUnblock.mainUnblockEndDate)
@@ -392,21 +392,27 @@ struct InterruptedEditTests {
         #expect(h.blocked == h.apps(1))
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func aMissingRecordDoesNotPostponeCheckingTheOriginalDeadline() async throws {
-        let (h, reader) = try mainBreakWithSecondReader()
-        h.passTime(to: h.at(9, 15).addingTimeInterval(-2))
-        h.store.timedUnblocks = []
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func failedRefreshesKeepTheEarlierWake(shortened: Bool) async throws {
+        let (h, reader) = try mainBreakWithSecondReader(.thirtyMinutes)
+        if shortened {
+            h.passTime(to: h.at(9, 15).addingTimeInterval(-2))
+            try h.unblockAllTimed(.fifteenMinutes)
+        } else {
+            h.store.timedUnblocks = []
+        }
+        h.passTime(to: h.at(9, 30).addingTimeInterval(-2))
         h.store.lockURL = nil
         try #require(!reader.reconcile(screenTimeService: h.screenTime))
-        h.store.lockURL = FakeSharedStore.testLockURL
         try #require(!reader.isMainUnblockActive)
+        try #require(!reader.reconcile(screenTimeService: h.screenTime))
+        h.store.lockURL = FakeSharedStore.testLockURL
 
         try h.unblockAllTimed(.thirtyMinutes)
-        h.passTime(to: h.at(9, 15))
+        h.passTime(to: h.at(9, 30))
         try await waitForDeadlineChange(reader, from: nil)
 
-        #expect(reader.mainUnblockEndDate == h.at(9, 45).addingTimeInterval(-2))
+        #expect(reader.mainUnblockEndDate == h.at(10).addingTimeInterval(-2))
         #expect(h.blocked.isEmpty)
     }
 
