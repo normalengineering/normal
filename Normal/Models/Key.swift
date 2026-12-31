@@ -68,6 +68,21 @@ final class Key: Identifiable {
         hashedValue = ""
     }
 
+    init(copying key: Key) {
+        id = key.id
+        name = key.name
+        type = key.type
+        scanKind = key.scanKind
+        latitude = key.latitude
+        longitude = key.longitude
+        radiusMeters = key.radiusMeters
+        radiusKind = key.radiusKind
+        sortIndex = key.sortIndex
+        groupID = key.groupID
+        hashedValue = key.hashedValue
+        salt = key.salt
+    }
+
     var displayTypeLabel: String {
         switch type {
         case .nfc: KeyType.nfc.label

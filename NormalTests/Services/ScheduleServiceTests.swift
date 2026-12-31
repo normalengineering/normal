@@ -144,6 +144,14 @@ struct ScheduleServiceTests {
             try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
         }
         #expect(store.schedules.first?.isEnabled == true)
+        #expect(service.needsMonitoringRetry)
+
+        activity.startError = nil
+        activity.activityLimit = 1
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
+
+        #expect(activity.monitoredActivityNames == [heartbeatName])
+        #expect(!service.needsMonitoringRetry)
     }
 
     @Test func registrationSharesEnabledSchedulesWithTheMonitor() {
@@ -306,6 +314,40 @@ struct ScheduleServiceTests {
         #expect(activity.registeredSchedules[heartbeatName] != nil)
     }
 
+    @Test func foregroundRetriesAnUncoveredScheduleWithoutPausingEdits() throws {
+        let h = BlockingHarness()
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let container = try InMemoryModelContainer.make(storing: h.main, work)
+        h.activity.stopMonitoring([])
+        h.activity.startError = TestError()
+
+        func refresh() {
+            h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock)
+        }
+        refresh()
+        #expect(!h.screenTime.isCheckingBlocks)
+        try #require(h.scheduleService.needsMonitoringRetry)
+
+        h.activity.startError = nil
+        h.passTime(to: h.at(9))
+        refresh()
+
+        #expect(h.blocked == h.apps(1))
+        #expect(h.activity.monitoredActivityNames.contains(SharedConstants.scheduleActivityName(for: work.id)))
+        #expect(!h.scheduleService.needsMonitoringRetry)
+    }
+
+    @Test func aRegisteredScheduleDoesNotNeedRetriesWhenOnlyTheHeartbeatFails() throws {
+        let (service, activity, _) = makeService()
+        let schedule = makeSchedule()
+        try service.sync(schedule)
+        activity.activityLimit = 1
+
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
+
+        #expect(!service.needsMonitoringRetry)
+    }
+
     @Test func heartbeatGetsTheLastFreeActivitySlotBeforeSchedules() {
         let (service, activity, _) = makeService()
         activity.activityLimit = 1
@@ -313,6 +355,7 @@ struct ScheduleServiceTests {
         service.registerAll([makeSchedule(), makeSchedule()], selection: emptySelection, screenTimeService: FakeScreenTimeService())
 
         #expect(activity.monitoredActivityNames == [heartbeatName])
+        #expect(!service.needsMonitoringRetry)
     }
 
     @Test func tooManyActivitiesBecomesAReadableError() {

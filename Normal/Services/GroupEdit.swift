@@ -105,7 +105,7 @@ extension ManualBlockState {
                 !eligibility.unreleased($0, since: block.date).isEmpty
             }
             guard resumes else { return block.isEmpty ? nil : block }
-            added = eligibility.unreleased(added, since: block.date)
+            added = unreleased(added, since: block.date)
             if let retained = block.added { added.formUnion(retained) }
             block.added = added.isEmpty ? nil : added
         }

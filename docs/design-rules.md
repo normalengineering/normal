@@ -39,7 +39,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 ## Interaction, safety, and accessibility
 
-- In **New Group**, keep draft keys while the user chooses websites or opens other screens in the sheet. Save them with the group. If the database rejects the new group, keep the form open for another try. Show the group in the list only after it saves. Swiping the sheet away discards the draft.
+- In **New Group**, keep draft keys while the user chooses websites or opens other screens in the sheet. Store nothing until Save, then save the group and its keys together. If the database rejects them, keep the form open for another try. If they save and only the block refresh fails, keep both. Show the group in the list only after it saves. Cancelling or swiping the sheet away discards the draft.
 - **Stable prompt hosts:** Attach `.protectedAction(...)` at the list/screen level, never inside reusable rows.
 - **Editing:** General Settings offers When All Apps Unblocked first and With a Key as an opt-in. Show the reason editing is blocked in the footer. A clear main store permits editing during a break. In With a Key mode, offer Unblock Editing when verification is needed. Show the remaining time or permanent status and Block Editing during an edit session. Home lets users end the session even during a block.
 - **Checking blocks:** If a foreground check fails, show “Checking your blocks…” on Home and in affected editors. Keep saved items readable and pause changes that depend on the main store. Dismiss any open key prompt for editing or changing this setting. Restore access automatically when the check succeeds and the usual editing rules allow it. Do not ask the user to unblock apps while their status is unknown.
