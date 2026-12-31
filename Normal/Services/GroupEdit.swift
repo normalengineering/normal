@@ -154,8 +154,9 @@ extension TimedUnblockService {
         id: UUID, previous: GroupItems?, target: SelectionConstraint?, screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool, commit: () throws -> Void
     ) -> Bool {
+        guard !screenTimeService.isCheckingBlocks else { return false }
         var stopped: String?
-        let saved = try? withRecoveredState {
+        let saved = try? withLock {
             let now = self.now
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return false }
             let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, permanentUnblocks: permanentUnblocks, at: now)

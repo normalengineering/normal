@@ -79,6 +79,19 @@ enum UITestSupport {
 
     static let groupSelection = selection(apps: [1])
 
+    static var lockURL: URL {
+        guard let request = value(after: "-uiTestRestoreStorage") else {
+            return URL.temporaryDirectory.appending(path: "uitest-shields.lock")
+        }
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        var token: Int32 = 0
+        notify_register_dispatch(request, &token, .main) { token in
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            notify_cancel(token)
+        }
+        return directory.appending(path: "shields.lock")
+    }
+
     static func preparePendingBlock(in store: SharedStore) {
         guard let name = value(after: "-uiTestPendingBlock") else { return }
         var token: Int32 = 0

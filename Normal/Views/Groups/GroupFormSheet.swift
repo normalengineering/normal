@@ -115,9 +115,7 @@ struct GroupFormSheet: View {
                             available: availableDomains,
                             selected: $customDomains,
                             isEditable: !isReadOnly,
-                            disabledMessage: editState == .requiresKey
-                                ? "Unblock editing to change websites."
-                                : (editState.isBlocked ? BlockedMessage.customDomains : BlockedMessage.noGlobalKeyForGroups)
+                            disabledMessage: BlockedMessage.websites(editState, missingKey: BlockedMessage.noGlobalKeyForGroups)
                         )
                     }
                 }

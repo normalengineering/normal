@@ -172,7 +172,8 @@ final class EditSessionService {
         }
 
         func ifStoreClear(_ action: () -> Void) {
-            let result: Void? = timers.withRecoveredState {
+            guard !screenTime.isCheckingBlocks else { return }
+            let result: Void? = timers.withLock {
                 if screenTime.reconcileForEditing(at: timers.now, onFailure: onSaveFailure) {
                     action()
                 }
@@ -190,7 +191,7 @@ final class EditSessionService {
                     guard proof.coversAllApps else { return }
                     ifStoreClear(apply)
                 }
-            case .requiresUnblockAll:
+            case .checkingBlocks, .requiresUnblockAll:
                 break
             }
         }

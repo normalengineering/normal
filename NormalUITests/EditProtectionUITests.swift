@@ -65,6 +65,20 @@ final class EditProtectionUITests: XCTestCase {
         app.buttons["Close"].tap()
     }
 
+    func testAppSelectBecomesAvailableWhenStorageRecoversWithoutAnotherTap() {
+        let request = "normal.storage.\(UUID().uuidString)"
+        let app = launch(["-uiTestRestoreStorage", request], withKey: false)
+        app.mainTab("App Select").tap()
+        let picker = visible(app.buttons["Update Selected Apps"])
+        let checking = visible(app.staticTexts["Checking your blocks…"])
+        XCTAssertFalse(picker.isEnabled)
+
+        notify_post(request)
+
+        XCTAssertTrue(checking.waitForNonExistence(timeout: timeout))
+        XCTAssertTrue(picker.isEnabled)
+    }
+
     func testOptingInRequiresVerificationEvenWhenNothingIsBlocked() {
         let app = launch(withKey: false)
         app.mainTab("App Select").tap()

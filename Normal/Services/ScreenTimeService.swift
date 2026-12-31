@@ -10,6 +10,7 @@ import notify
 final class ScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
+    var isCheckingBlocks = false
 
     @ObservationIgnored private var monitorToken = Int32(NOTIFY_TOKEN_INVALID)
     private let shield: ShieldStoring
