@@ -139,12 +139,18 @@ final class TimedUnblockService {
         case failed
     }
 
+    func withRecoveredState<T>(_ body: () throws -> T) rethrows -> T? {
+        guard prepareSchedules(self) else { return nil }
+        return try withLock(body)
+    }
+
     private func commitGroupEdit(
         screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool,
         commit: () -> Void,
         updateTimer: (Date) -> GroupTimerUpdate
     ) -> Bool {
+        guard !screenTimeService.isCheckingBlocks else { return false }
         let result: GroupTimerUpdate? = withLock {
             let now = clock()
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return .failed }

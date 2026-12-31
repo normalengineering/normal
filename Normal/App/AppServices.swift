@@ -17,7 +17,7 @@ final class AppServices {
             let center = UITestDeviceActivityCenter()
             let store = SharedStore(
                 defaults: UserDefaults(suiteName: "uitest-\(UUID().uuidString)")!,
-                lockURL: URL.temporaryDirectory.appending(path: "uitest-shields.lock")
+                lockURL: UITestSupport.lockURL
             )
             store.setCustomDomainsEnabled(UITestSupport.customDomains)
             UITestSupport.preparePendingBlock(in: store)

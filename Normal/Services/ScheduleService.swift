@@ -32,22 +32,40 @@ final class ScheduleService {
             let recovered = try pendingEdits.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
             let repaired =
                 try repairStaleSchedules
-                && finishInterruptedRepairs(in: pendingEdits.container, screenTimeService: screenTimeService, at: now).repaired
+                && finishInterruptedRepairs(in: pendingEdits.container, screenTimeService: screenTimeService, at: now)
             guard recovered || repaired else { return true }
             return screenTimeService.reconcile(at: now)
         }
         return recovered == true
     }
 
+    @discardableResult
+    func refreshBlocks(in context: ModelContext, screenTime: ScreenTimeService, timers: TimedUnblockService) -> Bool {
+        let ready =
+            timers.refresh(screenTimeService: screenTime)
+            && registerSavedSchedules(in: context, screenTimeService: screenTime, onlyIfStale: false)
+        screenTime.isCheckingBlocks = !ready
+        return ready
+    }
+
     func repairStaleSchedules(screenTimeService: any ScreenTimeProviding) -> Bool {
         guard let pendingEdits else { return true }
+        return registerSavedSchedules(in: pendingEdits.container.mainContext, screenTimeService: screenTimeService, onlyIfStale: true)
+    }
+
+    private func registerSavedSchedules(in context: ModelContext, screenTimeService: any ScreenTimeProviding, onlyIfStale: Bool) -> Bool {
         do {
-            let context = pendingEdits.container.mainContext
-            let main = try SelectionConstraint(in: ModelContext(pendingEdits.container))
-            let schedules = try context.fetch(FetchDescriptor<BlockSchedule>())
-            guard schedules.contains(where: { $0.isEnabled && main.needsSync($0) }) else { return true }
-            guard !context.hasChanges else { return false }
-            return registerAll(schedules, selection: main, screenTimeService: screenTimeService)
+            let reader = pendingEdits == nil ? context : ModelContext(context.container)
+            let main = try SelectionConstraint(in: reader)
+            let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
+            let stale = schedules.filter { $0.isEnabled && main.needsSync($0) }
+            if onlyIfStale && stale.isEmpty { return true }
+            guard registerAll(schedules, selection: main, screenTimeService: screenTimeService) else { return false }
+            for disabled in stale {
+                let schedule = context.model(for: disabled.persistentModelID) as? BlockSchedule
+                schedule?.isEnabled = false
+            }
+            return true
         } catch {
             return false
         }
@@ -83,6 +101,7 @@ final class ScheduleService {
     ) -> Bool {
         do {
             try commit(screenTimeService) { now in
+                _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
                 try saveSelection(
                     selection, schedules: schedules, in: schedules.first?.modelContext,
                     screenTimeService: screenTimeService, at: now
@@ -176,21 +195,21 @@ final class ScheduleService {
 
     private func finishInterruptedRepairs(
         in container: ModelContainer, screenTimeService: any ScreenTimeProviding, at now: Date
-    ) throws -> (main: SelectionConstraint, repaired: Bool) {
+    ) throws -> Bool {
         let reader = ModelContext(container)
         let main = try SelectionConstraint(in: reader)
         let stored = sharedStore.loadSchedules()
         var stale = Set(stored.filter { main.needsSync($0) }.map(\.id))
-        guard !stale.isEmpty else { return (main, false) }
+        guard !stale.isEmpty else { return false }
         let enabled = FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.isEnabled })
         stale.subtract(try reader.fetch(enabled).map(\.id))
         if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile(at: now) {
             throw ScheduleRegistrationError.storageUnavailable
         }
         let repaired = repairManualState(discarding: stale, selection: main, confirmLegacyBlocks: false)
-        guard !stale.isEmpty else { return (main, repaired != nil) }
+        guard !stale.isEmpty else { return repaired != nil }
         sharedStore.saveSchedules(stored.filter { !stale.contains($0.id) })
-        return (main, true)
+        return true
     }
 
     private func isRegistered(_ schedule: BlockSchedule) -> Bool {
@@ -205,9 +224,10 @@ final class ScheduleService {
         hasEditAccess: () -> Bool
     ) throws {
         let activity = activityName(for: schedule)
-        let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
+        let now = try commitEdit(screenTimeService, editing: schedule, hasEditAccess: hasEditAccess) { now, main in
             let id = schedule.id
             let invalid = main?.needsSync(schedule) == true
+            let staged = schedule.modelContext != nil && !invalid
             var manual = sharedStore.loadManualBlockState()
             if !invalid, let previous = sharedStore.loadSchedules().first(where: { $0.id == id }),
                 !previous.isTimed,
@@ -225,13 +245,13 @@ final class ScheduleService {
                 try save(writer) { pendingEdits?.schedule.clear() }
             }
             if invalid {
-                repairManualState(discarding: [id])
+                repairManualState(discarding: [id], selection: main)
             } else if var manual {
                 manual.retireSchedule(id)
                 sharedStore.saveManualBlockState(manual)
             }
             syncAllToSharedStore(remaining)
-            pendingEdits?.schedule.clear()
+            if staged, pendingEdits?.schedule.clear() == false { screenTimeService.isCheckingBlocks = true }
         }
         activityCenter.stopMonitoring([activity])
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
@@ -280,6 +300,7 @@ final class ScheduleService {
     ) -> Bool {
         do {
             try commit(screenTimeService) { _ in
+                _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
                 try disableAllStored(schedules)
             }
         } catch {
@@ -338,13 +359,13 @@ final class ScheduleService {
         hasEditAccess: () -> Bool,
         replacing original: BlockSchedule.Snapshot? = nil
     ) throws {
-        let now = try commitEdit(screenTimeService, in: schedule.modelContext, hasEditAccess: hasEditAccess) { now, main in
+        let now = try commitEdit(screenTimeService, editing: schedule, hasEditAccess: hasEditAccess) { now, main in
             if let main {
                 if let original, main.needsSync(selection: original.selection, customDomains: original.customDomains) {
                     if !original.isEnabled && schedule.isEnabled { throw ScheduleRegistrationError.needsUpdate }
                     schedule.isEnabled = false
                     try save(schedule.modelContext)
-                    repairManualState(discarding: [schedule.id])
+                    repairManualState(discarding: [schedule.id], selection: main)
                     syncAllToSharedStore(allSchedules)
                     return
                 }
@@ -369,7 +390,8 @@ final class ScheduleService {
             let kept = preserves ? previous.flatMap { preservedDTO(for: $0, after: schedule) } : nil
             let manual = try kept.map { try sharedStore.preserving($0, at: now) }
             let activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: !schedule.isTimed && wasEnabled ? now : nil) : nil
-            if let pendingEdits, schedule.modelContext != nil, activates || (wasEnabled && !schedule.isEnabled) {
+            let staged = schedule.modelContext != nil && (activates || (wasEnabled && !schedule.isEnabled))
+            if let pendingEdits, staged {
                 guard let target = activated ?? schedule.toDTO(activatedAt: previous?.activatedAt, startsAfter: previous?.startsAfter)
                 else { throw ScheduleRegistrationError.storageUnavailable }
                 try pendingEdits.schedule.stage(.init(id: schedule.id, target: target, manual: manual ?? sharedStore.loadManualBlockState()))
@@ -377,7 +399,7 @@ final class ScheduleService {
             try save(schedule.modelContext) { pendingEdits?.schedule.clear() }
             if let manual { sharedStore.saveManualBlockState(manual) }
             syncAllToSharedStore(allSchedules, activating: activated)
-            pendingEdits?.schedule.clear()
+            if staged, pendingEdits?.schedule.clear() == false { screenTimeService.isCheckingBlocks = true }
         }
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
         try sync(schedule)
@@ -392,19 +414,35 @@ final class ScheduleService {
         }
     }
 
+    func selectionForEdit(
+        in container: ModelContainer?, editing id: UUID? = nil, screenTime: any ScreenTimeProviding
+    ) throws -> SelectionConstraint? {
+        guard !screenTime.isCheckingBlocks else { throw ScheduleRegistrationError.storageUnavailable }
+        do {
+            guard try pendingEdits?.hasPendingChanges != true else { throw ScheduleRegistrationError.storageUnavailable }
+            guard let container else { return nil }
+            let reader = ModelContext(container)
+            let main = try SelectionConstraint(in: reader)
+            let enabled = try reader.fetch(FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.isEnabled }))
+            let stale = enabled.filter { main.needsSync($0) }
+            guard stale.allSatisfy({ $0.id == id }),
+                !sharedStore.loadSchedules().contains(where: { $0.isEnabled != false && $0.id != stale.first?.id && main.needsSync($0) })
+            else { throw ScheduleRegistrationError.storageUnavailable }
+            return main
+        } catch {
+            screenTime.isCheckingBlocks = true
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+    }
+
     private func commitEdit(
         _ screenTimeService: any ScreenTimeProviding,
-        in context: ModelContext?,
+        editing schedule: BlockSchedule,
         hasEditAccess: () -> Bool,
         changes: (Date, SelectionConstraint?) throws -> Void
     ) throws -> Date {
         try commit(screenTimeService) { now in
-            let main: SelectionConstraint?
-            do {
-                main = try context.map { try finishInterruptedRepairs(in: $0.container, screenTimeService: screenTimeService, at: now).main }
-            } catch {
-                throw ScheduleRegistrationError.storageUnavailable
-            }
+            let main = try selectionForEdit(in: schedule.modelContext?.container, editing: schedule.id, screenTime: screenTimeService)
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
             guard hasEditAccess() else { throw ScheduleRegistrationError.editingBlocked }
             try changes(now, main)
@@ -418,7 +456,6 @@ final class ScheduleService {
     ) throws -> Date {
         let applied = try SharedFileLock.withLock(at: sharedStore.lockURL) {
             let now = clock()
-            _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
             try changes(now)
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
             return now

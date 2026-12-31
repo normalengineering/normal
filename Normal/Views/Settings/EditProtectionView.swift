@@ -36,7 +36,11 @@ struct EditProtectionView: View {
         }
         .animation(.default, value: settings.editProtectionMode)
         .navigationTitle("Edit Protection")
-        .onAppear { timedUnblockService.reconcile(screenTimeService: screenTimeService) }
+        .onAppear {
+            guard !screenTimeService.isCheckingBlocks else { return }
+            timedUnblockService.reconcile(screenTimeService: screenTimeService)
+        }
+        .onChange(of: screenTimeService.blockCheckID) { authAction = nil }
         .navigationBarTitleDisplayMode(.inline)
         .keySelect(
             action: $authAction,
@@ -45,7 +49,8 @@ struct EditProtectionView: View {
     }
 
     private var isUnblockAllDisabled: Bool {
-        editSessionService.modeChangeAccess(
+        if screenTimeService.isCheckingBlocks { return true }
+        return editSessionService.modeChangeAccess(
             from: settings.editProtectionMode,
             to: .unblockAll,
             keys: keys,
@@ -64,7 +69,9 @@ struct EditProtectionView: View {
             if saveFailed {
                 MessageView(text: Text("Couldn't Save"), color: .red)
             }
-            if isUnblockAllDisabled {
+            if screenTimeService.isCheckingBlocks {
+                Text(BlockedMessage.checking)
+            } else if isUnblockAllDisabled {
                 Text("Unblock all apps to change this setting.")
             } else if globalKeyTypes.isEmpty {
                 Text("Add a global key that works on this device to use With a Key.")

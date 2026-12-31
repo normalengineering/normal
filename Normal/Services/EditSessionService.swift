@@ -6,8 +6,11 @@ import UIKit
 struct EditUnblockGrant: Identifiable {
     let id = UUID()
 
-    init?(proof: KeyProof) {
+    let checkID: UUID
+
+    init?(proof: KeyProof, checkID: UUID) {
         guard proof.coversAllApps else { return nil }
+        self.checkID = checkID
     }
 }
 
@@ -171,7 +174,9 @@ final class EditSessionService {
             return nil
         }
 
+        guard let checkID = screenTime.blockCheckID else { return nil }
         func ifStoreClear(_ action: () -> Void) {
+            guard screenTime.blockCheckID == checkID else { return }
             let result: Void? = timers.withLock {
                 if screenTime.reconcileForEditing(at: timers.now, onFailure: onSaveFailure) {
                     action()
@@ -190,7 +195,7 @@ final class EditSessionService {
                     guard proof.coversAllApps else { return }
                     ifStoreClear(apply)
                 }
-            case .requiresUnblockAll:
+            case .checkingBlocks, .requiresUnblockAll:
                 break
             }
         }

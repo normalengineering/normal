@@ -17,7 +17,7 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
     ) -> Bool {
-        let stoppedActivities: [String]? = timedUnblockService.withLock {
+        let stoppedActivities: [String]? = timedUnblockService.withRecoveredState {
             let previousStored = timedUnblockService.clearStoredTimers()
             _ = screenTimeService.blockAll(
                 selection: mainSelection.selection,
@@ -38,7 +38,7 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
     ) throws {
-        let stoppedActivity: String?? = try timedUnblockService.withLock {
+        let stoppedActivity: String?? = try timedUnblockService.withRecoveredState {
             if let error = main.blockingError(for: group) { throw error }
             let domains = main.customDomainsEnabled ? group.customDomains : []
             let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
@@ -73,7 +73,7 @@ enum BlockActions {
             )
         case .permanent:
             let stoppedActivities: [String]? =
-                timedUnblockService.withLock {
+                timedUnblockService.withRecoveredState {
                     guard screenTimeService.unblockPermanently(grant, settings: settings) else {
                         return nil
                     }

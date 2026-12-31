@@ -9,6 +9,7 @@ import Observation
 final class FakeScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
+    var blockCheckID: UUID? = UUID()
 
     var blockAllCalled = false
     var blockAllSelection: FamilyActivitySelection?

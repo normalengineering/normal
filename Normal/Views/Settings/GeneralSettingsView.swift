@@ -45,7 +45,9 @@ struct GeneralSettingsView: View {
         } header: {
             Text("Websites")
         } footer: {
-            if editState == .requiresKey {
+            if editState == .checkingBlocks {
+                Text(BlockedMessage.checking)
+            } else if editState == .requiresKey {
                 Text("Unblock editing to change this setting.")
             } else if blocked {
                 Text("Unblock all apps to change this setting.")
