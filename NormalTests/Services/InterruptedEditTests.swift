@@ -227,31 +227,192 @@ struct InterruptedEditTests {
         }
     }
 
-    private func withoutCleanup(_ action: () -> Void) throws {
+    private func withoutCleanup(in folder: String = "relaunch", _ action: () throws -> Void) throws {
         let files = FileManager.default
-        let path = directory.appending(path: "relaunch").path
+        let path = directory.appending(path: folder).path
         try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
         defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
-        action()
+        try action()
     }
 
-    @Test func aCompletedTimedStartStaysAppliedWhenTheClockMovesBack() throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func permanentUnblock() throws -> BlockSchedule {
+        let shared = directory.appending(path: "active/shared")
+        try FileManager.default.createDirectory(at: shared, withIntermediateDirectories: true)
+        h.store.lockURL = shared.appending(path: "shields.lock")
         h.blockAll()
         let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 15, block: false, timed: false)
         try persist(lunch)
         h.wake(at: h.at(10, 5))
         try #require(h.blocked.isEmpty)
-        let next = relaunchSnapshot()
+        return lunch
+    }
+
+    private func scheduleFutureUnblock(_ lunch: BlockSchedule) throws {
         try h.update(lunch) {
             $0.isTimed = true
             $0.startHour = 11
             $0.selection = TokenFixtures.selection(apps: [1])
         }
-        next.store.schedules = h.store.schedules
+    }
+
+    @Test func aFailedStartRecordCannotReplaceThePermanentUnblock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let lunch = try permanentUnblock()
+
+        try withoutCleanup(in: "active/shared") {
+            #expect(throws: ScheduleRegistrationError.storageUnavailable) { try scheduleFutureUnblock(lunch) }
+        }
+
+        let saved = try #require(ModelContext(container).fetch(FetchDescriptor<BlockSchedule>()).first)
+        #expect(!saved.isTimed)
+        h.wake(at: h.at(11, 30))
+        #expect(h.blocked.isEmpty)
+    }
+
+    private func interruptedTimedUnblock(duringBreak: Bool = false) throws -> (next: BlockingHarness, previous: [ScheduleDTO]) {
+        let lunch = try permanentUnblock()
+        if duringBreak { try h.unblockAllTimed(.oneHour) }
+        let previous = h.store.schedules
+        let next = relaunchSnapshot(copyPublishedRule: true)
+        try scheduleFutureUnblock(lunch)
+        next.store.lockURL = directory.appending(path: "relaunch/shared/shields.lock")
+        return (next, previous)
+    }
+
+    enum MissingEvidence: CaseIterable {
+        case olderWriter, differentActivation, damagedFile
+    }
+
+    @Test(arguments: MissingEvidence.allCases)
+    func anUnconfirmedStartCannotRestoreAnUnblock(evidence: MissingEvidence) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try interruptedTimedUnblock().next
+        switch evidence {
+        case .olderWriter:
+            next.store.schedules[0].pendingUnblockID = nil
+        case .differentActivation:
+            let lunch = try #require(h.schedules.first)
+            try h.toggle(lunch)
+            let reenabled = relaunchSnapshot(copyPublishedRule: true, folder: "reenabled")
+            try h.toggle(lunch)
+            next.store.schedules = reenabled.store.schedules
+        case .damagedFile:
+            try Data().write(to: directory.appending(path: "relaunch/shared/pending-unblock-start.plist"))
+        }
+
+        try reopen(next, at: h.at(10, 30))
+
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
+    @Test func editingWaitsUntilADamagedScheduleFileCanBeRemoved() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = relaunchSnapshot()
+        let folder = directory.appending(path: "relaunch")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "pending-schedule.plist"))
+
+        try withoutCleanup {
+            #expect(!refresh(next))
+        }
+
+        try #require(refresh(next))
+        #expect(next.editor.canOpenPicker())
+    }
+
+    @Test func aFinishedEditCannotPreventBlockingWhenItsStartRecordBecomesReadOnly() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try interruptedTimedUnblock(duringBreak: true).next
         next.store.manualBlockState = h.store.manualBlockState
-        next.wake(at: h.at(11))
-        try #require(next.blocked == next.apps(2))
+        next.passTime(to: h.at(10, 30))
+        try withoutCleanup {
+            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+        }
+        try FileManager.default.removeItem(at: directory.appending(path: "relaunch/pending-schedule.plist"))
+        next.passTime(to: h.at(11))
+
+        try withoutCleanup(in: "relaunch/shared") {
+            try #require(
+                BlockActions.blockAll(
+                    mainSelection: next.main, settings: next.settings,
+                    screenTimeService: next.screenTime, timedUnblockService: next.timedUnblock
+                ))
+            #expect(next.apps(2).isSubset(of: next.blocked))
+        }
+        next.wake(at: h.at(11, 30))
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
+    @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try interruptedTimedUnblock(duringBreak: true).next
+        next.store.manualBlockState = h.store.manualBlockState
+        next.passTime(to: h.at(10, 30))
+        try withoutCleanup {
+            #expect(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+        }
+        let timer = try #require(next.store.timedUnblocks.first)
+        next.passTime(to: h.at(11))
+        func unblockAll() throws {
+            try BlockActions.unblockOrphanedShields(
+                proof: KeyProof(keyGroupID: nil), settings: next.settings,
+                screenTimeService: next.screenTime, timedUnblockService: next.timedUnblock
+            )
+        }
+        try withoutCleanup(in: "relaunch/shared") {
+            #expect(!next.screenTime.reconcile())
+            #expect(throws: BlockActionError.reconciliationFailed) { try unblockAll() }
+            #expect(next.store.timedUnblocks == [timer])
+            #expect(next.timedUnblock.mainUnblockEndDate == timer.endDate)
+            #expect(next.activity.monitoredActivityNames.contains(timer.activityName))
+        }
+
+        try unblockAll()
+        #expect(next.store.timedUnblocks.isEmpty)
+        next.wake(at: h.at(11, 30))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func anUnpublishedUnblockLastsUntilTheFirstStart(blockOneAppAgain: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try interruptedTimedUnblock().next
+        if blockOneAppAgain {
+            var history = try #require(next.store.manualBlockState)
+            history.block(TokenFixtures.selection(apps: [1]), customDomains: [], at: h.at(10, 25))
+            next.store.manualBlockState = history
+        }
+
+        try reopen(next, at: h.at(10, 30))
+
+        #expect(next.blocked == (blockOneAppAgain ? next.apps(1) : []))
+        next.wake(at: h.at(11, 15))
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
+    enum Rollback: CaseIterable {
+        case clockOnly, previousDayWindow, manualHistory, scheduleList
+    }
+
+    @Test(arguments: Rollback.allCases)
+    func aCompletedTimedStartStaysAppliedWhenTheClockMovesBack(rollback: Rollback) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (next, previous) = try interruptedTimedUnblock()
+        next.store.manualBlockState = h.store.manualBlockState
+        switch rollback {
+        case .clockOnly, .previousDayWindow:
+            next.wake(at: rollback == .clockOnly ? h.at(11) : h.at(11, 5, dayOffset: -1))
+            try #require(next.blocked == next.apps(2))
+        case .manualHistory, .scheduleList:
+            next.wake(at: h.at(11, 30))
+            try #require(next.blocked == next.apps(1, 2))
+            if rollback == .manualHistory {
+                next.store.manualBlockState = h.store.manualBlockState
+            } else {
+                next.store.schedules = previous
+            }
+        }
+
         try reopen(next, at: h.at(10, 30))
         #expect(next.blocked == next.apps(1, 2))
     }
@@ -1024,7 +1185,16 @@ struct InterruptedEditTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
-    @Test func aFailedForegroundCheckDuringKeyVerificationKeepsProtectionOn() throws {
+    enum CheckDuringScan {
+        case succeeded, unavailable, recovered
+    }
+
+    @Test(arguments: [
+        (CheckDuringScan.succeeded, EditProtectionMode.unblockAll),
+        (.unavailable, .requireKey),
+        (.recovered, .requireKey),
+    ])
+    func onlyAnUninterruptedKeyCheckCanChangeProtection(check: CheckDuringScan, expected: EditProtectionMode) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.editProtectionMode = .requireKey
         try container.mainContext.save()
@@ -1038,11 +1208,11 @@ struct InterruptedEditTests {
                 screenTime: h.screenTime, timers: h.timedUnblock
             ))
 
-        try failRefresh(h)
+        if check != .succeeded { try failRefresh(h) }
+        if check != .unavailable { try #require(refresh(h)) }
         request.run(with: KeyProof(keyGroupID: nil))
-        try #require(refresh(h))
 
-        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == expected)
     }
 
     @Test func editingAnotherScheduleCannotRepublishAStaleBlock() throws {
@@ -1200,8 +1370,8 @@ struct InterruptedEditTests {
         try container.mainContext.save()
     }
 
-    private func relaunchSnapshot() -> BlockingHarness {
-        let snapshot = directory.appending(path: "relaunch")
+    private func relaunchSnapshot(copyPublishedRule: Bool = false, folder: String = "relaunch") -> BlockingHarness {
+        let snapshot = directory.appending(path: folder)
         let pending = PendingEdits(container: container, directory: snapshot)
         let next = BlockingHarness(mainApps: [], pendingEdits: pending)
         next.main.selection = h.main.selection
@@ -1210,17 +1380,18 @@ struct InterruptedEditTests {
         next.store.timedUnblocks = h.store.timedUnblocks
         next.activity.monitoredActivityNames = h.activity.monitoredActivityNames
         let source = directory.appending(path: "active")
-        let copyPendingEdits = {
+        let copyPendingEdits = { [weak h] in
             let files = FileManager.default
             guard files.fileExists(atPath: source.path), !files.fileExists(atPath: snapshot.path) else { return }
             do {
                 try files.copyItem(at: source, to: snapshot)
+                if copyPublishedRule, let h { next.store.schedules = h.store.schedules }
             } catch {
                 Issue.record(error)
             }
         }
         h.store.didSaveSchedules = copyPendingEdits
-        h.store.didSaveManualBlockState = { _ in copyPendingEdits() }
+        if !copyPublishedRule { h.store.didSaveManualBlockState = { _ in copyPendingEdits() } }
         return next
     }
 
