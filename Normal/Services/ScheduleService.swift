@@ -11,6 +11,7 @@ final class ScheduleService {
     private let sharedStore: any SharedStoreProviding
     private let clock: () -> Date
     let pendingEdits: PendingEdits?
+    private(set) var needsMonitoringRetry = false
 
     init(
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
@@ -115,11 +116,16 @@ final class ScheduleService {
         if !stale.isEmpty {
             activityCenter.stopMonitoring(stale.map { DeviceActivityName($0) })
         }
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
         for schedule in schedules where schedule.isEnabled && !isRegistered(schedule) {
             try? sync(schedule)
         }
+        checkMonitoringCoverage(schedules, heartbeatActive: heartbeatActive)
         return true
+    }
+
+    private func checkMonitoringCoverage(_ schedules: [BlockSchedule], heartbeatActive: Bool) {
+        needsMonitoringRetry = !heartbeatActive && schedules.contains { $0.isEnabled && !isRegistered($0) }
     }
 
     @discardableResult
@@ -254,7 +260,8 @@ final class ScheduleService {
             if staged, pendingEdits?.schedule.clear() == false { screenTimeService.isCheckingBlocks = true }
         }
         activityCenter.stopMonitoring([activity])
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        checkMonitoringCoverage(remaining, heartbeatActive: heartbeatActive)
     }
 
     func update(
@@ -403,7 +410,8 @@ final class ScheduleService {
             syncAllToSharedStore(allSchedules, activating: activated)
             if staged, pendingEdits?.clearSchedule(activated, in: sharedStore) == false { screenTimeService.isCheckingBlocks = true }
         }
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        defer { checkMonitoringCoverage(allSchedules, heartbeatActive: heartbeatActive) }
         try sync(schedule)
     }
 
