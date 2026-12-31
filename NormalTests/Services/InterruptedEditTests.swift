@@ -189,6 +189,33 @@ struct InterruptedEditTests {
         }
     }
 
+    @Test func aPendingDeletionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(10, 31))
+        next.passTime(to: h.at(8))
+        try #require(next.blocked == next.apps(1))
+
+        try withoutCleanup {
+            var spent = false
+            let unblocked = next.emergencyUnblock { spent = true }
+            #expect(!unblocked)
+            #expect(!spent)
+            #expect(next.blocked == next.apps(1))
+        }
+
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(8, 5))
+        #expect(next.blocked.isEmpty)
+    }
+
     private func withoutCleanup(_ action: () -> Void) throws {
         let files = FileManager.default
         let path = directory.appending(path: "relaunch").path
