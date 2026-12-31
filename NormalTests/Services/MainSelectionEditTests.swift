@@ -26,7 +26,8 @@ struct MainSelectionEditTests {
         #expect(initial == .open)
         h.passTime(to: h.at(9))
         _ = try #require(
-            ShieldReconciler.reconcileFromMonitor(
+            ShieldReconciler.reconcile(
+                notifyApp: true,
                 sharedStore: h.store, shields: h.shields, monitoredActivities: h.activity.monitoredActivityNames, at: h.clock.now
             ))
         var updates = changes.makeAsyncIterator()
@@ -89,8 +90,13 @@ struct MainSelectionEditTests {
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
 
-        #expect(h.updateMain(apps: [2, 3]))
+        try #require(h.updateMain(apps: [2, 3]))
         #expect(h.blocked.isEmpty)
+        try #require(h.updateMain(apps: [1, 2, 3]))
+        try h.addSchedule([1, 3], from: (9, 5), minutes: 15, block: true)
+
+        h.wake(at: h.at(9, 5))
+        #expect(h.blocked == h.apps(1, 3))
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(2))
     }

@@ -36,6 +36,7 @@ struct EditProtectionView: View {
         }
         .animation(.default, value: settings.editProtectionMode)
         .navigationTitle("Edit Protection")
+        .onAppear { timedUnblockService.reconcile(screenTimeService: screenTimeService) }
         .navigationBarTitleDisplayMode(.inline)
         .keySelect(
             action: $authAction,
