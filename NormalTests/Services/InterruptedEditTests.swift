@@ -350,7 +350,7 @@ struct InterruptedEditTests {
         return next
     }
 
-    private func waitForDeadlineChange(_ timers: TimedUnblockService, from originalDeadline: Date) async throws {
+    private func waitForDeadlineChange(_ timers: TimedUnblockService, from originalDeadline: Date?) async throws {
         let (changes, observer) = AsyncStream.makeStream(of: Void.self)
         let deadline = withObservationTracking {
             timers.mainUnblockEndDate
@@ -362,8 +362,7 @@ struct InterruptedEditTests {
         _ = try #require(await updates.next())
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
+    private func mainBreakWithSecondReader() throws -> (BlockingHarness, TimedUnblockService) {
         let h = BlockingHarness(mainApps: [1])
         h.blockAll()
         h.passTime(to: h.at(9))
@@ -372,6 +371,12 @@ struct InterruptedEditTests {
             activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
             expirationRetryDelay: .seconds(120), onExpirationAt: { h.screenTime.reconcile(at: $0) }
         )
+        return (h, reader)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
+        let (h, reader) = try mainBreakWithSecondReader()
         h.passTime(to: h.at(9).addingTimeInterval(2))
         try h.unblockAllTimed(.fifteenMinutes)
         let replacement = try #require(h.timedUnblock.mainUnblockEndDate)
@@ -385,6 +390,24 @@ struct InterruptedEditTests {
 
         #expect(!reader.isMainUnblockActive)
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aMissingRecordDoesNotPostponeCheckingTheOriginalDeadline() async throws {
+        let (h, reader) = try mainBreakWithSecondReader()
+        h.passTime(to: h.at(9, 15).addingTimeInterval(-2))
+        h.store.timedUnblocks = []
+        h.store.lockURL = nil
+        try #require(!reader.reconcile(screenTimeService: h.screenTime))
+        h.store.lockURL = FakeSharedStore.testLockURL
+        try #require(!reader.isMainUnblockActive)
+
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 15))
+        try await waitForDeadlineChange(reader, from: nil)
+
+        #expect(reader.mainUnblockEndDate == h.at(9, 45).addingTimeInterval(-2))
+        #expect(h.blocked.isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -441,17 +464,26 @@ struct InterruptedEditTests {
         #expect(!next.activity.monitoredActivityNames.contains(timer.activityName))
     }
 
-    @Test func aFailedRefreshClearsTheCountdownForARemovedBreak() throws {
+    @Test(arguments: [false, true])
+    func aFailedRefreshClearsTheCountdownForARemovedBreak(lockUnavailable: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try pendingStartDuringBreak()
-        try #require(next.timedUnblock.isMainUnblockActive)
+        let deadline = try #require(next.timedUnblock.mainUnblockEndDate)
+        let monitor = SharedConstants.groupTimedUnblockActivityName(for: UUID())
+        next.activity.monitoredActivityNames.insert(monitor)
         next.store.timedUnblocks = []
         next.passTime(to: h.at(11))
+        try #require(deadline > next.clock.now)
 
-        try withoutCleanup(in: "relaunch/shared") {
-            try #require(!refresh(next))
-            #expect(!next.timedUnblock.isMainUnblockActive)
+        if lockUnavailable {
+            try failRefresh(next)
+        } else {
+            try withoutCleanup(in: "relaunch/shared") {
+                try #require(!refresh(next))
+            }
         }
+        #expect(!next.timedUnblock.isMainUnblockActive)
+        #expect(next.activity.monitoredActivityNames.contains(monitor))
     }
 
     @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
