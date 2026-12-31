@@ -338,8 +338,9 @@ struct InterruptedEditTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try interruptedTimedUnblock().next
         if blockOneAppAgain {
-            next.passTime(to: h.at(10, 25))
-            try #require(next.screenTime.block(selection: TokenFixtures.selection(apps: [1])))
+            var history = try #require(next.store.manualBlockState)
+            history.block(TokenFixtures.selection(apps: [1]), customDomains: [], at: h.at(10, 25))
+            next.store.manualBlockState = history
         }
 
         try reopen(next, at: h.at(10, 30))
