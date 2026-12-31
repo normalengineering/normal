@@ -10,6 +10,7 @@ import notify
 final class ScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
+    var isCheckingBlocks = false
 
     @ObservationIgnored private var monitorToken = Int32(NOTIFY_TOKEN_INVALID)
     private let shield: ShieldStoring
@@ -155,7 +156,9 @@ final class ScreenTimeService: ScreenTimeProviding {
         state.groupBlocks = nil
         let baseline = state.applications.baseline.date
         guard baseline > .distantPast else { return ShieldPlan() }
-        if sharedStore.isScheduleOverrideActive(), baseline == (sharedStore.loadScheduleOverrideSince() ?? state.migratedAt) {
+        if sharedStore.isScheduleOverrideActive(),
+            state.applications.hasLegacyBaseline(at: sharedStore.loadScheduleOverrideSince() ?? state.migratedAt)
+        {
             return ShieldPlan()
         }
         let unblocks = sharedStore.permanentUnblocks(monitoredActivities: activityCenter.monitoredActivityNames)
@@ -193,7 +196,7 @@ final class ScreenTimeService: ScreenTimeProviding {
             }
             if !new.onlyAddsWebsites(to: old) {
                 state.customDomains.retain(
-                    Set(new.customDomains.compactMap(DomainNormalizer.normalize)),
+                    new.savedDomains,
                     through: cutoff, keepManualBlocks: old.customDomainsEnabled && new.customDomainsEnabled
                 )
             }

@@ -22,7 +22,8 @@ struct InterruptedEditTests {
         try container.mainContext.save()
     }
 
-    @Test func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch() throws {
+    @Test(arguments: [false, true])
+    func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch(schedulePublished: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let lunch = try h.addSchedule([1], from: (9, 0), minutes: 15, block: false, timed: false)
         try persist(lunch)
@@ -31,6 +32,7 @@ struct InterruptedEditTests {
         try #require(h.blocked.isEmpty)
         let next = relaunchSnapshot()
         try h.toggle(lunch)
+        if schedulePublished { next.store.schedules = h.store.schedules }
 
         try reopen(next, at: h.at(10, 5))
 
@@ -41,6 +43,30 @@ struct InterruptedEditTests {
         next.blockGroup(next.group([1]))
         next.wake(at: h.at(9, dayOffset: 1))
         #expect(next.blocked == next.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func aTimedUnblockEnabledMidWindowCannotReviveAnOlderUnblock(schedulePublished: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try h.toggle(lunch)
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.selection = TokenFixtures.selection(apps: [1])
+            $0.isTimed = true
+            $0.isEnabled = true
+            $0.startHour = 10
+        }
+        if schedulePublished { next.store.schedules = h.store.schedules }
+
+        next.passTime(to: h.at(11, 5))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+
+        #expect(next.blocked == next.apps(1, 2))
     }
 
     @Test(arguments: [false, true])
@@ -72,9 +98,7 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try h.toggle(work)
         next.passTime(to: h.at(10))
-        next.store.lockURL = nil
-        next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime)
-        next.store.lockURL = FakeSharedStore.testLockURL
+        try failRefresh(next)
         return next
     }
 
@@ -88,6 +112,8 @@ struct InterruptedEditTests {
         } else {
             #expect(!next.editor.canOpenPicker())
         }
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(next.blocked == next.apps(1))
     }
 
@@ -127,6 +153,107 @@ struct InterruptedEditTests {
 
         try reopen(h, at: h.at(10, dayOffset: 1))
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func aPendingDeletionCannotRestoreAnAppRemovedDuringABreak() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.passTime(to: h.at(10, 5))
+
+        try withoutCleanup {
+            #expect(!refresh(next))
+            #expect(!next.updateMain(apps: [2]))
+        }
+        try #require(refresh(next))
+        #expect(next.updateMain(apps: [2]))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+        next.wake(at: h.at(10, 31))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aSavedBlockTakesEffectWhileCleanupIsUnavailable(schedulePublished: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        try h.toggle(work)
+        try persist(work)
+        let next = relaunchSnapshot()
+        try h.toggle(work)
+        if schedulePublished {
+            next.store.schedules = h.store.schedules
+            next.store.manualBlockState = h.store.manualBlockState
+        }
+        next.passTime(to: h.at(10))
+
+        try withoutCleanup {
+            #expect(!next.editor.canOpenPicker())
+            #expect(next.blocked == next.apps(1))
+        }
+    }
+
+    @Test func aPendingDeletionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(10, 31))
+        next.passTime(to: h.at(8))
+        try #require(next.blocked == next.apps(1))
+
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        #expect(next.blocked == next.apps(1))
+
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(8, 5))
+        #expect(next.blocked.isEmpty)
+    }
+
+    private func verifyEmergencyUseSurvivesCleanupFailure(_ next: BlockingHarness) throws {
+        try withoutCleanup {
+            var spent = false
+            let unblocked = next.emergencyUnblock { spent = true }
+            #expect(!unblocked)
+            #expect(!spent)
+        }
+    }
+
+    private func withoutCleanup(_ action: () -> Void) throws {
+        let files = FileManager.default
+        let path = directory.appending(path: "relaunch").path
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        action()
+    }
+
+    @Test func aCompletedTimedStartStaysAppliedWhenTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 15, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.isTimed = true
+            $0.startHour = 11
+            $0.selection = TokenFixtures.selection(apps: [1])
+        }
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(11))
+        try #require(next.blocked == next.apps(2))
+        try reopen(next, at: h.at(10, 30))
+        #expect(next.blocked == next.apps(1, 2))
     }
 
     @Test func anUncommittedDeletionCannotCancelTheNextStart() throws {
@@ -192,6 +319,8 @@ struct InterruptedEditTests {
 
         if saving {
             #expect(!h.updateMain(apps: []))
+            #expect(h.blocked.isEmpty)
+            try #require(refresh(h))
         } else {
             #expect(!h.editor.canOpenPicker())
         }
@@ -269,6 +398,24 @@ struct InterruptedEditTests {
         #expect(next.blocked == expected)
     }
 
+    @Test func aNewGroupSaveCannotReplaceAnUnfinishedEdit() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+        let next = relaunchSnapshot()
+        try h.editGroup(group, apps: [1])
+        next.passTime(to: h.at(9, 10))
+
+        let saved = BlockActions.saveGroupSelection(
+            next.mainConstraint, for: group, timedUnblockService: next.timedUnblock,
+            screenTimeService: next.screenTime, hasEditAccess: { next.blocked.isEmpty }
+        )
+
+        #expect(!saved)
+        try #require(refresh(next))
+        next.wake(at: h.at(9, 30))
+        #expect(next.blocked == next.apps(1))
+    }
+
     @Test func recoveryCannotRestoreABreakAfterEmergencyUnblock() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let group = try groupOnBreak()
@@ -276,7 +423,8 @@ struct InterruptedEditTests {
         try h.editGroup(group, apps: [1])
 
         next.passTime(to: h.at(9, 8))
-        next.emergencyUnblock()
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        try #require(next.emergencyUnblock())
         try reopen(next, at: h.at(9, 10))
         #expect(!next.timedUnblock.isGroupUnblockActive(groupId: group.id))
         next.wake(at: h.at(9, 30))
@@ -319,7 +467,7 @@ struct InterruptedEditTests {
     }
 
     @Test(arguments: [false, true])
-    func recoveryFreesTheMonitorWhenTheStoredTimerWasAlreadyRemoved(scheduleFirst: Bool) throws {
+    func recoveryFreesTheMonitorWhenTheStoredTimerWasAlreadyRemoved(refreshFirst: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (id, next) = try interruptedGroupDeletion()
         let name = SharedConstants.groupTimedUnblockActivityName(for: id)
@@ -328,8 +476,8 @@ struct InterruptedEditTests {
         try #require(next.activity.monitoredActivityNames.contains(name))
         next.passTime(to: h.at(9, 10))
 
-        if scheduleFirst {
-            try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+        if refreshFirst {
+            try #require(refresh(next))
         } else {
             next.blockGroup(next.group([1]))
         }
@@ -350,7 +498,7 @@ struct InterruptedEditTests {
         next.store.timedUnblocks = h.store.timedUnblocks
 
         next.passTime(to: h.at(9, 31))
-        try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+        try #require(refresh(next))
 
         #expect(next.blocked.isEmpty)
         #expect(next.activity.monitoredActivityNames.contains(SharedConstants.groupTimedUnblockActivityName(for: group.id)))
@@ -359,17 +507,17 @@ struct InterruptedEditTests {
     }
 
     @Test(arguments: [false, true])
-    func anInterruptedGroupDeletionCannotRestoreItsBlockAfterTheBreak(scheduleFirst: Bool) throws {
+    func anInterruptedGroupDeletionCannotRestoreItsBlockAfterTheBreak(refreshFirst: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (id, next) = try interruptedGroupDeletion()
 
-        if scheduleFirst {
+        if refreshFirst {
             next.passTime(to: h.at(9, 10))
             next.store.lockURL = nil
             next.timedUnblock.reconcile(screenTimeService: next.screenTime)
             next.store.lockURL = FakeSharedStore.testLockURL
             try #require(next.timedUnblock.isGroupUnblockActive(groupId: id))
-            try #require(next.scheduleService.registerAll([], selection: next.mainConstraint, screenTimeService: next.screenTime))
+            try #require(refresh(next))
             #expect(!next.timedUnblock.isGroupUnblockActive(groupId: id))
             next.wake(at: h.at(9, 31))
         } else {
@@ -402,7 +550,8 @@ struct InterruptedEditTests {
         #expect(next.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
     }
 
-    @Test func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion() throws {
+    @Test(arguments: [false, true])
+    func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion(cleanupFails: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.blockAllPreventsAppDelete = true
         h.blockAll()
@@ -411,6 +560,13 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(h.updateMain(apps: []))
 
+        if cleanupFails {
+            next.passTime(to: h.at(9, 10))
+            let monitor = SharedConstants.mainTimedUnblockActivityName
+            try #require(next.activity.monitoredActivityNames.contains(monitor))
+            try verifyEmergencyUseSurvivesCleanupFailure(next)
+            #expect(!next.activity.monitoredActivityNames.contains(monitor))
+        }
         try reopen(next, at: h.at(9, 10))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
@@ -438,6 +594,22 @@ struct InterruptedEditTests {
 
         let expected = all ? next.apps() : next.apps(2)
         #expect(next.blocked == expected)
+    }
+
+    @Test func aSavedAppSelectionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+
+        next.passTime(to: h.at(8, 45))
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(9, 31))
+
+        #expect(next.blocked.isEmpty)
     }
 
     @Test func anUncommittedReplacementLeavesTheOriginalBlockIntact() throws {
@@ -474,9 +646,10 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(h.updateMain(apps: [2, 3]))
         next.main.selection = h.main.selection
-        next.passTime(to: h.at(8, 15))
-        let later = try next.addSchedule([3], from: (9, 0), minutes: 45, block: true)
+        h.passTime(to: h.at(8, 15))
+        let later = try h.addSchedule([3], from: (9, 0), minutes: 45, block: true)
         try persist(later)
+        next.store.schedules = h.store.schedules
 
         try reopen(next, at: h.at(9, 5))
 
@@ -507,6 +680,8 @@ struct InterruptedEditTests {
         )
 
         #expect(!saved)
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(group.selection.applicationTokens == next.apps(1))
         #expect(next.blocked == next.apps(1))
     }
@@ -562,7 +737,30 @@ struct InterruptedEditTests {
             screenTime: next.screenTime, timers: next.timedUnblock
         )
 
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
         #expect(next.blocked == next.apps(1))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+    }
+
+    @Test func aFailedForegroundCheckDuringKeyVerificationKeepsProtectionOn() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.editProtectionMode = .requireKey
+        try container.mainContext.save()
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = EditSessionService(defaults: defaults)
+        let request = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: h.screenTime, timers: h.timedUnblock
+            ))
+
+        try failRefresh(h)
+        request.run(with: KeyProof(keyGroupID: nil))
+        try #require(refresh(h))
+
         #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
     }
 
@@ -574,10 +772,22 @@ struct InterruptedEditTests {
         h.main.selection = TokenFixtures.selection(apps: [2])
         try persist(evening)
         let next = relaunchSnapshot()
-        next.store.lockURL = nil
-        next.timedUnblock.reconcile(screenTimeService: next.screenTime)
-        next.store.lockURL = FakeSharedStore.testLockURL
+        try failRefresh(next)
 
+        let original = evening.name
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+            try next.scheduleService.update(
+                evening, allSchedules: [work, evening], screenTimeService: next.screenTime,
+                hasEditAccess: { true }, edit: { $0.name = "Draft" }
+            )
+        }
+        #expect(work.isEnabled)
+        #expect(evening.name == original)
+        evening.name = "Unsaved"
+        try #require(refresh(next))
+        let stored = try ModelContext(container).fetch(FetchDescriptor<BlockSchedule>())
+        #expect(stored.first { $0.id == evening.id }?.name == original)
+        #expect(evening.name == "Unsaved")
         try next.scheduleService.update(
             evening, allSchedules: [work, evening], screenTimeService: next.screenTime,
             hasEditAccess: { next.blocked.isEmpty }, edit: { $0.name = "Dinner" }
@@ -602,6 +812,14 @@ struct InterruptedEditTests {
         try #require(h.blocked.isEmpty)
         let oldName = lunch.name
 
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+            try h.scheduleService.update(
+                lunch, allSchedules: [work, lunch], screenTimeService: h.screenTime, hasEditAccess: { true }, edit: { $0.name = "Draft" }
+            )
+        }
+        #expect(!h.editor.canOpenPicker())
+        #expect(h.blocked.isEmpty)
+        try #require(refresh(h))
         #expect(throws: ScheduleRegistrationError.editingBlocked) {
             try h.scheduleService.update(
                 lunch, allSchedules: [work, lunch], screenTimeService: h.screenTime,
@@ -644,16 +862,18 @@ struct InterruptedEditTests {
         return next
     }
 
+    private func failRefresh(_ next: BlockingHarness) throws {
+        next.store.lockURL = nil
+        defer { next.store.lockURL = FakeSharedStore.testLockURL }
+        try #require(!refresh(next))
+    }
+
+    private func refresh(_ next: BlockingHarness) -> Bool {
+        next.scheduleService.refreshBlocks(in: container.mainContext, screenTime: next.screenTime, timers: next.timedUnblock)
+    }
+
     private func reopen(_ next: BlockingHarness, at now: Date) throws {
-        let reader = ModelContext(container)
-        let selection = try SelectionConstraint(in: reader, customDomainsEnabled: false)
-        let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
         next.passTime(to: now)
-        try #require(
-            MainSelectionEditor.recoverPendingEdits(
-                screenTime: next.screenTime, timers: next.timedUnblock, scheduleService: next.scheduleService
-            ))
-        next.timedUnblock.reconcile(screenTimeService: next.screenTime)
-        try #require(next.scheduleService.registerAll(schedules, selection: selection, screenTimeService: next.screenTime))
+        try #require(refresh(next))
     }
 }

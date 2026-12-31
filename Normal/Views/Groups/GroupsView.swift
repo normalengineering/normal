@@ -85,6 +85,7 @@ struct GroupsView: View {
             // triggered it, instead of on the card row.
             .protectedAction(
                 $authAction,
+                alert: $unblockAlert,
                 defaultKeyType: allSettings.unwrapped.defaultKeyType(
                     for: appGroups.first { $0.id == pendingGroupID }
                 ),
@@ -93,7 +94,6 @@ struct GroupsView: View {
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { unblockAlert = UnblockAlert($0) }
             }
-            .unblockAlert($unblockAlert)
         }
     }
 

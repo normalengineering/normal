@@ -194,14 +194,15 @@ final class BlockingHarness {
         blockAll()
     }
 
-    func emergencyUnblock() {
-        _ = BlockActions.emergencyUnblock(
+    @discardableResult
+    func emergencyUnblock(recordUse: () -> Void = {}) -> Bool {
+        BlockActions.emergencyUnblock(
             schedules: schedules,
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock,
             scheduleService: scheduleService,
             usageLimitService: usageLimits,
-            recordUse: {}
+            recordUse: recordUse
         )
     }
 

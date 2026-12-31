@@ -32,7 +32,6 @@ struct KeyProtectedToggle: View {
 
     var body: some View {
         Toggle(title, isOn: binding)
-            .protectedAction($authAction, defaultKeyType: defaultKeyType)
-            .unblockAlert($unblockAlert)
+            .protectedAction($authAction, alert: $unblockAlert, defaultKeyType: defaultKeyType)
     }
 }

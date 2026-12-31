@@ -9,7 +9,8 @@ nonisolated struct WidgetGroupSelectionDTO: Codable, Equatable, Sendable, Identi
 
 nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let id: String
-    let selectionData: Data
+    let instanceID: UUID?
+    private(set) var selectionData: Data
     let storedEndDate: Date
     var endDate: Date {
         SharedConstants.timedUnblockDeadline(for: storedEndDate)
@@ -19,12 +20,19 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     let isGroupUnblock: Bool
     let blockAllPreventsAppDelete: Bool?
 
-    private let encodedCustomDomains: [String]?
+    private var encodedCustomDomains: [String]?
     var customDomains: [String] {
         encodedCustomDomains ?? []
     }
 
-    let startDate: Date?
+    func replacingSelection(_ data: Data, domains: [String]) -> Self {
+        var copy = self
+        copy.selectionData = data
+        copy.encodedCustomDomains = domains
+        return copy
+    }
+
+    var startDate: Date?
 
     private static let maxDuration: TimeInterval = 24 * 60 * 60
 
@@ -33,7 +41,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
+        case id, instanceID, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
         case storedEndDate = "endDate"
     }
 
@@ -45,9 +53,11 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
         isGroupUnblock: Bool,
         blockAllPreventsAppDelete: Bool? = nil,
         customDomains: [String]? = nil,
-        startDate: Date? = nil
+        startDate: Date? = nil,
+        instanceID: UUID? = nil
     ) {
         self.id = id
+        self.instanceID = instanceID
         self.selectionData = selectionData
         storedEndDate = endDate
         self.activityName = activityName
@@ -58,7 +68,7 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
-nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
+nonisolated struct ScheduleDTO: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     let name: String
     let selectionData: Data
@@ -69,8 +79,8 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let shouldBlock: Bool
     let isTimed: Bool
     let isEnabled: Bool?
-    let activatedAt: Date?
-    let startsAfter: Date?
+    private(set) var activatedAt: Date?
+    private(set) var startsAfter: Date?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
@@ -115,6 +125,32 @@ nonisolated extension ScheduleDTO {
 
     func isActive(at date: Date, calendar: Calendar = .current) -> Bool {
         activeWindowStart(at: date, calendar: calendar) != nil
+    }
+
+    mutating func recoverUndatedOverride(
+        at migration: Date, startingActivity: String?, confirmed: ScheduleDTO?, now: Date, calendar: Calendar = .current
+    ) -> Bool {
+        guard isEnabled == nil, activatedAt == nil else { return false }
+        if let confirmed, let start = confirmed.activatedAt {
+            var restored = self
+            restored.activatedAt = start
+            restored.startsAfter = nil
+            if restored == confirmed {
+                self = restored
+                return true
+            }
+        }
+        if startingActivity == SharedConstants.scheduleActivityName(for: id),
+            let start = latestStart(atOrBefore: now, calendar: calendar), start <= migration,
+            isActive(at: now, calendar: calendar) || (!isTimed && calendar.isDate(start, inSameDayAs: now))
+        {
+            activatedAt = start
+            startsAfter = nil
+        } else {
+            guard startsAfter == nil else { return false }
+            startsAfter = migration
+        }
+        return true
     }
 
     func hasStartedTimedUnblock(at date: Date, calendar: Calendar = .current) -> Bool {
