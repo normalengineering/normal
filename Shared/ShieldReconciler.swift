@@ -30,12 +30,20 @@ nonisolated enum ShieldReconciler {
             let needsRecovery = saved == nil || stored.contains { $0.isEnabled == nil }
             let overrideActive = needsRecovery && sharedStore.isScheduleOverrideActive()
             let overrideSince = overrideActive ? sharedStore.loadScheduleOverrideSince() : nil
+            var confirmedStarts: [UUID: ScheduleDTO] = [:]
             if overrideActive, overrideSince == nil {
                 let start = startingActivity.flatMap { monitoredActivities.contains($0) ? $0 : nil }
                 var changed = false
-                for index in stored.indices {
-                    if stored[index].recoverUndatedOverride(at: saved?.migratedAt ?? date, startingActivity: start, now: date) {
+                for index in stored.indices where stored[index].isEnabled == nil {
+                    let id = stored[index].id
+                    if stored[index].recoverUndatedOverride(
+                        at: saved?.migratedAt ?? date, startingActivity: start,
+                        confirmed: saved?.confirmedScheduleStarts?[id], now: date
+                    ) {
                         changed = true
+                    }
+                    if stored[index].activatedAt != nil {
+                        confirmedStarts[id] = stored[index]
                     }
                 }
                 if changed { sharedStore.saveSchedules(stored) }
@@ -54,6 +62,7 @@ nonisolated enum ShieldReconciler {
                     scheduleOverrideSince: overrideSince,
                     at: date
                 )
+            manual.confirmedScheduleStarts = confirmedStarts.isEmpty ? nil : confirmedStarts
             if overrideActive, overrideSince == nil, let migration = manual.migratedAt,
                 !schedules.isEmpty, schedules.allSatisfy({ $0.isEnabled == nil })
             {
