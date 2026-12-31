@@ -189,16 +189,20 @@ enum BlockActions {
         usageLimitService: UsageLimitService,
         recordUse: () -> Void
     ) -> Bool {
-        let stoppedTimers: [String]? = try? timedUnblockService.withLock {
+        var stopped: [String] = []
+        let cleared: Void? = try? timedUnblockService.withLock {
+            try scheduleService.pendingEdits?.recover(
+                screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService,
+                repairStaleSchedules: false, stopped: &stopped
+            )
             try scheduleService.disableAllStored(schedules)
             recordUse()
-            let timerNames = timedUnblockService.clearStoredTimers()
+            stopped += timedUnblockService.clearStoredTimers()
             usageLimitService.overrideToday()
             _ = screenTimeService.removeAllRestrictions()
-            return timerNames
         }
-        guard let stoppedTimers else { return false }
-        timedUnblockService.stopMonitoring(activityNames: stoppedTimers)
+        if cleared != nil || !stopped.isEmpty { timedUnblockService.stopMonitoring(activityNames: stopped) }
+        guard cleared != nil else { return false }
         scheduleService.stopAllMonitoring(schedules)
         playHaptic()
         return true

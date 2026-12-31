@@ -9,6 +9,7 @@ import Observation
 final class FakeScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
+    var isCheckingBlocks = false
 
     var blockAllCalled = false
     var blockAllSelection: FamilyActivitySelection?
@@ -120,6 +121,10 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         unblockSelection = selection
         unblockCustomDomains = customDomains
         return true
+    }
+
+    func updateMainList(_: SelectionEdit, at _: Date, through _: Date) -> Bool {
+        reconcileResult
     }
 
     @discardableResult

@@ -27,6 +27,7 @@ struct CustomDomainsEditor: View {
     var body: some View {
         Form {
             inputSection
+                .disabled(editState == .checkingBlocks)
             if !domains.isEmpty {
                 domainsSection
             }
@@ -101,6 +102,7 @@ struct CustomDomainsEditor: View {
     }
 
     private func add() {
+        guard editState != .checkingBlocks else { return }
         switch CustomDomains.evaluateAdd(input, existing: domains, otherItemCount: otherItemCount) {
         case .invalid:
             show(.error("Enter a valid domain like example.com."))

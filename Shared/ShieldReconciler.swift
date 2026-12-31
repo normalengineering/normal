@@ -11,43 +11,67 @@ nonisolated protocol ShieldApplying: AnyObject {
 nonisolated enum ShieldReconciler {
     static let monitorDidReconcile = SharedConstants.appGroupID + ".monitorDidReconcile"
 
-    static func reconcileFromMonitor(
-        sharedStore: some SharedStoreProviding,
-        shields: some ShieldApplying,
-        monitoredActivities: Set<String>,
-        at now: @autoclosure () -> Date = .now
-    ) -> ShieldPlan? {
-        let plan = reconcile(sharedStore: sharedStore, shields: shields, monitoredActivities: monitoredActivities, at: now())
-        if plan != nil { notify_post(monitorDidReconcile) }
-        return plan
-    }
-
     @discardableResult
     static func reconcile(
+        notifyApp: Bool = false,
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
+        startingActivity: String? = nil,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        SharedFileLock.withLock(at: sharedStore.lockURL) {
-            let schedules = sharedStore.loadSchedules()
-                .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
-            let timedUnblocks = sharedStore.loadTimedUnblocks()
+        let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
+            let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
-
             let saved = sharedStore.loadManualBlockState()
+            var stored = sharedStore.loadSchedules()
+            let needsRecovery = saved == nil || stored.contains { $0.isEnabled == nil }
+            let overrideActive = needsRecovery && sharedStore.isScheduleOverrideActive()
+            let overrideSince = overrideActive ? sharedStore.loadScheduleOverrideSince() : nil
+            var confirmedStarts: [UUID: ScheduleDTO] = [:]
+            if overrideActive, overrideSince == nil {
+                let start = startingActivity.flatMap { monitoredActivities.contains($0) ? $0 : nil }
+                var changed = false
+                for index in stored.indices where stored[index].isEnabled == nil {
+                    let id = stored[index].id
+                    if stored[index].recoverUndatedOverride(
+                        at: saved?.migratedAt ?? date, startingActivity: start,
+                        confirmed: saved?.confirmedScheduleStarts?[id], now: date
+                    ) {
+                        changed = true
+                    }
+                    if stored[index].activatedAt != nil {
+                        confirmedStarts[id] = stored[index]
+                    }
+                }
+                if changed { sharedStore.saveSchedules(stored) }
+            }
+            let schedules = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
+            let corrections = TimerCorrection.active(for: storedTimers, saved: saved, at: date)
+            let timedUnblocks = TimerCorrection.applying(corrections, to: storedTimers)
+            if timedUnblocks != storedTimers { sharedStore.saveTimedUnblocks(timedUnblocks) }
             var manual =
                 saved
                 ?? ShieldResolver.migratedManualState(
                     shielded: current,
                     enabledSchedules: schedules,
                     timedUnblocks: timedUnblocks,
-                    scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
-                    scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
+                    scheduleOverrideActive: overrideActive,
+                    scheduleOverrideSince: overrideSince,
                     at: date
                 )
+            manual.confirmedScheduleStarts = confirmedStarts.isEmpty ? nil : confirmedStarts
+            if overrideActive, overrideSince == nil, let migration = manual.migratedAt,
+                !schedules.isEmpty, schedules.allSatisfy({ $0.isEnabled == nil })
+            {
+                manual.applications.clearMigrationBaseline(at: migration)
+                manual.webDomains.clearMigrationBaseline(at: migration)
+                manual.categories.clearMigrationBaseline(at: migration)
+                manual.customDomains.clearMigrationBaseline(at: migration)
+            }
+            manual.correctedTimers = corrections
             for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
                 manual.clearScheduleUnblocks(for: schedule.id)
             }
@@ -82,6 +106,8 @@ nonisolated enum ShieldReconciler {
             }
             return plan
         }
+        if notifyApp, result != nil { notify_post(monitorDidReconcile) }
+        return result
     }
 
     private static func updateWidgetBlockStatuses(

@@ -12,7 +12,7 @@ struct MainSelectionEditor {
     var verifiedPickerAccess: () -> Bool = { false }
 
     func canOpenPicker(unblockOnSave: Bool = false) -> Bool {
-        guard recoverIfNeeded() else { return false }
+        guard !screenTime.isCheckingBlocks, recoverIfNeeded() else { return false }
         return timers.withLock { canEdit(at: timers.now, unblockOnSave: unblockOnSave) } == true
     }
 
@@ -27,26 +27,7 @@ struct MainSelectionEditor {
         guard let pending = scheduleService.pendingEdits else { return true }
         var stopped: [String] = []
         let recovered = try? timers.withLock {
-            try pending.recoverGroup(in: timers.sharedStore, screenTime: screenTime, at: timers.now) { id in
-                let name = timers.clearStoredGroupTimer(groupId: id) ?? SharedConstants.groupTimedUnblockActivityName(for: id)
-                stopped.append(name)
-            }
-            guard scheduleService.recoverPendingEdits(screenTimeService: screenTime) else { return false }
-            guard let edit = try pending.selection.read() else { return true }
-            let reader = ModelContext(pending.container)
-            let current = try SelectionConstraint(in: reader)
-            guard current == edit.target else {
-                pending.selection.clear()
-                return true
-            }
-            let now = timers.now
-            let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
-            try scheduleService.saveSelection(
-                current, schedules: schedules, in: reader,
-                screenTimeService: screenTime, at: now, correcting: edit.release?.activations ?? [:]
-            )
-            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now, through: edit.date) else { return false }
-            pending.selection.clear()
+            try pending.recover(screenTime: screenTime, timers: timers, scheduleService: scheduleService, stopped: &stopped)
             return true
         }
         if !stopped.isEmpty { timers.stopMonitoring(activityNames: stopped) }
@@ -76,11 +57,13 @@ struct MainSelectionEditor {
 
     private func apply(_ new: SelectionConstraint, main: SelectedApps?, settings: Settings, unblockOnSave: Bool) -> Bool {
         let old = SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
-        guard recoverIfNeeded() else { return false }
+        guard !screenTime.isCheckingBlocks else { return false }
         guard new != old else { return true }
         var stopped: [String] = []
         var disabled: [BlockSchedule] = []
-        let saved = timers.withLock {
+        let saved = try? timers.withLock {
+            _ = try timers.sharedStore.selectionForEdit(
+                in: scheduleService.pendingEdits?.container, pendingEdits: scheduleService.pendingEdits, screenTime: screenTime)
             let now = timers.now
             let timer = timers.activeStoredMainTimer(at: now)
             if timer == nil, timers.isMainUnblockActive {
@@ -143,8 +126,11 @@ struct MainSelectionEditor {
                 return false
             }
 
-            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now) else { return false }
-            recovery?.clear()
+            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now) else {
+                screenTime.isCheckingBlocks = true
+                return false
+            }
+            if recovery?.clear() == false { screenTime.isCheckingBlocks = true }
             return true
         }
         if !disabled.isEmpty { scheduleService.stopAllMonitoring(disabled) }
@@ -156,7 +142,7 @@ struct MainSelectionEditor {
         from old: SelectionConstraint, to new: SelectionConstraint, duringMainBreak: Bool, at date: Date
     ) -> ShieldPlan {
         let added = new.selection.subtracting(old.selection)
-        let domains = new.domains.subtracting(old.domains)
+        let domains = new.domains.subtracting(old.savedDomains)
         let removed = old.selection.subtracting(new.selection)
         guard !added.isEmpty || !domains.isEmpty, duringMainBreak || !removed.isEmpty else { return ShieldPlan() }
 
@@ -191,7 +177,7 @@ struct SelectionEdit: Codable {
     let release: Release?
 
     func finish(
-        screenTime: ScreenTimeService, timers: TimedUnblockService, stopped: inout [String], at now: Date,
+        screenTime: any ScreenTimeProviding, timers: TimedUnblockService, stopped: inout [String], at now: Date,
         through cutoff: Date = .distantFuture
     ) -> Bool {
         if let release {
@@ -201,7 +187,7 @@ struct SelectionEdit: Codable {
                 manual.clearBlockAllOwnedAppDeletion(at: date)
             }
             timers.sharedStore.saveManualBlockState(manual)
-            stopped += cutoff == .distantFuture ? timers.clearStoredTimers() : timers.clearStoredTimers(matching: release.timers)
+            stopped += cutoff == .distantFuture ? timers.clearStoredTimers() : timers.clearStoredTimers(matching: release)
             return screenTime.reconcile(at: now)
         }
         if let timer = timers.activeStoredMainTimer(at: now), timer.effectiveStartDate <= cutoff {

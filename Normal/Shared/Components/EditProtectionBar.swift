@@ -17,7 +17,8 @@ struct EditAccess: DynamicProperty {
     }
 
     var wrappedValue: EditProtectionState {
-        editSessionService.access(
+        if screenTimeService.isCheckingBlocks, purpose != .addingGlobalKey || Key.hasUsableGlobalKey(in: keys) { return .checkingBlocks }
+        return editSessionService.access(
             mode: allSettings.unwrapped.editProtectionMode,
             keys: keys,
             activeShieldCount: screenTimeService.activeShieldCount(),
@@ -50,6 +51,7 @@ extension EnvironmentValues {
 }
 
 struct EditUnblockHostModifier: ViewModifier {
+    @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(EditSessionService.self) private var editSessionService
     @Query private var allSettings: [Settings]
 
@@ -79,6 +81,12 @@ struct EditUnblockHostModifier: ViewModifier {
                         EditUnblockDurationSheet(grant: grant)
                     }
             }
+            .onChange(of: screenTimeService.isCheckingBlocks) { _, checking in
+                guard checking else { return }
+                pendingDurationGrant = nil
+                durationGrant = nil
+                authAction = nil
+            }
             .onChange(of: isKeySheetPresented) { _, presented in
                 guard !presented, let grant = pendingDurationGrant else { return }
                 pendingDurationGrant = nil
@@ -94,7 +102,7 @@ struct EditUnblockHostModifier: ViewModifier {
     }
 
     private func completeUnblock(_ proof: KeyProof) {
-        guard let grant = EditUnblockGrant(proof: proof) else { return }
+        guard !screenTimeService.isCheckingBlocks, let grant = EditUnblockGrant(proof: proof) else { return }
         if let duration = settings.resolvedEditDefaultDuration {
             BlockActions.unblockEditing(for: .timed(duration), grant: grant, editSessionService: editSessionService)
         } else if isKeySheetPresented {
@@ -200,6 +208,8 @@ extension View {
             switch state {
             case .sessionActive(let endDate):
                 ActiveEditSessionBarContent(endDate: endDate)
+            case .checkingBlocks:
+                FooterMessage(text: BlockedMessage.checking)
             case .requiresKey:
                 BlockedKeyBarContent()
             case .requiresUnblockAll:

@@ -8,8 +8,8 @@ struct ModelEdits {
     let hasEditAccess: () -> Bool
 
     private func perform(_ change: () -> Void) -> Bool {
-        let saved = timers.withRecoveredState {
-            guard screenTime.reconcile(at: timers.now), hasEditAccess() else { return false }
+        let saved = timers.withLock {
+            guard timers.canEdit(screenTime: screenTime, at: timers.now, hasEditAccess: hasEditAccess) else { return false }
             change()
             return true
         }
@@ -18,7 +18,13 @@ struct ModelEdits {
     }
 
     func insert(_ key: Key) -> Bool {
-        perform { context.insert(key) }
+        if key.isGlobal, let keys = try? context.fetch(FetchDescriptor<Key>()),
+            !Key.hasUsableGlobalKey(in: keys), hasEditAccess()
+        {
+            context.insert(key)
+            return true
+        }
+        return perform { context.insert(key) }
     }
 
     func rename(_ key: Key, to name: String) -> Bool {

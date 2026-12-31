@@ -24,6 +24,7 @@ struct LocationPickerSheet: View {
     @State private var keyUpdateFailed = false
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
+        if editState == .checkingBlocks { return BlockedMessage.checking }
         if editState.isBlocked {
             return editState == .requiresKey ? "Unblock editing to delete keys." : BlockedMessage.deleteKeys
         }
