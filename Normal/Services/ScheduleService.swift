@@ -117,12 +117,15 @@ final class ScheduleService {
             activityCenter.stopMonitoring(stale.map { DeviceActivityName($0) })
         }
         let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
-        var missingMonitor = false
         for schedule in schedules where schedule.isEnabled && !isRegistered(schedule) {
-            if (try? sync(schedule)) == nil { missingMonitor = true }
+            try? sync(schedule)
         }
-        needsMonitoringRetry = missingMonitor && !heartbeatActive
+        checkMonitoringCoverage(schedules, heartbeatActive: heartbeatActive)
         return true
+    }
+
+    private func checkMonitoringCoverage(_ schedules: [BlockSchedule], heartbeatActive: Bool) {
+        needsMonitoringRetry = !heartbeatActive && schedules.contains { $0.isEnabled && !isRegistered($0) }
     }
 
     @discardableResult
@@ -257,7 +260,8 @@ final class ScheduleService {
             if staged, pendingEdits?.schedule.clear() == false { screenTimeService.isCheckingBlocks = true }
         }
         activityCenter.stopMonitoring([activity])
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        checkMonitoringCoverage(remaining, heartbeatActive: heartbeatActive)
     }
 
     func update(
@@ -404,7 +408,8 @@ final class ScheduleService {
             syncAllToSharedStore(allSchedules, activating: activated)
             if staged, pendingEdits?.schedule.clear() == false { screenTimeService.isCheckingBlocks = true }
         }
-        activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        let heartbeatActive = activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
+        defer { checkMonitoringCoverage(allSchedules, heartbeatActive: heartbeatActive) }
         try sync(schedule)
     }
 

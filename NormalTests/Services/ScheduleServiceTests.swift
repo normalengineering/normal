@@ -144,6 +144,14 @@ struct ScheduleServiceTests {
             try service.toggleEnabled(schedule, allSchedules: [schedule], screenTimeService: FakeScreenTimeService(), hasEditAccess: { true })
         }
         #expect(store.schedules.first?.isEnabled == true)
+        #expect(service.needsMonitoringRetry)
+
+        activity.startError = nil
+        activity.activityLimit = 1
+        service.registerAll([schedule], selection: emptySelection, screenTimeService: FakeScreenTimeService())
+
+        #expect(activity.monitoredActivityNames == [heartbeatName])
+        #expect(!service.needsMonitoringRetry)
     }
 
     @Test func registrationSharesEnabledSchedulesWithTheMonitor() {
