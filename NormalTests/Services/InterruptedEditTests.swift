@@ -398,11 +398,16 @@ struct InterruptedEditTests {
         #expect(next.blocked == expected)
     }
 
-    @Test func aNewGroupSaveCannotReplaceAnUnfinishedEdit() throws {
-        defer { try? FileManager.default.removeItem(at: directory) }
+    private func interruptedGroupEdit() throws -> (AppGroup, BlockingHarness) {
         let group = try groupOnBreak()
         let next = relaunchSnapshot()
         try h.editGroup(group, apps: [1])
+        return (group, next)
+    }
+
+    @Test func aNewGroupSaveCannotReplaceAnUnfinishedEdit() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (group, next) = try interruptedGroupEdit()
         next.passTime(to: h.at(9, 10))
 
         let saved = BlockActions.saveGroupSelection(
@@ -418,9 +423,7 @@ struct InterruptedEditTests {
 
     @Test func recoveryCannotRestoreABreakAfterEmergencyUnblock() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let group = try groupOnBreak()
-        let next = relaunchSnapshot()
-        try h.editGroup(group, apps: [1])
+        let (group, next) = try interruptedGroupEdit()
 
         next.passTime(to: h.at(9, 8))
         try verifyEmergencyUseSurvivesCleanupFailure(next)
@@ -484,11 +487,42 @@ struct InterruptedEditTests {
         #expect(!next.activity.monitoredActivityNames.contains(name))
     }
 
+    @Test func failedRecoveryKeepsTheExpiredBreakUntilItsBlockReturns() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (group, next) = try interruptedGroupEdit()
+        let monitor = SharedConstants.groupTimedUnblockActivityName(for: group.id)
+        next.passTime(to: h.at(9, 31))
+        let unavailable = FakeScreenTimeService()
+        unavailable.reconcileResult = false
+
+        let unblocked = BlockActions.emergencyUnblock(
+            schedules: next.schedules, screenTimeService: unavailable, timedUnblockService: next.timedUnblock,
+            scheduleService: next.scheduleService, usageLimitService: next.usageLimits, recordUse: {}
+        )
+
+        #expect(!unblocked)
+        #expect(next.store.findTimedUnblock(activityName: monitor) != nil)
+        #expect(next.activity.monitoredActivityNames.contains(monitor))
+    }
+
+    @Test func recoveryStopsTheExpiredMonitorAfterTheEditedBreakWasSaved() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (group, next) = try interruptedGroupEdit()
+        next.store.manualBlockState = h.store.manualBlockState
+        next.store.timedUnblocks = h.store.timedUnblocks
+        let monitor = SharedConstants.groupTimedUnblockActivityName(for: group.id)
+        try #require(next.activity.monitoredActivityNames.contains(monitor))
+
+        next.passTime(to: h.at(9, 31))
+        next.blockGroup(next.group([2]))
+
+        #expect(!next.activity.monitoredActivityNames.contains(monitor))
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
     @Test func recoveringAnExpiredGroupEditKeepsTheNewBreakAndItsMonitor() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
-        let group = try groupOnBreak()
-        let next = relaunchSnapshot()
-        try h.editGroup(group, apps: [1])
+        let (group, next) = try interruptedGroupEdit()
         h.passTime(to: h.at(9, 9))
         h.blockGroup(group)
         h.passTime(to: h.at(9, 10))
