@@ -289,7 +289,11 @@ struct InterruptedEditTests {
         case .olderWriter:
             next.store.schedules[0].pendingUnblockID = nil
         case .differentActivation:
-            next.store.schedules[0].pendingUnblockID = UUID()
+            let lunch = try #require(h.schedules.first)
+            try h.toggle(lunch)
+            let reenabled = relaunchSnapshot(copyPublishedRule: true, folder: "reenabled")
+            try h.toggle(lunch)
+            next.store.schedules = reenabled.store.schedules
         case .damagedFile:
             try Data().write(to: directory.appending(path: "relaunch/shared/pending-unblock-start.plist"))
         }
@@ -303,8 +307,12 @@ struct InterruptedEditTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try interruptedTimedUnblock(duringBreak: true).next
         next.store.manualBlockState = h.store.manualBlockState
-        next.passTime(to: h.at(11))
+        next.passTime(to: h.at(10, 30))
+        try withoutCleanup {
+            #expect(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+        }
         let timer = try #require(next.store.timedUnblocks.first)
+        next.passTime(to: h.at(11))
         func unblockAll() throws {
             try BlockActions.unblockOrphanedShields(
                 proof: KeyProof(keyGroupID: nil), settings: next.settings,
@@ -315,6 +323,8 @@ struct InterruptedEditTests {
             #expect(!next.screenTime.reconcile())
             #expect(throws: BlockActionError.reconciliationFailed) { try unblockAll() }
             #expect(next.store.timedUnblocks == [timer])
+            #expect(next.timedUnblock.mainUnblockEndDate == timer.endDate)
+            #expect(next.activity.monitoredActivityNames.contains(timer.activityName))
         }
 
         try unblockAll()
@@ -340,7 +350,7 @@ struct InterruptedEditTests {
     }
 
     enum Rollback: CaseIterable {
-        case clockOnly, manualHistory, scheduleList
+        case clockOnly, previousDayWindow, manualHistory, scheduleList
     }
 
     @Test(arguments: Rollback.allCases)
@@ -349,8 +359,8 @@ struct InterruptedEditTests {
         let (next, previous) = try interruptedTimedUnblock()
         next.store.manualBlockState = h.store.manualBlockState
         switch rollback {
-        case .clockOnly:
-            next.wake(at: h.at(11))
+        case .clockOnly, .previousDayWindow:
+            next.wake(at: rollback == .clockOnly ? h.at(11) : h.at(11, 5, dayOffset: -1))
             try #require(next.blocked == next.apps(2))
         case .manualHistory, .scheduleList:
             next.wake(at: h.at(11, 30))
@@ -734,8 +744,8 @@ struct InterruptedEditTests {
         try container.mainContext.save()
     }
 
-    private func relaunchSnapshot(copyPublishedRule: Bool = false) -> BlockingHarness {
-        let snapshot = directory.appending(path: "relaunch")
+    private func relaunchSnapshot(copyPublishedRule: Bool = false, folder: String = "relaunch") -> BlockingHarness {
+        let snapshot = directory.appending(path: folder)
         let pending = PendingEdits(container: container, directory: snapshot)
         let next = BlockingHarness(mainApps: [], pendingEdits: pending)
         next.main.selection = h.main.selection
