@@ -178,8 +178,13 @@ extension TimedUnblockService {
         id: UUID, previous: GroupItems?, target: SelectionConstraint?, screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool, commit: () throws -> Void
     ) -> Bool {
+        guard !screenTimeService.isCheckingBlocks else { return false }
         var stopped: String?
-        let saved = try? withRecoveredState {
+        let saved = try? withLock {
+            if let pendingEdits, (try? pendingEdits.hasPendingChanges) != false {
+                screenTimeService.isCheckingBlocks = true
+                return false
+            }
             let now = self.now
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return false }
             let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, permanentUnblocks: permanentUnblocks, at: now)
@@ -188,12 +193,15 @@ extension TimedUnblockService {
             do {
                 try commit()
             } catch {
-                pending?.clear()
+                if pending?.clear() == false { screenTimeService.isCheckingBlocks = true }
                 throw error
             }
             edit.apply(to: sharedStore, at: now) { stopped = clearStoredGroupTimer(groupId: $0) }
-            guard screenTimeService.reconcile(at: now) else { return false }
-            pending?.clear()
+            guard screenTimeService.reconcile(at: now) else {
+                if pending != nil { screenTimeService.isCheckingBlocks = true }
+                return false
+            }
+            if pending?.clear() == false { screenTimeService.isCheckingBlocks = true }
             return true
         }
         if let stopped { stopMonitoring(activityNames: [stopped]) }

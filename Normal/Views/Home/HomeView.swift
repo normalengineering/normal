@@ -48,11 +48,21 @@ struct HomeView: View {
                         onBlock: { blockMain(mainSelection) },
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
-                    BlockStatusView(mainSelection: mainSelection)
+                    if !screenTimeService.isCheckingBlocks {
+                        BlockStatusView(mainSelection: mainSelection)
+                    }
                 } else if !hasSelection {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
+                    }
+                }
+                if screenTimeService.isCheckingBlocks {
+                    Section("Status") {
+                        HStack {
+                            ProgressView()
+                            Text(BlockedMessage.checking)
+                        }
                     }
                 }
                 if hasOrphanedShields {
@@ -67,14 +77,13 @@ struct HomeView: View {
                 }
             }
             .activeEditSessionBar()
-            .protectedAction($authAction, defaultKeyType: settings.defaultKeyType)
+            .protectedAction($authAction, alert: $unblockAlert, defaultKeyType: settings.defaultKeyType)
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { timing in
                     recordUnblockForReview()
                     unblockAlert = UnblockAlert(timing)
                 }
             }
-            .unblockAlert($unblockAlert)
             .navigationTitle("Home")
             .settingsToolbar()
         }

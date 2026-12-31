@@ -96,7 +96,7 @@ struct OutOfSyncScheduleTests {
     }
 
     @Test(arguments: RecoveryAction.allCases)
-    func interruptedRepairRestoresTheManualBlockWhenSchedulesAreNextSaved(action: RecoveryAction) throws {
+    func interruptedRepairRestoresTheManualBlockBeforeAnotherScheduleChange(action: RecoveryAction) throws {
         let h = BlockingHarness(mainApps: [1, 2])
         let evening = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)
         let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
@@ -110,27 +110,34 @@ struct OutOfSyncScheduleTests {
         let container = try InMemoryModelContainer.make(storing: h.main, lunch, evening)
         defer { withExtendedLifetime(container) {} }
 
-        switch action {
-        case .foreground:
-            h.openApp(at: h.at(9, 11))
-        case .rename:
-            let original = lunch.name
-            #expect(throws: ScheduleRegistrationError.editingBlocked) {
+        let original = lunch.name
+        func change() throws {
+            switch action {
+            case .foreground: break
+            case .rename:
                 try h.scheduleService.update(
                     lunch, allSchedules: h.schedules, screenTimeService: h.screenTime,
                     hasEditAccess: { h.screenTime.activeShieldCount() == 0 },
                     edit: { $0.name = "Midday" }
                 )
+            case .delete: try h.delete(lunch)
+            case .reenable: try h.toggle(lunch)
+            case .editAnotherSchedule: try h.update(evening) { $0.name = "Dinner" }
             }
+        }
+
+        if action != .foreground {
+            #expect(throws: ScheduleRegistrationError.storageUnavailable) { try change() }
+            #expect(h.blocked.isEmpty)
+        }
+        try #require(h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock))
+        if action == .rename {
+            #expect(throws: ScheduleRegistrationError.editingBlocked) { try change() }
             #expect(lunch.name == original)
-        case .delete:
-            try h.delete(lunch)
-        case .reenable:
-            h.passTime(to: h.at(13))
-            try h.toggle(lunch)
-            #expect(lunch.isEnabled)
-        case .editAnotherSchedule:
-            try h.update(evening) { $0.name = "Dinner" }
+        } else {
+            if action == .reenable { h.passTime(to: h.at(13)) }
+            try change()
+            if action == .reenable { #expect(lunch.isEnabled) }
         }
 
         #expect(h.blocked == h.apps(1))
@@ -147,8 +154,10 @@ struct OutOfSyncScheduleTests {
         lunch.isEnabled = false
         let container = try InMemoryModelContainer.make(storing: h.main, h.settings, lunch)
         defer { withExtendedLifetime(container) {} }
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) { try h.delete(lunch) }
+        #expect(h.blocked.isEmpty)
+        try #require(h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock))
         try h.delete(lunch)
-
         #expect(h.blocked == h.apps(1))
     }
 

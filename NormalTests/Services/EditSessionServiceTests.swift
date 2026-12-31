@@ -260,6 +260,32 @@ struct EditSessionServiceTests {
         #expect(EditSessionService(defaults: defaults).state == expected)
     }
 
+    @Test(arguments: [true, false])
+    func verificationReportsAnUnavailableBlockState(missingLock: Bool) throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness()
+        h.settings.editProtectionMode = .requireKey
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        let screenTime = FakeScreenTimeService()
+        var failed = false
+        let pending = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: screenTime, timers: h.timedUnblock
+            ) { failed = true })
+        if missingLock {
+            h.store.lockURL = nil
+        } else {
+            screenTime.reconcileResult = false
+        }
+
+        pending.run(with: KeyProof(keyGroupID: nil))
+
+        #expect(failed)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+    }
+
     @Test func aBlockStartingDuringKeyVerificationPreventsChangingToUnblockAll() throws {
         let (service, suite, defaults, _, _, _) = try makeService()
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -270,7 +296,9 @@ struct EditSessionServiceTests {
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
         func request() throws -> ProtectedAction {
             try #require(
-                service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock))
+                service.requestModeChange(to: .unblockAll, settings: h.settings, keys: keys, screenTime: h.screenTime, timers: h.timedUnblock) {
+                    Issue.record("A new block already has its own explanation")
+                })
         }
 
         let pending = try request()
@@ -278,10 +306,31 @@ struct EditSessionServiceTests {
         pending.run(with: KeyProof(keyGroupID: nil))
         try #require(h.settings.editProtectionMode == .requireKey)
 
-        h.wake(at: h.at(10))
+        h.passTime(to: h.at(10))
         try request().run(with: KeyProof(keyGroupID: nil))
         let saved = try #require(ModelContext(container).fetch(FetchDescriptor<Settings>()).first)
         #expect(saved.editProtectionMode == .unblockAll)
+    }
+
+    @Test func aBlockThatEndsDuringVerificationDoesNotDiscardTheKey() throws {
+        let (service, suite, defaults, _, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let h = BlockingHarness(mainApps: [1])
+        h.settings.editProtectionMode = .requireKey
+        let container = try InMemoryModelContainer.make(storing: h.settings)
+        try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
+        let pending = try #require(
+            service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")],
+                screenTime: h.screenTime, timers: h.timedUnblock))
+
+        h.wake(at: h.at(9))
+        try #require(h.blocked == h.apps(1))
+        h.passTime(to: h.at(10))
+        pending.run(with: KeyProof(keyGroupID: nil))
+
+        #expect(h.blocked.isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .unblockAll)
     }
 
     @Test func anEditSessionCannotLowerProtectionAsABlockStarts() throws {

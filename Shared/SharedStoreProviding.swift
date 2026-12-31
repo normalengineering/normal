@@ -2,9 +2,8 @@ import Foundation
 
 nonisolated protocol SharedStoreProviding: Sendable {
     var lockURL: URL? { get }
-    func loadTimedUnblocks() -> [TimedUnblockDTO]
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO]
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO])
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO?
     func saveSchedules(_ dtos: [ScheduleDTO])
     func loadSchedules() -> [ScheduleDTO]
     func isScheduleOverrideActive() -> Bool
@@ -36,6 +35,16 @@ nonisolated protocol SharedStoreProviding: Sendable {
 }
 
 nonisolated extension SharedStoreProviding {
+    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+        let timers = loadStoredTimedUnblocks()
+        guard !timers.isEmpty else { return [] }
+        return TimerCorrection.applying(loadManualBlockState()?.correctedTimers, to: timers)
+    }
+
+    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
+        loadTimedUnblocks().first { $0.activityName == activityName }
+    }
+
     var widgetTimelineState: (timers: [TimedUnblockDTO], statuses: [String: WidgetBlockStatus]) {
         (loadTimedUnblocks(), loadWidgetBlockStatuses())
     }
