@@ -22,7 +22,8 @@ struct InterruptedEditTests {
         try container.mainContext.save()
     }
 
-    @Test func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch() throws {
+    @Test(arguments: [false, true])
+    func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch(schedulePublished: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let lunch = try h.addSchedule([1], from: (9, 0), minutes: 15, block: false, timed: false)
         try persist(lunch)
@@ -31,6 +32,7 @@ struct InterruptedEditTests {
         try #require(h.blocked.isEmpty)
         let next = relaunchSnapshot()
         try h.toggle(lunch)
+        if schedulePublished { next.store.schedules = h.store.schedules }
 
         try reopen(next, at: h.at(10, 5))
 
@@ -41,6 +43,30 @@ struct InterruptedEditTests {
         next.blockGroup(next.group([1]))
         next.wake(at: h.at(9, dayOffset: 1))
         #expect(next.blocked == next.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func aTimedUnblockEnabledMidWindowCannotReviveAnOlderUnblock(schedulePublished: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try h.toggle(lunch)
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.selection = TokenFixtures.selection(apps: [1])
+            $0.isTimed = true
+            $0.isEnabled = true
+            $0.startHour = 10
+        }
+        if schedulePublished { next.store.schedules = h.store.schedules }
+
+        next.passTime(to: h.at(11, 5))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+
+        #expect(next.blocked == next.apps(1, 2))
     }
 
     @Test(arguments: [false, true])
@@ -127,6 +153,105 @@ struct InterruptedEditTests {
 
         try reopen(h, at: h.at(10, dayOffset: 1))
         #expect(h.blocked == h.apps(1))
+    }
+
+    @Test func aPendingDeletionCannotRestoreAnAppRemovedDuringABreak() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.passTime(to: h.at(10, 5))
+
+        try withoutCleanup {
+            #expect(!next.updateMain(apps: [2]))
+        }
+        #expect(next.updateMain(apps: [2]))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+        next.wake(at: h.at(10, 31))
+        #expect(next.blocked.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func aSavedBlockTakesEffectWhileCleanupIsUnavailable(schedulePublished: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        try h.toggle(work)
+        try persist(work)
+        let next = relaunchSnapshot()
+        try h.toggle(work)
+        if schedulePublished {
+            next.store.schedules = h.store.schedules
+            next.store.manualBlockState = h.store.manualBlockState
+        }
+        next.passTime(to: h.at(10))
+
+        try withoutCleanup {
+            #expect(!next.editor.canOpenPicker())
+            #expect(next.blocked == next.apps(1))
+        }
+    }
+
+    @Test func aPendingDeletionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        try persist(work)
+        h.wake(at: h.at(10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try h.delete(work)
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(10, 31))
+        next.passTime(to: h.at(8))
+        try #require(next.blocked == next.apps(1))
+
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        #expect(next.blocked == next.apps(1))
+
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(8, 5))
+        #expect(next.blocked.isEmpty)
+    }
+
+    private func verifyEmergencyUseSurvivesCleanupFailure(_ next: BlockingHarness) throws {
+        try withoutCleanup {
+            var spent = false
+            let unblocked = next.emergencyUnblock { spent = true }
+            #expect(!unblocked)
+            #expect(!spent)
+        }
+    }
+
+    private func withoutCleanup(_ action: () -> Void) throws {
+        let files = FileManager.default
+        let path = directory.appending(path: "relaunch").path
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path) }
+        action()
+    }
+
+    @Test func aCompletedTimedStartStaysAppliedWhenTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 15, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.isTimed = true
+            $0.startHour = 11
+            $0.selection = TokenFixtures.selection(apps: [1])
+        }
+        next.store.schedules = h.store.schedules
+        next.store.manualBlockState = h.store.manualBlockState
+        next.wake(at: h.at(11))
+        try #require(next.blocked == next.apps(2))
+        try reopen(next, at: h.at(10, 30))
+        #expect(next.blocked == next.apps(1, 2))
     }
 
     @Test func anUncommittedDeletionCannotCancelTheNextStart() throws {
@@ -255,7 +380,8 @@ struct InterruptedEditTests {
         #expect(next.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
     }
 
-    @Test func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion() throws {
+    @Test(arguments: [false, true])
+    func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion(cleanupFails: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.blockAllPreventsAppDelete = true
         h.blockAll()
@@ -264,6 +390,13 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(h.updateMain(apps: []))
 
+        if cleanupFails {
+            next.passTime(to: h.at(9, 10))
+            let monitor = SharedConstants.mainTimedUnblockActivityName
+            try #require(next.activity.monitoredActivityNames.contains(monitor))
+            try verifyEmergencyUseSurvivesCleanupFailure(next)
+            #expect(!next.activity.monitoredActivityNames.contains(monitor))
+        }
         try reopen(next, at: h.at(9, 10))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
@@ -291,6 +424,22 @@ struct InterruptedEditTests {
 
         let expected = all ? next.apps() : next.apps(2)
         #expect(next.blocked == expected)
+    }
+
+    @Test func aSavedAppSelectionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+
+        next.passTime(to: h.at(8, 45))
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(9, 31))
+
+        #expect(next.blocked.isEmpty)
     }
 
     @Test func anUncommittedReplacementLeavesTheOriginalBlockIntact() throws {
