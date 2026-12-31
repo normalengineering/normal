@@ -601,7 +601,7 @@ final class TimedUnblockService {
                     expiredIDs.insert(unblock.id)
                 }
             }
-            for id in expiredIDs {
+            for id in expiredIDs where activeUnblocks[id] == nil {
                 scheduleExpirationRetry(id: id)
             }
         }

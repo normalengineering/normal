@@ -363,6 +363,31 @@ struct InterruptedEditTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let reader = TimedUnblockService(
+            activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
+            expirationRetryDelay: .seconds(120), onExpirationAt: { h.screenTime.reconcile(at: $0) }
+        )
+        h.passTime(to: h.at(9).addingTimeInterval(2))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let replacement = try #require(h.timedUnblock.mainUnblockEndDate)
+        let unavailable = FakeScreenTimeService()
+        unavailable.reconcileResult = false
+        h.passTime(to: h.at(9, 15))
+        try #require(!reader.reconcile(screenTimeService: unavailable))
+
+        h.passTime(to: replacement)
+        try await waitForDeadlineChange(reader, from: replacement)
+
+        #expect(!reader.isMainUnblockActive)
+        #expect(h.blocked == h.apps(1))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func anOldDeadlineCannotStopAnotherMonitorBeforeRestrictionsReturn() async throws {
         let h = BlockingHarness()
         h.blockAll()
