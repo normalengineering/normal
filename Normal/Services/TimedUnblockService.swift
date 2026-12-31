@@ -150,7 +150,8 @@ final class TimedUnblockService {
         commit: () -> Void,
         updateTimer: (Date) -> GroupTimerUpdate
     ) -> Bool {
-        let result: GroupTimerUpdate? = withRecoveredState {
+        guard !screenTimeService.isCheckingBlocks else { return false }
+        let result: GroupTimerUpdate? = withLock {
             let now = clock()
             guard screenTimeService.reconcile(at: now), hasEditAccess() else { return .failed }
             let update = updateTimer(now)

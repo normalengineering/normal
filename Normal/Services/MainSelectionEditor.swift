@@ -11,7 +11,7 @@ struct MainSelectionEditor {
     let hasEditAccess: () -> Bool
 
     func canOpenPicker() -> Bool {
-        guard recoverIfNeeded() else { return false }
+        guard !screenTime.isCheckingBlocks, recoverIfNeeded() else { return false }
         return timers.withLock { canEdit(at: timers.now) } == true
     }
 
@@ -56,11 +56,12 @@ struct MainSelectionEditor {
 
     private func apply(_ new: SelectionConstraint, main: SelectedApps?, settings: Settings) -> Bool {
         let old = SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
-        guard recoverIfNeeded() else { return false }
+        guard !screenTime.isCheckingBlocks else { return false }
         guard new != old else { return true }
         var stopped: [String] = []
         var disabled: [BlockSchedule] = []
-        let saved = timers.withLock {
+        let saved = try? timers.withLock {
+            _ = try scheduleService.selectionForEdit(in: scheduleService.pendingEdits?.container, screenTime: screenTime)
             let now = timers.now
             let addingWebsites = new.onlyAddsWebsites(to: old)
             let canSave = addingWebsites ? screenTime.reconcile(at: now) : canEdit(at: now)
@@ -104,8 +105,11 @@ struct MainSelectionEditor {
                 return false
             }
 
-            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now) else { return false }
-            recovery?.clear()
+            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now) else {
+                screenTime.isCheckingBlocks = true
+                return false
+            }
+            if recovery?.clear() == false { screenTime.isCheckingBlocks = true }
             return true
         }
         if !disabled.isEmpty { scheduleService.stopAllMonitoring(disabled) }

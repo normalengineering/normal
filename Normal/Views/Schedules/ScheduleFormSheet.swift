@@ -117,9 +117,7 @@ struct ScheduleFormSheet: View {
                             available: displayedDomains,
                             selected: $customDomains,
                             isEditable: !isReadOnly,
-                            disabledMessage: editState == .requiresKey
-                                ? "Unblock editing to change websites."
-                                : (editState.isBlocked ? BlockedMessage.customDomains : BlockedMessage.noGlobalKeyForSchedules)
+                            disabledMessage: BlockedMessage.websites(editState, missingKey: BlockedMessage.noGlobalKeyForSchedules)
                         )
                     }
                 }
@@ -131,6 +129,9 @@ struct ScheduleFormSheet: View {
                 if !isNew, !isReadOnly {
                     deleteSection.disabled(!hasGlobalKey)
                 }
+            }
+            .onChange(of: existing?.isEnabled) { _, enabled in
+                if enabled == false { isEnabled = false }
             }
             .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
