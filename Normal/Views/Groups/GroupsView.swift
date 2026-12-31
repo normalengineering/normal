@@ -13,6 +13,7 @@ struct GroupsView: View {
     @Query private var allSettings: [Settings]
     @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
+    @State private var editingGroup: AppGroup?
 
     @State private var authAction: ProtectedAction?
     @State private var pendingGroupID: UUID?
@@ -77,6 +78,7 @@ struct GroupsView: View {
                         pendingGroupID: $pendingGroupID,
                         durationGrant: $durationGrant,
                         unblockAlert: $unblockAlert,
+                        editingGroup: $editingGroup,
                         failedRepair: $failedRepairs[group.id]
                     )
                 }, onMove: move
@@ -93,6 +95,9 @@ struct GroupsView: View {
             )
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { unblockAlert = UnblockAlert($0) }
+            }
+            .sheet(item: $editingGroup) { group in
+                GroupFormSheet(existing: group)
             }
         }
     }
