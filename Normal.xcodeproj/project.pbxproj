@@ -87,6 +87,7 @@
 				DailyLimitMonitoring.swift,
 				DataExtension.swift,
 				DomainNormalizer.swift,
+				GroupBlock.swift,
 				ManagedSettingsUtil.swift,
 				PendingUnblockStart.swift,
 				SharedConstants.swift,
@@ -184,6 +185,7 @@
 			membershipExceptions = (
 				DataExtension.swift,
 				DomainNormalizer.swift,
+				GroupBlock.swift,
 				SharedConstants.swift,
 				SharedDTO.swift,
 				SharedFileLock.swift,

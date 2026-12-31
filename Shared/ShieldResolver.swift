@@ -208,6 +208,7 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     var webDomains = ManualLayer<WebDomainToken>()
     var categories = ManualLayer<ActivityCategoryToken>()
     var customDomains = ManualLayer<String>()
+    var groupBlocks: [UUID: GroupBlock]?
     var correctedTimers: [String: TimerCorrection]?
     var appDeletionBlocked: ManualEntry?
     var appDeletionOwnedByBlockAll: Bool?
@@ -217,6 +218,7 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     mutating func blockAll(
         _ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date, inferredFromLegacyUnblock: Bool = false
     ) {
+        groupBlocks = nil
         let baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: inferredFromLegacyUnblock)
         applications.reset(blocking: selection.applicationTokens, baseline: baseline)
         webDomains.reset(blocking: selection.webDomainTokens, baseline: baseline)
@@ -247,6 +249,8 @@ nonisolated struct ManualBlockState: Codable, Equatable {
     }
 
     mutating func unblock(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
+        let released = GroupItems(selection, customDomains: domains)
+        updateGroupItems { $0.subtract(released) }
         set(selection, customDomains: domains, blocked: false, at: date)
     }
 
@@ -348,6 +352,13 @@ nonisolated enum ShieldResolver {
                 claim(for: $0, migratedAt: manual.migratedAt, at: date, calendar: calendar)
             }
             + timedUnblocks.compactMap { claim(for: $0, at: date) }
+
+        var manual = manual
+        if let blocks = manual.groupBlocks {
+            for block in blocks.values.sorted(by: { $0.date < $1.date }) {
+                manual.block(block.direct.selection, customDomains: Array(block.direct.domains), at: block.date)
+            }
+        }
 
         var plan = ShieldPlan()
         plan.applications = resolve(manual.applications, claims, \.selection.applicationTokens)

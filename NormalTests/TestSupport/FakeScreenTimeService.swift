@@ -107,7 +107,7 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return true
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
+    func block(groupID _: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         guard reconcileResult else { return false }
         blockCalled = true
         blockSelection = selection

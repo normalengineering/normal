@@ -192,6 +192,20 @@ nonisolated extension FamilyActivitySelection {
         try PropertyListDecoder().decode(FamilyActivitySelection.self, from: data)
     }
 
+    var isEmpty: Bool {
+        applicationTokens.isEmpty
+            && webDomainTokens.isEmpty
+            && categoryTokens.isEmpty
+    }
+
+    func intersection(_ other: FamilyActivitySelection) -> FamilyActivitySelection {
+        var result = self
+        result.applicationTokens.formIntersection(other.applicationTokens)
+        result.webDomainTokens.formIntersection(other.webDomainTokens)
+        result.categoryTokens.formIntersection(other.categoryTokens)
+        return result
+    }
+
     func union(_ other: FamilyActivitySelection) -> FamilyActivitySelection {
         var merged = self
         merged.applicationTokens.formUnion(other.applicationTokens)

@@ -60,7 +60,7 @@ struct PermanentSchedulePreservationTests {
         #expect(h.blocked == h.apps(2))
 
         h.passTime(to: h.at(9, 5))
-        #expect(h.screenTime.block(selection: TokenFixtures.selection(apps: [1])))
+        h.blockGroup(h.group([1]))
         #expect(h.blocked == h.apps(1, 2))
 
         let permUnblock = try h.addSchedule([1], from: (9, 15), minutes: 15, block: false, timed: false)

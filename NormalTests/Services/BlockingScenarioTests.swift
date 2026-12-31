@@ -333,6 +333,15 @@ struct BlockingScenarioTests {
         #expect(h.blocked == h.apps(1, 2, 3))
     }
 
+    @Test func blockingAGroupAfterTheClockMovesBackOverridesAnEarlierRelease() {
+        let h = BlockingHarness(startingAt: 10)
+        h.unblockAllPermanently()
+        h.passTime(to: h.at(9, 55))
+        h.blockGroup(h.group([1]))
+
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func blockingAGroupDuringTimedUnblockAllAppliesNowAndAfter() throws {
         let h = BlockingHarness()
         h.blockAll()

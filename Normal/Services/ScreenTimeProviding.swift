@@ -21,7 +21,7 @@ protocol ScreenTimeProviding: AnyObject {
         blockAllPreventsAppDelete: Bool
     ) -> Bool
     func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
-    func block(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
+    func block(groupID: UUID, selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func updateMainList(_ edit: SelectionEdit, at date: Date, through cutoff: Date) -> Bool
     func removeAllRestrictions() -> Bool

@@ -148,6 +148,23 @@ struct MainSelectionEditTests {
         #expect(h.blocked.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func blockingAGroupCannotChangeWhichReplacementsInheritBlockAll(permanentRelease: Bool) throws {
+        let h = BlockingHarness(mainApps: [1])
+        h.blockAll()
+        if permanentRelease {
+            try h.addSchedule([1], from: (9, 0), minutes: 15, block: false, timed: false)
+        }
+        h.wake(at: h.at(10))
+        h.blockGroup(h.group([1]))
+        h.passTime(to: h.at(11))
+        try h.unblockAllTimed(.thirtyMinutes)
+
+        try #require(h.updateMain(apps: [2]))
+        h.wake(at: h.at(11, 30))
+        #expect(h.blocked == (permanentRelease ? [] : h.apps(2)))
+    }
+
     @Test func repeatedReplacementsKeepBlockAllThroughTheOriginalDeadline() throws {
         let h = BlockingHarness(mainApps: [1])
         h.blockAll()
