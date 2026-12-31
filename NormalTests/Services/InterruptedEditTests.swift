@@ -375,7 +375,8 @@ struct InterruptedEditTests {
         #expect(next.store.loadWidgetBlockStatuses()[group.id.uuidString] == .partial)
     }
 
-    @Test func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion() throws {
+    @Test(arguments: [false, true])
+    func finishingAnInterruptedRemovalCancelsAnEmptyBreakAndReleasesAppDeletion(cleanupFails: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         h.settings.blockAllPreventsAppDelete = true
         h.blockAll()
@@ -384,6 +385,13 @@ struct InterruptedEditTests {
         let next = relaunchSnapshot()
         try #require(h.updateMain(apps: []))
 
+        if cleanupFails {
+            next.passTime(to: h.at(9, 10))
+            let monitor = SharedConstants.mainTimedUnblockActivityName
+            try #require(next.activity.monitoredActivityNames.contains(monitor))
+            try verifyEmergencyUseSurvivesCleanupFailure(next)
+            #expect(!next.activity.monitoredActivityNames.contains(monitor))
+        }
         try reopen(next, at: h.at(9, 10))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
