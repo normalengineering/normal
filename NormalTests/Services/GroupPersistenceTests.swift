@@ -120,9 +120,7 @@ struct GroupPersistenceTests {
                     group, from: context, timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime, hasEditAccess: { true }))
         }
         try database.stopRejecting()
-        let autosaved = ModelContext(database.container)
-        autosaved.insert(Settings())
-        while autosaved.hasChanges { try await Task.sleep(for: .milliseconds(100)) }
+        try await database.waitForAutosave()
 
         let reader = ModelContext(database.container)
         #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.id) == [group.id])

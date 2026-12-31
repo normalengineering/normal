@@ -30,6 +30,12 @@ struct RejectingModelContainer {
         try run("DROP TRIGGER reject")
     }
 
+    func waitForAutosave() async throws {
+        let context = ModelContext(container)
+        context.insert(Settings())
+        while context.hasChanges { try await Task.sleep(for: .milliseconds(100)) }
+    }
+
     private func run(_ statement: String) throws {
         var database: OpaquePointer?
         defer { sqlite3_close(database) }
