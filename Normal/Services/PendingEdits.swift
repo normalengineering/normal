@@ -44,6 +44,7 @@ struct PendingEdits {
     struct ScheduleEdit: Codable {
         let id: UUID
         let target: ScheduleDTO?
+        private let clearsPriorUnblocks: Bool?
         private let applications: [ApplicationToken: ManualEntry]?
         private let categories: [ActivityCategoryToken: ManualEntry]?
         private let webDomains: [WebDomainToken: ManualEntry]?
@@ -53,6 +54,11 @@ struct PendingEdits {
             guard let manual else { throw ScheduleRegistrationError.storageUnavailable }
             self.id = id
             self.target = target
+            if let target, target.isEnabled == true, let activation = target.activatedAt {
+                clearsPriorUnblocks = target.hasStartedTimedUnblock(at: activation)
+            } else {
+                clearsPriorUnblocks = nil
+            }
             applications = manual.applications.scheduleEntries[id]
             categories = manual.categories.scheduleEntries[id]
             webDomains = manual.webDomains.scheduleEntries[id]
@@ -70,6 +76,7 @@ struct PendingEdits {
             restore(categories, into: &manual.categories)
             restore(webDomains, into: &manual.webDomains)
             restore(customDomains, into: &manual.customDomains)
+            if clearsPriorUnblocks == true { manual.clearScheduleUnblocks(for: id) }
             if target == nil { manual.retireSchedule(id) }
         }
     }
@@ -89,6 +96,7 @@ struct PendingEdits {
             throw ScheduleRegistrationError.storageUnavailable
         }
         var schedules = store.loadSchedules()
+        var alreadyPublished = false
         if let target = edit.target {
             guard let current, current.isEnabled == target.isEnabled, current.hasSameRules(as: target), !main.needsSync(current) else {
                 schedule.clear()
@@ -97,8 +105,7 @@ struct PendingEdits {
             if let published = schedules.first(where: { $0.id == id }), published.isEnabled == target.isEnabled,
                 published.activatedAt == target.activatedAt, published.startsAfter == target.startsAfter, current.hasSameRules(as: published)
             {
-                schedule.clear()
-                return false
+                alreadyPublished = true
             }
         } else if current != nil {
             schedule.clear()
@@ -106,14 +113,18 @@ struct PendingEdits {
         }
 
         if store.loadManualBlockState() == nil, !screenTime.reconcile() { throw ScheduleRegistrationError.storageUnavailable }
-        guard var manual = store.loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
+        guard let saved = store.loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
+        var manual = saved
         edit.restore(into: &manual)
-        store.saveManualBlockState(manual)
-        schedules.removeAll { $0.id == id }
-        if let target = edit.target { schedules.append(target) }
-        store.saveSchedules(schedules)
+        let changed = manual != saved
+        if changed { store.saveManualBlockState(manual) }
+        if !alreadyPublished {
+            schedules.removeAll { $0.id == id }
+            if let target = edit.target { schedules.append(target) }
+            store.saveSchedules(schedules)
+        }
         schedule.clear()
-        return true
+        return changed || !alreadyPublished
     }
 }
 

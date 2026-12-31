@@ -22,7 +22,8 @@ struct InterruptedEditTests {
         try container.mainContext.save()
     }
 
-    @Test func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch() throws {
+    @Test(arguments: [false, true])
+    func aDisabledPermanentUnblockKeepsItsEffectAfterRelaunch(schedulePublished: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let lunch = try h.addSchedule([1], from: (9, 0), minutes: 15, block: false, timed: false)
         try persist(lunch)
@@ -31,6 +32,7 @@ struct InterruptedEditTests {
         try #require(h.blocked.isEmpty)
         let next = relaunchSnapshot()
         try h.toggle(lunch)
+        if schedulePublished { next.store.schedules = h.store.schedules }
 
         try reopen(next, at: h.at(10, 5))
 
@@ -41,6 +43,30 @@ struct InterruptedEditTests {
         next.blockGroup(next.group([1]))
         next.wake(at: h.at(9, dayOffset: 1))
         #expect(next.blocked == next.apps(1))
+    }
+
+    @Test(arguments: [false, true])
+    func aTimedUnblockEnabledMidWindowCannotReviveAnOlderUnblock(schedulePublished: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 60, block: false, timed: false)
+        try persist(lunch)
+        h.wake(at: h.at(10, 5))
+        try h.toggle(lunch)
+        try #require(h.blocked.isEmpty)
+        let next = relaunchSnapshot()
+        try h.update(lunch) {
+            $0.selection = TokenFixtures.selection(apps: [1])
+            $0.isTimed = true
+            $0.isEnabled = true
+            $0.startHour = 10
+        }
+        if schedulePublished { next.store.schedules = h.store.schedules }
+
+        next.passTime(to: h.at(11, 5))
+        try #require(next.scheduleService.recoverPendingEdits(screenTimeService: next.screenTime))
+
+        #expect(next.blocked == next.apps(1, 2))
     }
 
     @Test(arguments: [false, true])
