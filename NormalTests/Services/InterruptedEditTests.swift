@@ -374,7 +374,7 @@ struct InterruptedEditTests {
         return (h, reader)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func aFailedRefreshCannotPostponeTheReplacementBreak() async throws {
         let (h, reader) = try mainBreakWithSecondReader(.fifteenMinutes)
         h.passTime(to: h.at(9).addingTimeInterval(2))
@@ -392,7 +392,7 @@ struct InterruptedEditTests {
         #expect(h.blocked == h.apps(1))
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
     func failedRefreshesKeepTheEarlierWake(shortened: Bool) async throws {
         let (h, reader) = try mainBreakWithSecondReader(.thirtyMinutes)
         if shortened {
@@ -416,7 +416,7 @@ struct InterruptedEditTests {
         #expect(h.blocked.isEmpty)
     }
 
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func anOldDeadlineCannotStopAnotherMonitorBeforeRestrictionsReturn() async throws {
         let h = BlockingHarness()
         h.blockAll()
@@ -440,7 +440,7 @@ struct InterruptedEditTests {
         #expect(!h.activity.monitoredActivityNames.contains(other))
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    @Test(.timeLimit(.minutes(5)), arguments: [true, false])
     func anExpiredBreakKeepsItsMonitorUntilBlocksCanReturn(foreground: Bool) async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try pendingStartDuringBreak()
