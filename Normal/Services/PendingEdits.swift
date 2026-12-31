@@ -78,7 +78,7 @@ struct PendingEdits {
         init(id: UUID, target: ScheduleDTO? = nil, manual: ManualBlockState?) throws {
             guard let manual else { throw ScheduleRegistrationError.storageUnavailable }
             self.id = id
-            self.target = target
+            var target = target
             if let target, target.isEnabled == true, let activation = target.activatedAt {
                 clearsPriorUnblocks = target.hasStartedTimedUnblock(at: activation)
             } else {
@@ -88,14 +88,24 @@ struct PendingEdits {
             categories = manual.categories.scheduleEntries[id]
             webDomains = manual.webDomains.scheduleEntries[id]
             customDomains = manual.customDomains.scheduleEntries[id]
+            func hasUnblock<Token>(_ entries: [Token: ManualEntry]?) -> Bool {
+                entries?.values.contains { !$0.isBlocked } == true
+            }
+            if clearsPriorUnblocks == false, target?.isTimed == true, target?.shouldBlock == false,
+                hasUnblock(applications) || hasUnblock(categories) || hasUnblock(webDomains) || hasUnblock(customDomains)
+            {
+                target?.pendingUnblockID = UUID()
+            }
+            self.target = target
         }
 
-        func restore(into manual: inout ManualBlockState, alreadyPublished: Bool) {
-            let trustPublishedUnblocks = alreadyPublished && target?.isEnabled == true && target?.isTimed == true && target?.shouldBlock == false
+        func restore(into manual: inout ManualBlockState, alreadyPublished: Bool, start: PendingUnblockStart.State?) {
+            let timedUnblock = target?.isEnabled == true && target?.isTimed == true && target?.shouldBlock == false
+            let restoreUnblocks = !timedUnblock || start == .waiting || (!alreadyPublished && target?.pendingUnblockID == nil)
             func restore<Token>(_ entries: [Token: ManualEntry]?, into layer: inout ManualLayer<Token>) {
                 guard let entries else { return }
                 for (token, entry) in entries where entry.scheduleID == id && entry.supersedes(layer.entry(for: token)) {
-                    if trustPublishedUnblocks && !entry.isBlocked { continue }
+                    if !restoreUnblocks && !entry.isBlocked { continue }
                     layer.setScheduleIfNewer(entry, for: [token])
                 }
             }
@@ -103,22 +113,47 @@ struct PendingEdits {
             restore(categories, into: &manual.categories)
             restore(webDomains, into: &manual.webDomains)
             restore(customDomains, into: &manual.customDomains)
-            if clearsPriorUnblocks == true { manual.clearScheduleUnblocks(for: id) }
+            if clearsPriorUnblocks == true || start == .started { manual.clearScheduleUnblocks(for: id) }
             if target == nil { manual.retireSchedule(id) }
         }
     }
 
-    func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
+    func stage(_ edit: ScheduleEdit, in store: any SharedStoreProviding) throws {
+        let id = edit.target?.pendingUnblockID
+        do {
+            if let id { try PendingUnblockStart(id: id).save(in: store) }
+            try schedule.stage(edit)
+        } catch {
+            if let id { PendingUnblockStart.remove(id, in: store) }
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+    }
+
+    @discardableResult
+    func clearSchedule(_ target: ScheduleDTO?, in store: any SharedStoreProviding) -> Bool {
+        guard schedule.clear() else { return false }
+        if let id = target?.pendingUnblockID {
+            var published = store.loadSchedules()
+            if let index = published.firstIndex(where: { $0.pendingUnblockID == id }) {
+                published[index].pendingUnblockID = nil
+                store.saveSchedules(published)
+            }
+            PendingUnblockStart.remove(id, in: store)
+        }
+        return true
+    }
+
+    func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at date: Date) throws -> Bool {
         guard let edit = try schedule.read() else { return false }
-        let applied = try apply(edit, in: store, screenTime: screenTime)
-        guard schedule.clear() else {
+        let applied = try apply(edit, in: store, screenTime: screenTime, at: date)
+        guard clearSchedule(edit.target, in: store) else {
             if applied { _ = screenTime.reconcile() }
             throw ScheduleRegistrationError.storageUnavailable
         }
         return applied
     }
 
-    private func apply(_ edit: ScheduleEdit, in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
+    private func apply(_ edit: ScheduleEdit, in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at date: Date) throws -> Bool {
         let reader = ModelContext(container)
         let id = edit.id
         let query = FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.id == id })
@@ -139,6 +174,7 @@ struct PendingEdits {
             if let published = schedules.first(where: { $0.id == id }), published.isEnabled == target.isEnabled,
                 published.activatedAt == target.activatedAt, published.startsAfter == target.startsAfter, current.hasSameRules(as: published)
             {
+                if target.pendingUnblockID != nil, target.pendingUnblockID != published.pendingUnblockID { return false }
                 alreadyPublished = true
             }
         } else if current != nil {
@@ -147,8 +183,14 @@ struct PendingEdits {
 
         if store.loadManualBlockState() == nil, !screenTime.reconcile() { throw ScheduleRegistrationError.storageUnavailable }
         guard let saved = store.loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
+        let start: PendingUnblockStart.State?
+        do {
+            start = try edit.target.flatMap { try PendingUnblockStart.observe($0, at: date, in: store) }
+        } catch {
+            throw ScheduleRegistrationError.storageUnavailable
+        }
         var manual = saved
-        edit.restore(into: &manual, alreadyPublished: alreadyPublished)
+        edit.restore(into: &manual, alreadyPublished: alreadyPublished, start: start)
         if manual != saved { store.saveManualBlockState(manual) }
         if !alreadyPublished {
             schedules.removeAll { $0.id == id }

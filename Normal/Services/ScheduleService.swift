@@ -29,7 +29,7 @@ final class ScheduleService {
         guard let pendingEdits else { return true }
         let recovered = try? SharedFileLock.withLock(at: sharedStore.lockURL) {
             let now = clock()
-            let recovered = try pendingEdits.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
+            let recovered = try pendingEdits.recoverSchedule(in: sharedStore, screenTime: screenTimeService, at: now)
             let repaired =
                 try repairStaleSchedules
                 && finishInterruptedRepairs(in: pendingEdits.container, screenTimeService: screenTimeService, at: now).repaired
@@ -377,16 +377,18 @@ final class ScheduleService {
                 }
             let kept = preserves ? previous.flatMap { preservedDTO(for: $0, after: schedule) } : nil
             let manual = try kept.map { try sharedStore.preserving($0, at: now) }
-            let activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: !schedule.isTimed && wasEnabled ? now : nil) : nil
+            var activated = activates ? schedule.toDTO(activatedAt: now, startsAfter: !schedule.isTimed && wasEnabled ? now : nil) : nil
             if let pendingEdits, schedule.modelContext != nil, activates || (wasEnabled && !schedule.isEnabled) {
                 guard let target = activated ?? schedule.toDTO(activatedAt: previous?.activatedAt, startsAfter: previous?.startsAfter)
                 else { throw ScheduleRegistrationError.storageUnavailable }
-                try pendingEdits.schedule.stage(.init(id: schedule.id, target: target, manual: manual ?? sharedStore.loadManualBlockState()))
+                let edit = try PendingEdits.ScheduleEdit(id: schedule.id, target: target, manual: manual ?? sharedStore.loadManualBlockState())
+                try pendingEdits.stage(edit, in: sharedStore)
+                if activates { activated = edit.target }
             }
-            try save(schedule.modelContext) { pendingEdits?.schedule.clear() }
+            try save(schedule.modelContext) { pendingEdits?.clearSchedule(activated, in: sharedStore) }
             if let manual { sharedStore.saveManualBlockState(manual) }
             syncAllToSharedStore(allSchedules, activating: activated)
-            pendingEdits?.schedule.clear()
+            pendingEdits?.clearSchedule(activated, in: sharedStore)
         }
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: now)
         try sync(schedule)
@@ -433,7 +435,7 @@ final class ScheduleService {
     ) throws -> Date {
         let applied = try SharedFileLock.withLock(at: sharedStore.lockURL) {
             let now = clock()
-            _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
+            _ = try pendingEdits?.recoverSchedule(in: sharedStore, screenTime: screenTimeService, at: now)
             try changes(now)
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
             return now

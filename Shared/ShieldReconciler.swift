@@ -21,7 +21,7 @@ nonisolated enum ShieldReconciler {
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        let result = SharedFileLock.withLock(at: sharedStore.lockURL) {
+        let result = try? SharedFileLock.withLock(at: sharedStore.lockURL) {
             let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
             let date = now()
@@ -72,8 +72,11 @@ nonisolated enum ShieldReconciler {
                 manual.customDomains.clearMigrationBaseline(at: migration)
             }
             manual.correctedTimers = corrections
-            for schedule in schedules where schedule.hasStartedTimedUnblock(at: date) {
-                manual.clearScheduleUnblocks(for: schedule.id)
+            for schedule in schedules where schedule.isTimed && !schedule.shouldBlock {
+                let start = try PendingUnblockStart.observe(schedule, at: date, in: sharedStore)
+                if start == .started || schedule.hasStartedTimedUnblock(at: date) {
+                    manual.clearScheduleUnblocks(for: schedule.id)
+                }
             }
             update(&manual)
             if manual != saved {
