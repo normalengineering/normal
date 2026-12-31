@@ -25,6 +25,9 @@ struct PendingEdits {
         if matches {
             edit.apply(to: store, at: now, cancel: cancel)
             guard screenTime.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
+            if let timer = edit.timer, timer.endDate <= now, store.findTimedUnblock(activityName: timer.activityName) == nil {
+                cancel(edit.id)
+            }
         }
         guard group.clear() else { throw ScheduleRegistrationError.storageUnavailable }
     }

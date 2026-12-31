@@ -63,8 +63,8 @@ struct GroupEdit: Codable {
         }
         let name = SharedConstants.groupTimedUnblockActivityName(for: id)
         let stored = store.findTimedUnblock(activityName: name)
-        if let timer, timer.endDate > now {
-            if stored == originalTimer, timer != stored { store.upsertTimedUnblock(timer) }
+        if let timer {
+            if timer.endDate > now, stored == originalTimer, timer != stored { store.upsertTimedUnblock(timer) }
         } else if stored == nil || stored == originalTimer {
             cancel(id)
         }
