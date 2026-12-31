@@ -169,13 +169,18 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
     }
 
-    @Test func aSavedBlockTakesEffectWhileCleanupIsUnavailable() throws {
+    @Test(arguments: [false, true])
+    func aSavedBlockTakesEffectWhileCleanupIsUnavailable(schedulePublished: Bool) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
         try h.toggle(work)
         try persist(work)
         let next = relaunchSnapshot()
         try h.toggle(work)
+        if schedulePublished {
+            next.store.schedules = h.store.schedules
+            next.store.manualBlockState = h.store.manualBlockState
+        }
         next.passTime(to: h.at(10))
 
         try withoutCleanup {
