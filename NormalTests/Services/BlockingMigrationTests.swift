@@ -606,7 +606,8 @@ struct BlockingMigrationTests {
 
         if addingWebsite {
             let editor = MainSelectionEditor(
-                screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [mail]
+                screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [mail],
+                hasEditAccess: { true }
             )
             try #require(editor.save(h.main, selection: h.main.selection, domains: ["news.com", "video.com"], settings: h.settings))
         } else {
@@ -662,7 +663,8 @@ struct BlockingMigrationTests {
             }
         }
         let editor = MainSelectionEditor(
-            screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [schedule]
+            screenTime: h.screenTime, timers: h.timedUnblock, scheduleService: h.scheduleService, schedules: [schedule],
+            hasEditAccess: { true }
         )
         let restored = TokenFixtures.selection(apps: apps)
         try #require(editor.save(h.main, selection: restored, domains: [], settings: h.settings))
