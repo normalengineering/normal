@@ -34,6 +34,10 @@ struct FailedSelectionRepair {
     let selection: FamilyActivitySelection
     let domains: [String]
 
+    func matches(_ selection: FamilyActivitySelection, domains: [String], websitesEnabled: Bool) -> Bool {
+        original == SelectionConstraint(selection: selection, customDomains: domains, customDomainsEnabled: websitesEnabled)
+    }
+
     func restored(for current: SelectionConstraint, main: SelectedApps?) -> Self? {
         guard current == original, let main else { return nil }
         return Self(
@@ -159,7 +163,7 @@ struct SelectAppsForGroupSheet: View {
                 failedRepair?.wrappedValue = draft.retry
             case .editing(let source):
                 failedRepair?.wrappedValue = FailedSelectionRepair(
-                    original: source, selection: draft.selection, domains: draft.domains
+                    original: source, selection: draft.selection, domains: filteredDomains
                 )
             case .finished:
                 break

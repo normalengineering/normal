@@ -51,6 +51,10 @@ struct ScheduleCardView: View {
         blockedMessage != nil || needsSync
     }
 
+    private var hasRetry: Bool {
+        failedRepair?.matches(schedule.selection, domains: schedule.customDomains, websitesEnabled: settings.enableCustomDomains) == true
+    }
+
     var body: some View {
         GlassCard {
             header
@@ -59,9 +63,9 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
-                if failedRepair != nil {
-                    InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
-                }
+            }
+            if hasRetry {
+                InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
             }
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
@@ -261,7 +265,7 @@ struct ScheduleCardView: View {
 
     private func openCard() {
         guard repair == nil else { return }
-        if needsSync, blockedMessage == nil {
+        if needsSync || hasRetry, blockedMessage == nil {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {

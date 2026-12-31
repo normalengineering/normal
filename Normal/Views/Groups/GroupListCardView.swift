@@ -65,6 +65,10 @@ struct GroupListCardView: View {
 
     private var needsSync: Bool { blockingError == .groupNeedsUpdate }
 
+    private var hasRetry: Bool {
+        failedRepair?.matches(appGroup.selection, domains: appGroup.customDomains, websitesEnabled: settings.enableCustomDomains) == true
+    }
+
     var body: some View {
         GlassCard {
             header
@@ -73,13 +77,13 @@ struct GroupListCardView: View {
                 Text(blockingError.localizedStringResource)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if needsSync, failedRepair != nil {
-                    InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
-                }
             } else if showsTimedUnblock, let endDate = unblockEndDate, endDate > .now {
                 timedUnblockRow(endDate: endDate)
             } else {
                 actionRow
+            }
+            if hasRetry {
+                InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
             }
         }
         .opacity(needsSync ? DS.Opacity.dim : 1)
@@ -127,7 +131,7 @@ struct GroupListCardView: View {
 
     private func openCard() {
         guard repair == nil else { return }
-        if needsSync, canManage {
+        if needsSync || hasRetry, canManage {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
