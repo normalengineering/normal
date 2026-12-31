@@ -48,11 +48,21 @@ struct HomeView: View {
                         onBlock: { blockMain(mainSelection) },
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
-                    BlockStatusView(mainSelection: mainSelection)
+                    if !screenTimeService.isCheckingBlocks {
+                        BlockStatusView(mainSelection: mainSelection)
+                    }
                 } else if !hasSelection {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
+                    }
+                }
+                if screenTimeService.isCheckingBlocks {
+                    Section("Status") {
+                        HStack {
+                            ProgressView()
+                            Text(BlockedMessage.checking)
+                        }
                     }
                 }
                 if hasOrphanedShields {

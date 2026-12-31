@@ -14,6 +14,10 @@ struct PendingEdits {
         EditFile(url: directory.appending(path: "pending-selection.plist"))
     }
 
+    var hasPendingChanges: Bool {
+        get throws { try schedule.stagedData() != nil || selection.stagedData() != nil }
+    }
+
     func recoverSelection(
         screenTime: any ScreenTimeProviding, timers: TimedUnblockService, scheduleService: ScheduleService, stopped: inout [String]
     ) throws {
@@ -47,11 +51,18 @@ struct PendingEdits {
             }
         }
 
-        func read() throws -> Value? {
+        fileprivate func stagedData() throws -> Data? {
             do {
-                return try PropertyListDecoder().decode(Value.self, from: Data(contentsOf: url))
+                return try Data(contentsOf: url)
             } catch CocoaError.fileReadNoSuchFile {
                 return nil
+            }
+        }
+
+        func read() throws -> Value? {
+            do {
+                guard let data = try stagedData() else { return nil }
+                return try PropertyListDecoder().decode(Value.self, from: data)
             } catch is DecodingError {
                 clear()
                 return nil
