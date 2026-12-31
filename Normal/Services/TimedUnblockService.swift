@@ -126,9 +126,13 @@ final class TimedUnblockService {
         )
     }
 
+    func checkSavedSelection(screenTime: any ScreenTimeProviding) throws {
+        _ = try sharedStore.selectionForEdit(in: pendingEdits?.container, pendingEdits: pendingEdits, screenTime: screenTime)
+    }
+
     func canEdit(screenTime: any ScreenTimeProviding, at date: Date, hasEditAccess: () -> Bool) -> Bool {
         do {
-            _ = try sharedStore.selectionForEdit(in: pendingEdits?.container, pendingEdits: pendingEdits, screenTime: screenTime)
+            try checkSavedSelection(screenTime: screenTime)
             return screenTime.reconcile(at: date) && hasEditAccess()
         } catch {
             return false

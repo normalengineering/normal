@@ -1068,7 +1068,7 @@ struct InterruptedEditTests {
     }
 
     enum StaleEdit: CaseIterable {
-        case addGroupKey, keyAfterDisable, deleteGroup, deleteSchedule
+        case addGroupKey, keyAfterDisable, deleteGroup, deleteSchedule, lowerProtection
     }
 
     @Test(arguments: StaleEdit.allCases)
@@ -1079,8 +1079,10 @@ struct InterruptedEditTests {
         h.blockGroup(group)
         let context = container.mainContext
         context.insert(group)
-        context.insert(Key(name: "Home", type: .qr, rawValue: "HOME"))
-        if action == .keyAfterDisable {
+        let key = Key(name: "Home", type: .qr, rawValue: "HOME")
+        context.insert(key)
+        if action == .lowerProtection { h.settings.editProtectionMode = .requireKey }
+        if action == .keyAfterDisable || action == .lowerProtection {
             h.wake(at: h.at(10))
             try h.update(lunch) { $0.isTimed = false }
             try h.toggle(lunch)
@@ -1100,6 +1102,16 @@ struct InterruptedEditTests {
                     group, from: context, timedUnblockService: h.timedUnblock,
                     screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
                 ))
+        case .lowerProtection:
+            let suite = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let service = EditSessionService(defaults: defaults)
+            service.grantEmergencyAccess()
+            _ = service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [key], screenTime: h.screenTime, timers: h.timedUnblock
+            )
+            #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
         case .deleteSchedule:
             #expect(throws: ScheduleRegistrationError.storageUnavailable) {
                 try h.scheduleService.remove(lunch, remaining: [], screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty })
