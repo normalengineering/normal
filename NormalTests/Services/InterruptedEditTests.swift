@@ -1,3 +1,4 @@
+import DeviceActivity
 import FamilyControls
 import Foundation
 import Observation
@@ -354,6 +355,8 @@ struct InterruptedEditTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try pendingStartDuringBreak()
         let timer = try #require(next.store.timedUnblocks.first)
+        let heartbeat = SharedConstants.reblockHeartbeatActivityName
+        next.activity.stopMonitoring([.init(heartbeat)])
         do {
             let path = directory.appending(path: "relaunch/shared").path
             try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
@@ -375,6 +378,7 @@ struct InterruptedEditTests {
             }
             #expect(!next.timedUnblock.isMainUnblockActive)
             #expect(next.store.timedUnblocks == [timer])
+            #expect(next.activity.monitoredActivityNames.contains(heartbeat))
             #expect(next.activity.monitoredActivityNames.contains(timer.activityName))
         }
 
@@ -382,6 +386,19 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
         #expect(next.store.timedUnblocks.isEmpty)
         #expect(!next.activity.monitoredActivityNames.contains(timer.activityName))
+    }
+
+    @Test func aFailedRefreshClearsTheCountdownForARemovedBreak() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingStartDuringBreak()
+        try #require(next.timedUnblock.isMainUnblockActive)
+        next.store.timedUnblocks = []
+        next.passTime(to: h.at(11))
+
+        try withoutCleanup(in: "relaunch/shared") {
+            try #require(!refresh(next))
+            #expect(!next.timedUnblock.isMainUnblockActive)
+        }
     }
 
     @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {

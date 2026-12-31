@@ -452,14 +452,29 @@ final class TimedUnblockService {
         }
     }
 
+    private enum ExpiryFailure: Error {
+        case refresh, expiredBreak
+    }
+
+    private func withExpiryLock<T>(_ update: () throws -> T) -> T? {
+        do {
+            return try withLock(update)
+        } catch {
+            if case ExpiryFailure.expiredBreak = error {
+                try? activityCenter.ensureHeartbeat()
+            }
+            return nil
+        }
+    }
+
     private func finishExpiry(_ expired: [TimedUnblockDTO], reconciled: Bool) throws {
-        guard reconciled else { throw BlockActionError.reconciliationFailed }
+        guard reconciled else { throw expired.isEmpty ? ExpiryFailure.refresh : ExpiryFailure.expiredBreak }
         sharedStore.removeTimedUnblocks(matching: expired)
     }
 
     private func expire(id: String) {
         _ = prepareSchedules(self)
-        let outcome: (rescheduled: Date?, activeActivityNames: Set<String>)? = try? withLock {
+        let outcome: (rescheduled: Date?, activeActivityNames: Set<String>)? = withExpiryLock {
             let now = clock()
             let matching = sharedStore.loadTimedUnblocks().filter { $0.id == id }
             if let active = matching.first(where: { $0.endDate > now }) {
@@ -540,16 +555,16 @@ final class TimedUnblockService {
     @discardableResult
     func reconcile(screenTimeService: any ScreenTimeProviding) -> Bool {
         let prepared = prepareSchedules(self)
-        let result: (activeToSchedule: [(String, Date)], activeActivityNames: Set<String>)? = try? withLock {
+        let result: (activeToSchedule: [(String, Date)], activeActivityNames: Set<String>)? = withExpiryLock {
             let now = clock()
-            let expired = sharedStore.loadTimedUnblocks().filter { $0.endDate <= now }
-            try finishExpiry(expired, reconciled: screenTimeService.reconcile(at: now))
-            let stored = sharedStore.loadTimedUnblocks()
-            let storedIDs = Set(stored.map(\.id))
-            for staleID in Array(activeUnblocks.keys) where !storedIDs.contains(staleID) {
+            let timers = sharedStore.loadTimedUnblocks()
+            let activeIDs = Set(timers.lazy.filter { $0.endDate > now }.map(\.id))
+            for staleID in Array(activeUnblocks.keys) where !activeIDs.contains(staleID) {
                 cancelExpiration(id: staleID)
                 activeUnblocks.removeValue(forKey: staleID)
             }
+            try finishExpiry(timers.filter { $0.endDate <= now }, reconciled: screenTimeService.reconcile(at: now))
+            let stored = sharedStore.loadTimedUnblocks()
             var toSchedule: [(String, Date)] = []
             for unblock in stored where unblock.endDate > now {
                 activeUnblocks[unblock.id] = unblock.endDate
