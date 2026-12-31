@@ -14,6 +14,26 @@ struct PendingEdits {
         EditFile(url: directory.appending(path: "pending-selection.plist"))
     }
 
+    func recoverSelection(
+        screenTime: any ScreenTimeProviding, timers: TimedUnblockService, scheduleService: ScheduleService, stopped: inout [String]
+    ) throws {
+        guard let edit = try selection.read() else { return }
+        let reader = ModelContext(container)
+        let current = try SelectionConstraint(in: reader)
+        if current == edit.target {
+            let now = timers.now
+            let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
+            try scheduleService.saveSelection(
+                current, schedules: schedules, in: reader,
+                screenTimeService: screenTime, at: now
+            )
+            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now, through: edit.date) else {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+        }
+        guard selection.clear() else { throw ScheduleRegistrationError.storageUnavailable }
+    }
+
     struct EditFile<Value: Codable> {
         let url: URL
 

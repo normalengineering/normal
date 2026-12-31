@@ -203,17 +203,21 @@ struct InterruptedEditTests {
         next.passTime(to: h.at(8))
         try #require(next.blocked == next.apps(1))
 
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        #expect(next.blocked == next.apps(1))
+
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(8, 5))
+        #expect(next.blocked.isEmpty)
+    }
+
+    private func verifyEmergencyUseSurvivesCleanupFailure(_ next: BlockingHarness) throws {
         try withoutCleanup {
             var spent = false
             let unblocked = next.emergencyUnblock { spent = true }
             #expect(!unblocked)
             #expect(!spent)
-            #expect(next.blocked == next.apps(1))
         }
-
-        try #require(next.emergencyUnblock())
-        try reopen(next, at: h.at(8, 5))
-        #expect(next.blocked.isEmpty)
     }
 
     private func withoutCleanup(_ action: () -> Void) throws {
@@ -407,6 +411,22 @@ struct InterruptedEditTests {
 
         let expected = all ? next.apps() : next.apps(2)
         #expect(next.blocked == expected)
+    }
+
+    @Test func aSavedAppSelectionCannotUndoEmergencyUnblockAfterTheClockMovesBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+        let next = relaunchSnapshot()
+        try #require(h.updateMain(apps: [2, 3]))
+
+        next.passTime(to: h.at(8, 45))
+        try verifyEmergencyUseSurvivesCleanupFailure(next)
+        try #require(next.emergencyUnblock())
+        try reopen(next, at: h.at(9, 31))
+
+        #expect(next.blocked.isEmpty)
     }
 
     @Test func anUncommittedReplacementLeavesTheOriginalBlockIntact() throws {

@@ -27,21 +27,7 @@ struct MainSelectionEditor {
         var stopped: [String] = []
         let recovered = try? timers.withLock {
             guard scheduleService.recoverPendingEdits(screenTimeService: screenTime) else { return false }
-            guard let edit = try pending.selection.read() else { return true }
-            let reader = ModelContext(pending.container)
-            let current = try SelectionConstraint(in: reader)
-            guard current == edit.target else {
-                pending.selection.clear()
-                return true
-            }
-            let now = timers.now
-            let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
-            try scheduleService.saveSelection(
-                current, schedules: schedules, in: reader,
-                screenTimeService: screenTime, at: now
-            )
-            guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now, through: edit.date) else { return false }
-            pending.selection.clear()
+            try pending.recoverSelection(screenTime: screenTime, timers: timers, scheduleService: scheduleService, stopped: &stopped)
             return true
         }
         if !stopped.isEmpty { timers.stopMonitoring(activityNames: stopped) }
@@ -158,7 +144,7 @@ struct SelectionEdit: Codable {
     let domains: Set<String>
 
     func finish(
-        screenTime: ScreenTimeService, timers: TimedUnblockService, stopped: inout [String], at now: Date,
+        screenTime: any ScreenTimeProviding, timers: TimedUnblockService, stopped: inout [String], at now: Date,
         through cutoff: Date = .distantFuture
     ) -> Bool {
         if let timer = timers.activeStoredMainTimer(at: now), timer.effectiveStartDate <= cutoff {

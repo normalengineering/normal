@@ -25,13 +25,15 @@ final class ScheduleService {
     }
 
     @discardableResult
-    func recoverPendingEdits(screenTimeService: any ScreenTimeProviding) -> Bool {
+    func recoverPendingEdits(screenTimeService: any ScreenTimeProviding, repairStaleSchedules: Bool = true) -> Bool {
         guard let pendingEdits else { return true }
         let recovered = try? SharedFileLock.withLock(at: sharedStore.lockURL) {
             let now = clock()
             let recovered = try pendingEdits.recoverSchedule(in: sharedStore, screenTime: screenTimeService)
-            let repair = try finishInterruptedRepairs(in: pendingEdits.container, screenTimeService: screenTimeService, at: now)
-            guard recovered || repair.repaired else { return true }
+            let repaired =
+                try repairStaleSchedules
+                && finishInterruptedRepairs(in: pendingEdits.container, screenTimeService: screenTimeService, at: now).repaired
+            guard recovered || repaired else { return true }
             return screenTimeService.reconcile(at: now)
         }
         return recovered == true
