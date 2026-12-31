@@ -39,6 +39,20 @@ final class ScheduleService {
         return recovered == true
     }
 
+    func repairStaleSchedules(screenTimeService: any ScreenTimeProviding) -> Bool {
+        guard let pendingEdits else { return true }
+        do {
+            let context = pendingEdits.container.mainContext
+            let main = try SelectionConstraint(in: ModelContext(pendingEdits.container))
+            let schedules = try context.fetch(FetchDescriptor<BlockSchedule>())
+            guard schedules.contains(where: { $0.isEnabled && main.needsSync($0) }) else { return true }
+            guard !context.hasChanges else { return false }
+            return registerAll(schedules, selection: main, screenTimeService: screenTimeService)
+        } catch {
+            return false
+        }
+    }
+
     func sync(_ schedule: BlockSchedule) throws {
         let activityName = activityName(for: schedule)
         activityCenter.stopMonitoring([activityName])

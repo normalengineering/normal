@@ -115,6 +115,24 @@ struct AppUnblockIntentPerformerTests {
         #expect(try await performer.unblock(request()) == .alreadyUnblocked(name: "All Apps"))
     }
 
+    @Test func unavailableRecoveryCannotReportAlreadyUnblocked() async throws {
+        try seed()
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data().write(to: directory)
+        let pending = PendingEdits(container: container, directory: directory)
+        let h = BlockingHarness(pendingEdits: pending)
+        screenTime.stubBlockStatus = .none
+        let shortcut = AppUnblockIntentPerformer(
+            container: container, screenTimeService: screenTime, timedUnblockService: h.timedUnblock,
+            unlockInbox: inbox, locationVerifier: BackgroundLocationVerifier(provider: location), reloadTimelines: nil
+        )
+
+        await #expect(throws: UnblockIntentError.unblockFailed) {
+            try await shortcut.unblock(request())
+        }
+    }
+
     @Test func alreadyUnblockedReloadsTheWidgetWhenReadinessExpiresATimer() async throws {
         try seed()
         let group = try seedGroup()

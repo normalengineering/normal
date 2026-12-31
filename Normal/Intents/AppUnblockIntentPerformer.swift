@@ -107,10 +107,11 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
         let settings = try intents.validatedSettings(requiringKey: false)
         let store = intents.timedUnblockService.sharedStore
         let widgetBefore = store.widgetTimelineState
-        intents.timedUnblockService.refresh(screenTimeService: intents.screenTimeService)
+        let ready = intents.timedUnblockService.refresh(screenTimeService: intents.screenTimeService)
         if widgetBefore != store.widgetTimelineState {
             reloadTimelines?()
         }
+        guard ready else { throw UnblockIntentError.unblockFailed }
         let target = try intents.target(groupID: request.groupID, settings: settings)
         let status = intents.screenTimeService.blockStatus(of: target, settings: settings)
         guard target.canUnblock(status: status, timedUnblockService: intents.timedUnblockService) else {

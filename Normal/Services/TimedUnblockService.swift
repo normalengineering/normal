@@ -11,6 +11,7 @@ final class TimedUnblockService {
     private let onExpiration: @MainActor @Sendable (Date) -> Void
     private let clock: () -> Date
     private let expirationRetryDelay: Duration
+    private let prepareSchedules: (TimedUnblockService) -> Bool
 
     private(set) var activeUnblocks: [String: Date] = [:]
     private var expirationTasks: [String: Task<Void, Never>] = [:]
@@ -22,14 +23,35 @@ final class TimedUnblockService {
         sharedStore: any SharedStoreProviding = SharedStore(),
         clock: @escaping () -> Date = { .now },
         expirationRetryDelay: Duration = .seconds(5),
+        prepareSchedules: @escaping (TimedUnblockService) -> Bool = { _ in true },
         onExpirationAt: @escaping @MainActor @Sendable (Date) -> Void
     ) {
         self.activityCenter = activityCenter
         self.sharedStore = sharedStore
         self.clock = clock
         self.expirationRetryDelay = expirationRetryDelay
+        self.prepareSchedules = prepareSchedules
         onExpiration = onExpirationAt
         restoreState()
+    }
+
+    convenience init(
+        activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
+        sharedStore: any SharedStoreProviding = SharedStore(),
+        clock: @escaping () -> Date = { .now },
+        screenTime: ScreenTimeService,
+        scheduleService: ScheduleService
+    ) {
+        self.init(
+            activityCenter: activityCenter,
+            sharedStore: sharedStore,
+            clock: clock,
+            prepareSchedules: { timers in
+                MainSelectionEditor.recoverPendingEdits(screenTime: screenTime, timers: timers, scheduleService: scheduleService)
+                    && scheduleService.repairStaleSchedules(screenTimeService: screenTime)
+            },
+            onExpirationAt: { screenTime.reconcile(at: $0) }
+        )
     }
 
     var isMainUnblockActive: Bool {
@@ -302,6 +324,7 @@ final class TimedUnblockService {
         blockAllPreventsAppDelete: Bool?,
         screenTimeService: any ScreenTimeProviding
     ) throws -> UnblockTiming {
+        guard prepareSchedules(self) else { throw BlockActionError.reconciliationFailed }
         let selectionData = try selection.toData()
         if sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
             throw BlockActionError.reconciliationFailed
@@ -424,6 +447,7 @@ final class TimedUnblockService {
     }
 
     private func expire(id: String) {
+        _ = prepareSchedules(self)
         let outcome: (rescheduled: Date?, activeActivityNames: Set<String>)? = withLock {
             let now = clock()
             let matching = sharedStore.loadTimedUnblocks().filter { $0.id == id }
@@ -491,7 +515,8 @@ final class TimedUnblockService {
         activityCenter.syncHeartbeat(sharedStore: sharedStore, at: clock())
     }
 
-    func refresh(screenTimeService: any ScreenTimeProviding) {
+    @discardableResult
+    func refresh(screenTimeService: any ScreenTimeProviding) -> Bool {
         reconcile(screenTimeService: screenTimeService)
     }
 
@@ -502,11 +527,14 @@ final class TimedUnblockService {
         }
     }
 
-    func reconcile(screenTimeService: any ScreenTimeProviding) {
+    @discardableResult
+    func reconcile(screenTimeService: any ScreenTimeProviding) -> Bool {
+        let prepared = prepareSchedules(self)
+        var reconciled = false
         let result: (activeToSchedule: [(String, Date)], activeActivityNames: Set<String>)? = withLock {
             let now = clock()
             let expired = sharedStore.loadTimedUnblocks().filter { $0.endDate <= now }
-            screenTimeService.reconcile(at: now)
+            reconciled = screenTimeService.reconcile(at: now)
             sharedStore.removeTimedUnblocks(matching: expired)
             let stored = sharedStore.loadTimedUnblocks()
             let storedIDs = Set(stored.map(\.id))
@@ -548,6 +576,7 @@ final class TimedUnblockService {
                 scheduleExpirationRetry(id: id)
             }
         }
+        return prepared && reconciled
     }
 }
 

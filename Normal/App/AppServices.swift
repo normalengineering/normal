@@ -56,8 +56,8 @@ final class AppServices {
         } else {
             let screenTime = ScreenTimeService()
             self.screenTime = screenTime
-            timedUnblock = TimedUnblockService(onExpirationAt: { screenTime.reconcile(at: $0) })
             schedule = ScheduleService(pendingEdits: pendingEdits)
+            timedUnblock = TimedUnblockService(screenTime: screenTime, scheduleService: schedule)
             appReview = AppReviewService()
             emergencyUnblock = EmergencyUnblockService(ledger: KeychainEmergencyUnblockLedger())
             usageLimit = UsageLimitService()
