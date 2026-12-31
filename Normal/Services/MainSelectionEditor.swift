@@ -187,7 +187,7 @@ struct SelectionEdit: Codable {
                 manual.clearBlockAllOwnedAppDeletion(at: date)
             }
             timers.sharedStore.saveManualBlockState(manual)
-            stopped += cutoff == .distantFuture ? timers.clearStoredTimers() : timers.clearStoredTimers(matching: release)
+            stopped += cutoff == .distantFuture ? timers.clearStoredTimers() : timers.clearStoredTimers(matching: release.timers)
             return screenTime.reconcile(at: now)
         }
         if let timer = timers.activeStoredMainTimer(at: now), timer.effectiveStartDate <= cutoff {

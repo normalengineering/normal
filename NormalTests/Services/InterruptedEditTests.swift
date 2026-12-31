@@ -584,7 +584,12 @@ struct InterruptedEditTests {
         )
     }
 
-    @Test func aVerifiedSaveStillEndsTheOriginalBreakIfItsClockCorrectionIsLost() throws {
+    enum LostPreference: CaseIterable {
+        case timer, manual, both, interruptedRetry
+    }
+
+    @Test(arguments: LostPreference.allCases)
+    func aVerifiedSaveStillEndsTheOriginalBreakIfItsClockCorrectionIsLost(_ lost: LostPreference) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
         try persist(work)
@@ -595,10 +600,15 @@ struct InterruptedEditTests {
         h.wake(at: h.at(8, 55))
         let next = relaunchSnapshot()
         try saveVerifiedReplacement()
-        next.store.manualBlockState = h.store.manualBlockState
-        next.store.timedUnblocks = original
+        next.store.manualBlockState = lost == .timer ? h.store.manualBlockState : nil
+        if lost != .manual { next.store.timedUnblocks = original }
+        if lost == .interruptedRetry {
+            next.wake(at: h.at(8, 56))
+            next.store.manualBlockState = nil
+        }
 
-        try reopen(next, at: h.at(9, 1))
+        try reopen(next, at: h.at(8, 57))
+        next.wake(at: h.at(9, 1))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
         #expect(next.blocked == next.apps(2))
@@ -793,8 +803,8 @@ struct InterruptedEditTests {
         try saveVerifiedReplacement()
         h.blockGroup(group)
         if replaced {
-            h.passTime(to: h.at(9, 10))
-            try h.unblockGroupTimed(group, .thirtyMinutes)
+            h.passTime(to: h.at(9, 15))
+            try h.unblockGroupTimed(group, .fifteenMinutes)
         }
         next.store.manualBlockState = h.store.manualBlockState
         next.store.timedUnblocks = h.store.timedUnblocks
