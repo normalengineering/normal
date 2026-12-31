@@ -72,8 +72,7 @@ struct EditUnblockHostModifier: ViewModifier {
                         EditUnblockDurationSheet(grant: grant)
                     }
             }
-            .onChange(of: screenTimeService.isCheckingBlocks) { _, checking in
-                guard checking else { return }
+            .onChange(of: screenTimeService.blockCheckID) {
                 pendingDurationGrant = nil
                 durationGrant = nil
                 authAction = nil
@@ -86,14 +85,16 @@ struct EditUnblockHostModifier: ViewModifier {
     }
 
     private func requestUnblock() {
-        guard authAction == nil, !isKeySheetPresented, pendingDurationGrant == nil, durationGrant == nil else { return }
+        guard let checkID = screenTimeService.blockCheckID, authAction == nil, !isKeySheetPresented, pendingDurationGrant == nil, durationGrant == nil
+        else { return }
         authAction = .weaken { proof in
-            completeUnblock(proof)
+            guard screenTimeService.blockCheckID == checkID else { return }
+            completeUnblock(proof, checkID: checkID)
         }
     }
 
-    private func completeUnblock(_ proof: KeyProof) {
-        guard !screenTimeService.isCheckingBlocks, let grant = EditUnblockGrant(proof: proof) else { return }
+    private func completeUnblock(_ proof: KeyProof, checkID: UUID) {
+        guard let grant = EditUnblockGrant(proof: proof, checkID: checkID) else { return }
         if let duration = settings.resolvedEditDefaultDuration {
             BlockActions.unblockEditing(for: .timed(duration), grant: grant, editSessionService: editSessionService)
         } else if isKeySheetPresented {
