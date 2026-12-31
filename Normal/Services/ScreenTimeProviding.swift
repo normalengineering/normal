@@ -5,7 +5,7 @@ import Foundation
 protocol ScreenTimeProviding: AnyObject {
     var authorizationState: AuthorizationState { get set }
     var lastUpdate: Date { get set }
-    var isCheckingBlocks: Bool { get set }
+    var blockCheckID: UUID? { get set }
     var isAppDeleteDisabled: Bool { get }
     var isAuthorizedNow: Bool { get }
 
@@ -32,6 +32,14 @@ protocol ScreenTimeProviding: AnyObject {
 }
 
 extension ScreenTimeProviding {
+    var isCheckingBlocks: Bool {
+        get { blockCheckID == nil }
+        set {
+            guard newValue != isCheckingBlocks else { return }
+            blockCheckID = newValue ? nil : UUID()
+        }
+    }
+
     @discardableResult
     func reconcile() -> Bool {
         reconcile(at: nil)

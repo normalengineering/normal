@@ -79,7 +79,7 @@ struct EditSessionServiceTests {
     }
 
     private func globalGrant() throws -> EditUnblockGrant {
-        try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil)))
+        try #require(EditUnblockGrant(proof: KeyProof(keyGroupID: nil), checkID: UUID()))
     }
 
     @Test func startsBlockedByDefault() throws {
@@ -184,8 +184,8 @@ struct EditSessionServiceTests {
     }
 
     @Test func editUnblockGrantRejectsGroupScopedKeyProof() {
-        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: UUID())) == nil)
-        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: nil)) != nil)
+        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: UUID()), checkID: UUID()) == nil)
+        #expect(EditUnblockGrant(proof: KeyProof(keyGroupID: nil), checkID: UUID()) != nil)
     }
 
     @Test func emergencyAccessUnblocksEditingWithoutAKeyProof() throws {
