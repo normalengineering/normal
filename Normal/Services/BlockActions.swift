@@ -138,10 +138,11 @@ enum BlockActions {
         timedUnblockService: TimedUnblockService
     ) throws {
         guard proof.coversAllApps else { return }
-        let stoppedActivities: [String]? = timedUnblockService.withLock {
-            let timerNames = timedUnblockService.clearStoredTimers()
-            _ = screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
-            return timerNames
+        let stoppedActivities: [String]? = try timedUnblockService.withRecoveredState {
+            guard screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete) else {
+                throw BlockActionError.reconciliationFailed
+            }
+            return timedUnblockService.clearStoredTimers()
         }
         guard let stoppedActivities else {
             throw BlockActionError.reconciliationFailed
