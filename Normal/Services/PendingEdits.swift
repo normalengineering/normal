@@ -143,19 +143,27 @@ struct PendingEdits {
     @discardableResult
     func clearSchedule(_ target: ScheduleDTO?, in store: any SharedStoreProviding) -> Bool {
         guard schedule.clear() else { return false }
-        if let id = target?.pendingUnblockID {
-            var published = store.loadSchedules()
-            if let index = published.firstIndex(where: { $0.pendingUnblockID == id }) {
-                published[index].pendingUnblockID = nil
-                store.saveSchedules(published)
-            }
-            PendingUnblockStart.remove(id, in: store)
-        }
+        if let id = target?.pendingUnblockID { clearStart(id, in: store) }
         return true
     }
 
+    private func clearStart(_ id: UUID, in store: any SharedStoreProviding) {
+        var published = store.loadSchedules()
+        if let index = published.firstIndex(where: { $0.pendingUnblockID == id }) {
+            published[index].pendingUnblockID = nil
+            store.saveSchedules(published)
+        }
+        PendingUnblockStart.remove(id, in: store)
+    }
+
     func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at date: Date) throws -> Bool {
-        guard let edit = try schedule.read() else { return false }
+        guard let edit = try schedule.read() else {
+            let unfinished = store.loadSchedules().compactMap(\.pendingUnblockID)
+            guard !unfinished.isEmpty else { return false }
+            guard try schedule.stagedData() == nil else { throw ScheduleRegistrationError.storageUnavailable }
+            for id in unfinished { clearStart(id, in: store) }
+            return false
+        }
         let applied = try apply(edit, in: store, screenTime: screenTime, at: date)
         guard clearSchedule(edit.target, in: store) else {
             if applied { _ = screenTime.reconcile() }

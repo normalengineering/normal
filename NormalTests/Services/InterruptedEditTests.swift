@@ -305,6 +305,29 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1, 2))
     }
 
+    @Test func aFinishedEditCannotPreventBlockingWhenItsStartRecordBecomesReadOnly() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try interruptedTimedUnblock(duringBreak: true).next
+        next.store.manualBlockState = h.store.manualBlockState
+        next.passTime(to: h.at(10, 30))
+        try withoutCleanup {
+            try #require(!next.timedUnblock.reconcile(screenTimeService: next.screenTime))
+        }
+        try FileManager.default.removeItem(at: directory.appending(path: "relaunch/pending-schedule.plist"))
+        next.passTime(to: h.at(11))
+
+        try withoutCleanup(in: "relaunch/shared") {
+            try #require(
+                BlockActions.blockAll(
+                    mainSelection: next.main, settings: next.settings,
+                    screenTimeService: next.screenTime, timedUnblockService: next.timedUnblock
+                ))
+            #expect(next.apps(2).isSubset(of: next.blocked))
+        }
+        next.wake(at: h.at(11, 30))
+        #expect(next.blocked == next.apps(1, 2))
+    }
+
     @Test func anUnavailableStartRecordKeepsTheBreakUntilUnblockAllCanRetry() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let next = try interruptedTimedUnblock(duringBreak: true).next
