@@ -619,6 +619,19 @@ struct BlockingMigrationTests {
         #expect(h.blockedDomains.isEmpty)
     }
 
+    @Test func deletingAnOldUnblockAfterStorageRecoversOnlyRestoresSelectedApps() throws {
+        let h = BlockingHarness(mainApps: [4], startingAt: 13)
+        let mail = try legacyMailUnblock(h)
+        let container = try InMemoryModelContainer.make(storing: h.main, mail)
+
+        try h.scheduleService.remove(
+            mail, remaining: [], screenTimeService: h.screenTime, hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
+        )
+
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<BlockSchedule>()) == 0)
+        #expect(h.blocked == h.apps(4))
+    }
+
     @Test func interruptedUpgradeKeepsOnlyTheLegacyBlockThatSurvivedTheEdit() throws {
         let h = BlockingHarness(mainApps: [4], customDomains: ["news.com"], startingAt: 13)
         let mail = try legacyMailUnblock(h, domains: ["news.com"])

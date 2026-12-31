@@ -87,6 +87,11 @@ struct ContentView: View {
     private func reregisterActivities() {
         guard let settings, settings.hasCompletedOnboarding else { return }
         do {
+            guard
+                MainSelectionEditor.recoverPendingEdits(
+                    screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService
+                )
+            else { throw ScheduleRegistrationError.storageUnavailable }
             let selection = try SelectionConstraint(in: modelContext, customDomainsEnabled: settings.enableCustomDomains)
             showScheduleError = !scheduleService.registerAll(
                 schedules, selection: selection, screenTimeService: screenTimeService

@@ -413,13 +413,16 @@ struct BlockingScenarioTests {
     }
 
     @Test func emergencyUnblockClearsEverythingAndKeepsSchedulesOff() throws {
-        let h = BlockingHarness()
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pending = PendingEdits(container: try InMemoryModelContainer.make(), directory: directory)
+        let h = BlockingHarness(pendingEdits: pending)
         h.blockAll()
         try h.addSchedule([4], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(8, 30))
         try h.unblockGroupTimed(h.group([1]), .oneHour)
 
-        h.emergencyUnblock()
+        try #require(h.emergencyUnblock())
         #expect(h.blocked.isEmpty)
         #expect(h.schedules.allSatisfy { !$0.isEnabled })
 

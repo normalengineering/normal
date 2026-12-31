@@ -106,7 +106,8 @@ struct NormalApp: App {
         if isFreshInstall && !configuration.isStoredInMemoryOnly {
             _ = services.screenTime.startFresh()
         } else {
-            services.schedule.recoverPendingEdits(screenTimeService: services.screenTime)
+            MainSelectionEditor.recoverPendingEdits(
+                screenTime: services.screenTime, timers: services.timedUnblock, scheduleService: services.schedule)
         }
 
         let blockPerformer: any BlockIntentPerforming = AppBlockIntentPerformer(

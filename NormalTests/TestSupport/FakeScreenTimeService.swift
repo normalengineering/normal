@@ -122,6 +122,10 @@ final class FakeScreenTimeService: ScreenTimeProviding {
         return true
     }
 
+    func updateMainList(_: SelectionEdit, at _: Date, through _: Date) -> Bool {
+        reconcileResult
+    }
+
     @discardableResult
     func reconcile(at _: Date?) -> Bool {
         reconcileCallCount += 1

@@ -140,9 +140,17 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: baseline.date)
     }
 
-    mutating func retain(_ tokens: Set<Token>, keepManualBlocks: Bool = true) {
-        entries = entries.filter { tokens.contains($0.key) && (keepManualBlocks || !$0.value.isBlocked) }
-        discardScheduleEntries { token, _ in !tokens.contains(token) }
+    mutating func retain(_ tokens: Set<Token>, through date: Date, keepManualBlocks: Bool = true) {
+        entries = entries.filter { token, entry in
+            entry.date > date || (tokens.contains(token) && (keepManualBlocks || !entry.isBlocked))
+        }
+        discardScheduleEntries { token, entry in entry.date <= date && !tokens.contains(token) }
+    }
+
+    mutating func inheritBlockAll(_ tokens: Set<Token>, through date: Date) {
+        guard !tokens.isEmpty, baseline.date <= date else { return }
+        let inherited = tokens.filter { entry(for: $0).date <= date }
+        set(inherited, blocked: true, at: baseline.date)
     }
 
     mutating func normalizeStoredDomains() where Token == String {
