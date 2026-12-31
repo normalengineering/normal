@@ -217,9 +217,9 @@ final class EditProtectionUITests: XCTestCase {
     }
 
     func testKeyVerificationWhileBlockedDoesNotUnblockOnCancel() {
-        let app = launch(["-uiTestStartBlocked"])
+        let app = launch(["-uiTestStartBlocked", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
         app.mainTab("App Select").tap()
-        let update = visible(app.buttons["Update Selected Apps"])
+        let update = visible(app.buttons["Select Apps"])
         XCTAssertFalse(update.isEnabled)
         unblockEditing(app)
         update.tap()

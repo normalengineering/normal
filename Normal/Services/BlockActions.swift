@@ -113,18 +113,18 @@ enum BlockActions {
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
+                if let context, context.hasChanges { try context.save() }
+                let writer = context.map { ModelContext($0.container) }
                 let original = (group.name, group.selection, group.customDomains, group.lastUpdated)
                 if let name { group.name = name }
                 group.selection = items.selection
                 group.customDomains = items.customDomains
                 group.lastUpdated = .now
-                context?.insert(group)
+                writer?.insert(group)
                 do {
-                    try (context ?? group.modelContext)?.save()
+                    try (writer ?? group.modelContext)?.save()
                 } catch {
-                    if let context {
-                        context.delete(group)
-                    } else {
+                    if writer == nil {
                         (group.name, group.selection, group.customDomains, group.lastUpdated) = original
                     }
                     throw error
