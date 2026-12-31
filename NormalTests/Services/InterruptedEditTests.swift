@@ -726,6 +726,16 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(1))
     }
 
+    @Test func recoveryCannotRestoreABreakThatEndedBeforeTheClockMovedBack() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (_, next) = try interruptedGroupEdit()
+        next.wake(at: h.at(9, 30))
+
+        try reopen(next, at: h.at(9, 10))
+
+        #expect(next.blocked == next.apps(1))
+    }
+
     @Test func recoveryCannotRestoreABreakAfterEmergencyUnblock() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (group, next) = try interruptedGroupEdit()
@@ -774,8 +784,7 @@ struct InterruptedEditTests {
         return (id, next)
     }
 
-    @Test(arguments: [false, true])
-    func recoveryFreesTheMonitorWhenTheStoredTimerWasAlreadyRemoved(refreshFirst: Bool) throws {
+    @Test func recoveryFreesTheMonitorWhenTheStoredTimerWasAlreadyRemoved() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let (id, next) = try interruptedGroupDeletion()
         let name = SharedConstants.groupTimedUnblockActivityName(for: id)
@@ -784,12 +793,50 @@ struct InterruptedEditTests {
         try #require(next.activity.monitoredActivityNames.contains(name))
         next.passTime(to: h.at(9, 10))
 
-        if refreshFirst {
-            try #require(refresh(next))
-        } else {
-            next.blockGroup(next.group([1]))
-        }
+        next.blockGroup(next.group([1]))
+
         #expect(!next.activity.monitoredActivityNames.contains(name))
+    }
+
+    @Test(arguments: [false, true])
+    func aGroupDeletionIsFinishedAfterRelaunchOnlyIfItWasSaved(saved: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+        let next = relaunchSnapshot()
+        _ = h.timedUnblock.cancelGroup(
+            groupId: group.id, screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty },
+            commit: {
+                if saved { try group.deleteCascading(from: container.mainContext) }
+                try FileManager.default.copyItem(
+                    at: directory.appending(path: "active"), to: directory.appending(path: "relaunch"))
+                throw CancellationError()
+            })
+
+        try reopen(next, at: h.at(9, 10))
+        next.wake(at: h.at(9, 30))
+
+        #expect(next.blocked == (saved ? [] : next.apps(1, 2)))
+    }
+
+    @Test(arguments: [false, true])
+    func editingWaitsUntilAGroupDeletionCanRemoveItsRecoveryFile(saved: Bool) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = try groupOnBreak()
+        let folder = directory.appending(path: "active").path
+        _ = h.timedUnblock.cancelGroup(
+            groupId: group.id, screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty },
+            commit: {
+                if saved { try group.deleteCascading(from: container.mainContext) }
+                try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder)
+                if !saved { throw CancellationError() }
+            })
+        #expect(h.screenTime.isCheckingBlocks)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder)
+        try reopen(h, at: h.at(9, 10))
+        h.wake(at: h.at(9, 30))
+
+        #expect(h.blocked == (saved ? [] : h.apps(1, 2)))
     }
 
     private func failEmergencyRecovery(_ next: BlockingHarness) {
@@ -827,6 +874,7 @@ struct InterruptedEditTests {
                     screenTime.reconcileResult = false
                 })
             #expect(!applied)
+            #expect(screenTime.isCheckingBlocks)
         }
 
         let monitor = SharedConstants.groupTimedUnblockActivityName(for: id)
