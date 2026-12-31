@@ -44,10 +44,11 @@ struct PendingEdits {
         screenTime: any ScreenTimeProviding, timers: TimedUnblockService, scheduleService: ScheduleService,
         repairStaleSchedules: Bool = true, stopped: inout [String]
     ) throws {
+        var groupActivity: String?
         try recoverGroup(in: timers.sharedStore, screenTime: screenTime, at: timers.now) { id in
-            let name = timers.clearStoredGroupTimer(groupId: id) ?? SharedConstants.groupTimedUnblockActivityName(for: id)
-            stopped.append(name)
+            groupActivity = timers.clearStoredGroupTimer(groupId: id) ?? SharedConstants.groupTimedUnblockActivityName(for: id)
         }
+        if let groupActivity { stopped.append(groupActivity) }
         guard scheduleService.recoverPendingEdits(screenTimeService: screenTime, repairStaleSchedules: repairStaleSchedules) else {
             throw ScheduleRegistrationError.storageUnavailable
         }
