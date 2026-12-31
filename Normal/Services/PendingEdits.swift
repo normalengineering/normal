@@ -90,12 +90,12 @@ struct PendingEdits {
 
     func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
         guard let edit = try schedule.read() else { return false }
-        let changed = try apply(edit, in: store, screenTime: screenTime)
+        let applied = try apply(edit, in: store, screenTime: screenTime)
         guard schedule.clear() else {
-            if changed { _ = screenTime.reconcile() }
+            if applied { _ = screenTime.reconcile() }
             throw ScheduleRegistrationError.storageUnavailable
         }
-        return changed
+        return applied
     }
 
     private func apply(_ edit: ScheduleEdit, in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
@@ -129,14 +129,13 @@ struct PendingEdits {
         guard let saved = store.loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
         var manual = saved
         edit.restore(into: &manual, alreadyPublished: alreadyPublished)
-        let changed = manual != saved
-        if changed { store.saveManualBlockState(manual) }
+        if manual != saved { store.saveManualBlockState(manual) }
         if !alreadyPublished {
             schedules.removeAll { $0.id == id }
             if let target = edit.target { schedules.append(target) }
             store.saveSchedules(schedules)
         }
-        return changed || !alreadyPublished
+        return true
     }
 }
 
