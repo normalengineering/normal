@@ -11,7 +11,9 @@ struct MainSelectionEditor {
     let hasEditAccess: () -> Bool
 
     func canOpenPicker() -> Bool {
-        timers.withLock { canEdit(at: timers.now) } == true
+        timers.withLock {
+            scheduleService.recoverPendingEdits(screenTimeService: screenTime) && canEdit(at: timers.now)
+        } == true
     }
 
     private func canEdit(at date: Date) -> Bool {
@@ -41,6 +43,7 @@ struct MainSelectionEditor {
         var stopped: [String] = []
         var disabled: [BlockSchedule] = []
         let saved = timers.withLock {
+            guard scheduleService.recoverPendingEdits(screenTimeService: screenTime) else { return false }
             let now = timers.now
             let addingWebsites = new.onlyAddsWebsites(to: old)
             let canSave = addingWebsites ? screenTime.reconcile(at: now) : canEdit(at: now)

@@ -462,7 +462,7 @@ struct PermanentSchedulePreservationTests {
         let originalDTO = try #require(store.schedules.first)
         let originalActivities = activity.monitoredActivityNames
 
-        screenTime.preserveScheduleResult = false
+        store.manualBlockState = nil
         #expect(throws: ScheduleRegistrationError.storageUnavailable) {
             try service.update(
                 schedule, allSchedules: [schedule], screenTimeService: screenTime, hasEditAccess: { true },
@@ -507,7 +507,7 @@ struct PermanentSchedulePreservationTests {
         let originalDTO = try #require(store.schedules.first)
         let originalActivities = activity.monitoredActivityNames
 
-        screenTime.preserveScheduleResult = false
+        store.manualBlockState = nil
         #expect(throws: ScheduleRegistrationError.storageUnavailable) {
             try service.remove(schedule, remaining: [], screenTimeService: screenTime, hasEditAccess: { true })
         }

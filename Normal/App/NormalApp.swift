@@ -101,9 +101,12 @@ struct NormalApp: App {
         }
 
         modelContainer = container
-        services = AppServices()
+        let pendingEdits = configuration.isStoredInMemoryOnly ? nil : PendingEdits(container: container, directory: .applicationSupportDirectory)
+        services = AppServices(pendingEdits: pendingEdits)
         if isFreshInstall && !configuration.isStoredInMemoryOnly {
             _ = services.screenTime.startFresh()
+        } else {
+            services.schedule.recoverPendingEdits(screenTimeService: services.screenTime)
         }
 
         let blockPerformer: any BlockIntentPerforming = AppBlockIntentPerformer(

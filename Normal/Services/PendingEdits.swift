@@ -1,0 +1,145 @@
+import Foundation
+import ManagedSettings
+import SwiftData
+
+struct PendingEdits {
+    let container: ModelContainer
+    let directory: URL
+
+    var schedule: EditFile<ScheduleEdit> {
+        EditFile(url: directory.appending(path: "pending-schedule.plist"))
+    }
+
+    struct EditFile<Value: Codable> {
+        let url: URL
+
+        func stage(_ value: Value) throws {
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                let data = try PropertyListEncoder().encode(value)
+                try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            } catch {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+        }
+
+        func read() throws -> Value? {
+            do {
+                return try PropertyListDecoder().decode(Value.self, from: Data(contentsOf: url))
+            } catch CocoaError.fileReadNoSuchFile {
+                return nil
+            } catch is DecodingError {
+                clear()
+                return nil
+            } catch {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+        }
+
+        @discardableResult
+        func clear() -> Bool {
+            (try? FileManager.default.removeItem(at: url)) != nil
+        }
+    }
+
+    struct ScheduleEdit: Codable {
+        let id: UUID
+        let target: ScheduleDTO?
+        private let clearsPriorUnblocks: Bool?
+        private let applications: [ApplicationToken: ManualEntry]?
+        private let categories: [ActivityCategoryToken: ManualEntry]?
+        private let webDomains: [WebDomainToken: ManualEntry]?
+        private let customDomains: [String: ManualEntry]?
+
+        init(id: UUID, target: ScheduleDTO? = nil, manual: ManualBlockState?) throws {
+            guard let manual else { throw ScheduleRegistrationError.storageUnavailable }
+            self.id = id
+            self.target = target
+            if let target, target.isEnabled == true, let activation = target.activatedAt {
+                clearsPriorUnblocks = target.hasStartedTimedUnblock(at: activation)
+            } else {
+                clearsPriorUnblocks = nil
+            }
+            applications = manual.applications.scheduleEntries[id]
+            categories = manual.categories.scheduleEntries[id]
+            webDomains = manual.webDomains.scheduleEntries[id]
+            customDomains = manual.customDomains.scheduleEntries[id]
+        }
+
+        func restore(into manual: inout ManualBlockState, alreadyPublished: Bool) {
+            let trustPublishedUnblocks = alreadyPublished && target?.isEnabled == true && target?.isTimed == true && target?.shouldBlock == false
+            func restore<Token>(_ entries: [Token: ManualEntry]?, into layer: inout ManualLayer<Token>) {
+                guard let entries else { return }
+                for (token, entry) in entries where entry.scheduleID == id && entry.supersedes(layer.entry(for: token)) {
+                    if trustPublishedUnblocks && !entry.isBlocked { continue }
+                    layer.setScheduleIfNewer(entry, for: [token])
+                }
+            }
+            restore(applications, into: &manual.applications)
+            restore(categories, into: &manual.categories)
+            restore(webDomains, into: &manual.webDomains)
+            restore(customDomains, into: &manual.customDomains)
+            if clearsPriorUnblocks == true { manual.clearScheduleUnblocks(for: id) }
+            if target == nil { manual.retireSchedule(id) }
+        }
+    }
+
+    func recoverSchedule(in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
+        guard let edit = try schedule.read() else { return false }
+        let applied = try apply(edit, in: store, screenTime: screenTime)
+        guard schedule.clear() else {
+            if applied { _ = screenTime.reconcile() }
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+        return applied
+    }
+
+    private func apply(_ edit: ScheduleEdit, in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding) throws -> Bool {
+        let reader = ModelContext(container)
+        let id = edit.id
+        let query = FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.id == id })
+        let current: BlockSchedule?
+        let main: SelectionConstraint
+        do {
+            current = try reader.fetch(query).first
+            let websites = try reader.fetch(FetchDescriptor<Settings>()).first?.enableCustomDomains ?? false
+            main = try SelectionConstraint(in: reader, customDomainsEnabled: websites)
+        } catch {
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+        var schedules = store.loadSchedules()
+        var alreadyPublished = false
+        if let target = edit.target {
+            guard let current, current.isEnabled == target.isEnabled, current.hasSameRules(as: target), !main.needsSync(current) else {
+                return false
+            }
+            if let published = schedules.first(where: { $0.id == id }), published.isEnabled == target.isEnabled,
+                published.activatedAt == target.activatedAt, published.startsAfter == target.startsAfter, current.hasSameRules(as: published)
+            {
+                alreadyPublished = true
+            }
+        } else if current != nil {
+            return false
+        }
+
+        if store.loadManualBlockState() == nil, !screenTime.reconcile() { throw ScheduleRegistrationError.storageUnavailable }
+        guard let saved = store.loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
+        var manual = saved
+        edit.restore(into: &manual, alreadyPublished: alreadyPublished)
+        if manual != saved { store.saveManualBlockState(manual) }
+        if !alreadyPublished {
+            schedules.removeAll { $0.id == id }
+            if let target = edit.target { schedules.append(target) }
+            store.saveSchedules(schedules)
+        }
+        return true
+    }
+}
+
+extension SharedStoreProviding {
+    func preserving(_ schedule: ScheduleDTO, at date: Date) throws -> ManualBlockState {
+        guard var manual = loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
+        ShieldResolver.materializeSchedule(schedule, into: &manual, at: date)
+        return manual
+    }
+}

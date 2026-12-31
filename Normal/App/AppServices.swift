@@ -12,7 +12,7 @@ final class AppServices {
     let editSession: EditSessionService
     let unlockInbox = UnlockRequestInbox()
 
-    init() {
+    init(pendingEdits: PendingEdits?) {
         if UITestSupport.isActive {
             let center = UITestDeviceActivityCenter()
             let store = SharedStore(
@@ -57,7 +57,7 @@ final class AppServices {
             let screenTime = ScreenTimeService()
             self.screenTime = screenTime
             timedUnblock = TimedUnblockService(onExpirationAt: { screenTime.reconcile(at: $0) })
-            schedule = ScheduleService()
+            schedule = ScheduleService(pendingEdits: pendingEdits)
             appReview = AppReviewService()
             emergencyUnblock = EmergencyUnblockService(ledger: KeychainEmergencyUnblockLedger())
             usageLimit = UsageLimitService()

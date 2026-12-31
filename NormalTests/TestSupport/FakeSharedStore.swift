@@ -28,8 +28,11 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
         timedUnblocks = unblocks
     }
 
+    var didSaveSchedules: (() -> Void)?
+
     func saveSchedules(_ dtos: [ScheduleDTO]) {
         schedules = dtos
+        didSaveSchedules?()
     }
 
     func loadSchedules() -> [ScheduleDTO] {

@@ -1,13 +1,20 @@
 import Foundation
+import os
 
 struct SharedStore: SharedStoreProviding, Sendable {
     private nonisolated(unsafe) let defaults: UserDefaults
     private let injectedLockURL: URL?
 
+    private static let appGroupLockURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
+
     var lockURL: URL? {
-        injectedLockURL
-            ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroupID)?
-            .appending(path: "shields.lock")
+        if let injectedLockURL { return injectedLockURL }
+        return Self.appGroupLockURL.withLock { cached in
+            if let cached { return cached }
+            cached = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroupID)?
+                .appending(path: "shields.lock")
+            return cached
+        }
     }
 
     init() {

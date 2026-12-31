@@ -173,6 +173,9 @@ enum BlockActions {
         recordUse: () -> Void
     ) -> Bool {
         let stoppedTimers: [String]? = try? timedUnblockService.withLock {
+            guard scheduleService.recoverPendingEdits(screenTimeService: screenTimeService) else {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
             try scheduleService.disableAllStored(schedules)
             recordUse()
             let timerNames = timedUnblockService.clearStoredTimers()
