@@ -235,6 +235,41 @@ final class RecoveryUITests: XCTestCase {
         require(app.staticTexts["Desk"], "The saved group should still have its key")
     }
 
+    func testCancellingANewGroupDiscardsItsDraftKey() {
+        let app = launch([])
+
+        app.mainTab("Groups").tap()
+        let create = app.buttons["Create Group"]
+        require(create, "Groups should offer to create one")
+        create.tap()
+        let add = app.buttons["Add Key"]
+        require(app.textFields["Group Name"], "New Group form should open")
+        if !add.exists || !add.isHittable { app.swipeUp() }
+        add.tap()
+        saveScannedKey("Desk", in: app)
+        require(app.staticTexts["Desk"], "The draft group should include its key")
+        app.buttons["Cancel"].tap()
+
+        app.mainTab("Keys").tap()
+        require(app.staticTexts["Test Key"], "The global key should stay")
+        XCTAssertFalse(app.buttons["keys.groupKeysLink"].exists, "Cancelling should not leave a group key behind")
+    }
+
+    func testGroupCanBeCreatedRightAfterAddingTheFirstKey() {
+        let app = launch(["-uiTestNoKeys"])
+
+        app.mainTab("Keys").tap()
+        app.buttons["keys.addButton"].tap()
+        saveScannedKey("Desk", in: app)
+        app.mainTab("Groups").tap()
+        let create = app.buttons["Create Group"]
+        require(create, "A global key should allow creating a group")
+        create.tap()
+
+        require(app.navigationBars.matching(NSPredicate(format: "identifier ENDSWITH 'Group'")).firstMatch, "The form should open")
+        XCTAssertTrue(app.textFields["Group Name"].exists, "The form should recognize the key that was just added")
+    }
+
     func testSchedulesWithoutKeysLinkToTheKeysTab() {
         let app = launch(["-uiTestNoKeys"])
 

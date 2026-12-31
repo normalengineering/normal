@@ -25,7 +25,6 @@ struct GroupFormSheet: View {
     @State private var isShowingAppSelectSheet = false
     @State private var showAddKey = false
     @State private var showDeleteConfirmation = false
-    @State private var didSave = false
     @State private var unblockAlert: UnblockAlert?
     @State private var keyUpdateFailed = false
 
@@ -177,7 +176,6 @@ struct GroupFormSheet: View {
         .editUnblockHost()
         .unblockAlert($unblockAlert)
         .keyUpdateAlert($keyUpdateFailed)
-        .onDisappear(perform: discardStagedKeysIfNeeded)
     }
 
     private var appsReadOnlyRow: some View {
@@ -251,13 +249,6 @@ struct GroupFormSheet: View {
         dismiss()
     }
 
-    private func discardStagedKeysIfNeeded() {
-        guard isNew, !didSave else { return }
-        for key in groupKeys {
-            modelContext.delete(key)
-        }
-    }
-
     private func presentPicker() {
         guard canManage else { return }
         screenTimeService.ifAuthorized {
@@ -284,26 +275,19 @@ struct GroupFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        let group =
-            existing
-            ?? AppGroup(
-                id: groupID,
-                name: trimmed,
-                selection: selection,
-                sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
-                customDomains: storedCustomDomains
-            )
-        if isNew { applyDefaults(to: group) }
-        if isNew || group.selection != selection || group.customDomains != storedCustomDomains {
+        guard let existing else {
+            create(named: trimmed)
+            return
+        }
+        if existing.selection != selection || existing.customDomains != storedCustomDomains {
             let items = SelectionConstraint(
                 selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
             )
             guard
                 BlockActions.saveGroupSelection(
                     items,
-                    for: group,
+                    for: existing,
                     name: trimmed,
-                    insertingInto: isNew ? modelContext : nil,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
                     hasEditAccess: { canManage }
@@ -312,16 +296,41 @@ struct GroupFormSheet: View {
                 unblockAlert = .updateFailed
                 return
             }
-        } else if group.name != trimmed {
-            guard $editState.rename(group, to: trimmed) else {
+        } else if existing.name != trimmed {
+            guard $editState.rename(existing, to: trimmed) else {
                 unblockAlert = .updateFailed
                 return
             }
         } else {
-            group.lastUpdated = .now
+            existing.lastUpdated = .now
         }
-        if let existing { applyDefaults(to: existing) }
-        didSave = true
+        applyDefaults(to: existing)
+        dismiss()
+    }
+
+    private func create(named name: String) {
+        let group = AppGroup(
+            id: groupID,
+            name: name,
+            selection: selection,
+            sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
+            customDomains: storedCustomDomains
+        )
+        applyDefaults(to: group)
+        guard
+            BlockActions.createGroup(
+                group,
+                keys: groupKeys,
+                in: modelContext.container,
+                customDomainsEnabled: customDomainsEnabled,
+                timedUnblockService: timedUnblockService,
+                screenTimeService: screenTimeService,
+                hasEditAccess: { canManage }
+            )
+        else {
+            unblockAlert = .updateFailed
+            return
+        }
         dismiss()
     }
 }

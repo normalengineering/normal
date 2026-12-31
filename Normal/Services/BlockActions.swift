@@ -95,11 +95,39 @@ enum BlockActions {
         return timing
     }
 
+    static func createGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        in container: ModelContainer,
+        customDomainsEnabled: Bool,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        var isSaved = false
+        _ = timedUnblockService.updateGroupSelection(
+            groupId: group.id,
+            selection: group.selection,
+            customDomains: group.customDomains,
+            customDomainsEnabled: customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: {
+                let writer = ModelContext(container, isAutosaveEnabled: false)
+                writer.insert(group)
+                for key in keys { writer.insert(Key(copying: key)) }
+                try writer.save()
+                isSaved = true
+            }
+        )
+        return isSaved
+    }
+
     static func saveGroupSelection(
         _ items: SelectionConstraint,
         for group: AppGroup,
         name: String? = nil,
-        insertingInto context: ModelContext? = nil,
         timedUnblockService: TimedUnblockService,
         screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool
@@ -113,20 +141,15 @@ enum BlockActions {
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
-                if let context, context.hasChanges { try context.save() }
-                let writer = context.map { ModelContext($0.container) }
                 let original = (group.name, group.selection, group.customDomains, group.lastUpdated)
                 if let name { group.name = name }
                 group.selection = items.selection
                 group.customDomains = items.customDomains
                 group.lastUpdated = .now
-                writer?.insert(group)
                 do {
-                    try (writer ?? group.modelContext)?.save()
+                    try group.modelContext?.save()
                 } catch {
-                    if writer == nil {
-                        (group.name, group.selection, group.customDomains, group.lastUpdated) = original
-                    }
+                    (group.name, group.selection, group.customDomains, group.lastUpdated) = original
                     throw error
                 }
             }

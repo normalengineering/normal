@@ -213,8 +213,8 @@ struct TimerExpiryLockTests {
         #expect(activity.registeredSchedule(for: heartbeat) != nil)
     }
 
-    @Test(.timeLimit(.minutes(5)))
-    func expireRetriesAutomaticallyAfterTransientLockFailure() async throws {
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func expireRetriesAutomaticallyAfterTransientLockFailure(shortened: Bool) async throws {
         let deadline = Date(timeIntervalSinceReferenceDate: 1_000_000)
         let now = deadline.addingTimeInterval(1)
         let store = FakeSharedStore()
@@ -228,16 +228,17 @@ struct TimerExpiryLockTests {
         var manual = ManualBlockState()
         manual.blockAll(selection, customDomains: [], at: deadline.addingTimeInterval(-3600))
         store.saveManualBlockState(manual)
-        store.timedUnblocks = try [
-            TimedUnblockDTO(
+        func timer(endingAt end: Date) throws -> TimedUnblockDTO {
+            try TimedUnblockDTO(
                 id: TimedUnblockService.mainID,
                 selectionData: selection.toData(),
-                endDate: deadline,
+                endDate: end,
                 activityName: SharedConstants.mainTimedUnblockActivityName,
                 isGroupUnblock: false,
                 startDate: deadline.addingTimeInterval(-900)
             )
-        ]
+        }
+        store.timedUnblocks = [try timer(endingAt: shortened ? deadline.addingTimeInterval(1800) : deadline)]
         store.lockURL = makeMissingLockURL()
 
         let screenTime = ScreenTimeService(
@@ -247,28 +248,36 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             clock: { now }
         )
-        var onRecovered: CheckedContinuation<Void, Never>?
+        let (updates, recovery) = AsyncStream.makeStream(of: Void.self)
+        var screenTimeUnavailable = true
         let service = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
             expirationRetryDelay: .milliseconds(10),
             onExpirationAt: { date in
-                if screenTime.reconcile(at: date) {
-                    onRecovered?.resume()
-                    onRecovered = nil
+                if screenTimeUnavailable {
+                    screenTimeUnavailable = false
+                    return false
                 }
+                guard screenTime.reconcile(at: date) else { return false }
+                recovery.yield(())
+                return true
             }
         )
 
-        service.reconcile(screenTimeService: screenTime)
+        if shortened {
+            try #require(service.isMainUnblockActive)
+            store.timedUnblocks = [try timer(endingAt: deadline)]
+        }
+        try #require(!service.reconcile(screenTimeService: screenTime))
+        try #require(!service.isMainUnblockActive)
         #expect(store.timedUnblocks.count == 1)
         #expect(shields.currentShields().applications.isEmpty)
 
-        await withCheckedContinuation { continuation in
-            onRecovered = continuation
-            store.lockURL = FakeSharedStore.testLockURL
-        }
+        store.lockURL = FakeSharedStore.testLockURL
+        var iterator = updates.makeAsyncIterator()
+        _ = try #require(await iterator.next())
 
         #expect(store.timedUnblocks.isEmpty)
         #expect(shields.currentShields().applications == selection.applicationTokens)
@@ -404,7 +413,7 @@ struct TimerExpiryLockTests {
         let group = UUID()
         let name = DeviceActivityName(SharedConstants.groupTimedUnblockActivityName(for: group))
         let service = TimedUnblockService(
-            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in }
+            activityCenter: activity, sharedStore: store, clock: { base }, onExpirationAt: { _ in true }
         )
         let selection = TokenFixtures.selection(apps: [1])
         let screenTime = FakeScreenTimeService()
@@ -451,7 +460,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startMain(
@@ -490,7 +499,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { now },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startGroup(
@@ -547,7 +556,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { base },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         let activeGroup = UUID()
@@ -648,7 +657,7 @@ struct TimerExpiryLockTests {
             activityCenter: activity,
             sharedStore: store,
             clock: { base },
-            onExpirationAt: { _ in }
+            onExpirationAt: { _ in true }
         )
 
         try service.startGroup(
