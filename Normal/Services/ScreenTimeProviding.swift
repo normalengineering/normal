@@ -22,6 +22,7 @@ protocol ScreenTimeProviding: AnyObject {
     func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool
     func block(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
     func unblock(selection: FamilyActivitySelection, customDomains: [String]) -> Bool
+    func updateMainList(_ edit: SelectionEdit, at date: Date, through cutoff: Date) -> Bool
     func removeAllRestrictions() -> Bool
     @discardableResult
     func reconcile(at date: Date?) -> Bool
@@ -35,8 +36,12 @@ extension ScreenTimeProviding {
         reconcile(at: nil)
     }
 
-    func reconcileForEditing(at date: Date) -> Bool {
-        reconcile(at: date) && activeShieldCount() == 0
+    func reconcileForEditing(at date: Date, onFailure: () -> Void = {}) -> Bool {
+        guard reconcile(at: date) else {
+            onFailure()
+            return false
+        }
+        return activeShieldCount() == 0
     }
 
     func ifAuthorized(_ action: @MainActor @escaping () -> Void) {

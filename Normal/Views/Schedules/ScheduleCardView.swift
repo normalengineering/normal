@@ -37,10 +37,11 @@ struct ScheduleCardView: View {
         Key.hasGlobalKey(in: keys)
     }
 
-    private var needsSync: Bool {
+    private var mainSelection: SelectionConstraint {
         SelectionConstraint(main: selectedApps.first, customDomainsEnabled: settings.enableCustomDomains)
-            .needsSync(schedule)
     }
+
+    private var needsSync: Bool { mainSelection.needsSync(schedule) }
 
     private var blockedMessage: LocalizedStringKey? {
         BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
@@ -48,6 +49,10 @@ struct ScheduleCardView: View {
 
     private var isLocked: Bool {
         blockedMessage != nil || needsSync
+    }
+
+    private var hasRetry: Bool {
+        failedRepair?.matches(schedule.selection, domains: schedule.customDomains, websitesEnabled: settings.enableCustomDomains) == true
     }
 
     var body: some View {
@@ -58,9 +63,9 @@ struct ScheduleCardView: View {
             tokenStrip
             if needsSync {
                 syncWarningText
-                if let failedRepair {
-                    MessageView(message: failedRepair.message, color: .red)
-                }
+            }
+            if hasRetry {
+                InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
             }
         }
         .opacity((schedule.isEnabled && !isLocked) ? 1 : DS.Opacity.dim)
@@ -260,7 +265,7 @@ struct ScheduleCardView: View {
 
     private func openCard() {
         guard repair == nil else { return }
-        if needsSync, blockedMessage == nil {
+        if needsSync || hasRetry, blockedMessage == nil {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {

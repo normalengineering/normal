@@ -33,16 +33,45 @@ struct FailedSelectionRepair {
     let original: SelectionConstraint
     let selection: FamilyActivitySelection
     let domains: [String]
-    let message: String
+
+    func matches(_ selection: FamilyActivitySelection, domains: [String], websitesEnabled: Bool) -> Bool {
+        original == SelectionConstraint(selection: selection, customDomains: domains, customDomainsEnabled: websitesEnabled)
+    }
 
     func restored(for current: SelectionConstraint, main: SelectedApps?) -> Self? {
         guard current == original, let main else { return nil }
         return Self(
             original: original,
             selection: selection.intersection(main.selection),
-            domains: CustomDomains.selectionToSave(domains, main: main.customDomains, enabled: current.customDomainsEnabled),
-            message: message
+            domains: CustomDomains.selectionToSave(domains, main: main.customDomains, enabled: current.customDomainsEnabled)
         )
+    }
+}
+
+struct InterruptedSelectionMessage: View {
+    let editState: EditProtectionState
+    let hasGlobalKey: Bool
+    let hasSelection: Bool
+
+    private var message: Text {
+        switch editState {
+        case .requiresUnblockAll:
+            Text("Your changes weren't saved. Unblock all apps, then try again.")
+        case .requiresKey:
+            Text("Your changes weren't saved. Tap Unblock Editing, then try again.")
+        case .open, .sessionActive:
+            if !hasGlobalKey {
+                Text("Add a global key in the Keys tab to continue editing.")
+            } else if !hasSelection {
+                Text("Choose apps or websites in App Select, then try again.")
+            } else {
+                Text("Your changes weren't saved. Tap to try again.")
+            }
+        }
+    }
+
+    var body: some View {
+        MessageView(text: message, color: .red)
     }
 }
 
@@ -134,8 +163,7 @@ struct SelectAppsForGroupSheet: View {
                 failedRepair?.wrappedValue = draft.retry
             case .editing(let source):
                 failedRepair?.wrappedValue = FailedSelectionRepair(
-                    original: source, selection: draft.selection, domains: draft.domains,
-                    message: draft.errorMessage ?? SelectionSaveResult.failureMessage
+                    original: source, selection: draft.selection, domains: filteredDomains
                 )
             case .finished:
                 break
@@ -226,7 +254,6 @@ struct SelectAppsForGroupSheet: View {
         guard case .waiting = draft.phase else { return }
         draft.phase = .editing(original)
         let retry = draft.retry?.restored(for: original, main: selectedApps.first)
-        draft.errorMessage = retry?.message
         if let retry {
             draft.selection = retry.selection
         } else if let mainSelection, selection.isSubset(of: mainSelection) {
