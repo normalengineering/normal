@@ -150,12 +150,13 @@ final class TimedUnblockService {
         return activityNames
     }
 
-    func clearStoredTimers(matching release: SelectionEdit.Release) -> [String] {
-        let manual = sharedStore.loadManualBlockState()
-        let restored = sharedStore.loadStoredTimedUnblocks().map { TimerCorrection.original($0, in: manual) }
-        let stored = TimerCorrection.applying(release.manual.correctedTimers, to: restored)
-        return release.timers.compactMap { original in
-            if let current = stored.first(where: { $0.id == original.id }), current != original { return nil }
+    func clearStoredTimers(matching originals: [TimedUnblockDTO]) -> [String] {
+        let stored = sharedStore.loadStoredTimedUnblocks()
+        return originals.compactMap { original in
+            if var current = stored.first(where: { $0.id == original.id }) {
+                current.startDate = original.startDate
+                guard current == original else { return nil }
+            }
             return clearStoredTimer(id: original.id, activityName: original.activityName) ?? original.activityName
         }
     }

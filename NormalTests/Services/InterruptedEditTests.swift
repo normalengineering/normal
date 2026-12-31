@@ -585,7 +585,7 @@ struct InterruptedEditTests {
     }
 
     enum LostPreference: CaseIterable {
-        case timer, manual, both
+        case timer, manual, both, interruptedRetry
     }
 
     @Test(arguments: LostPreference.allCases)
@@ -602,8 +602,12 @@ struct InterruptedEditTests {
         try saveVerifiedReplacement()
         next.store.manualBlockState = lost == .timer ? h.store.manualBlockState : nil
         if lost != .manual { next.store.timedUnblocks = original }
+        if lost == .interruptedRetry {
+            next.wake(at: h.at(8, 56))
+            next.store.manualBlockState = nil
+        }
 
-        try reopen(next, at: h.at(8, 56))
+        try reopen(next, at: h.at(8, 57))
         next.wake(at: h.at(9, 1))
 
         #expect(!next.timedUnblock.isMainUnblockActive)
@@ -799,8 +803,8 @@ struct InterruptedEditTests {
         try saveVerifiedReplacement()
         h.blockGroup(group)
         if replaced {
-            h.passTime(to: h.at(9, 10))
-            try h.unblockGroupTimed(group, .thirtyMinutes)
+            h.passTime(to: h.at(9, 15))
+            try h.unblockGroupTimed(group, .fifteenMinutes)
         }
         next.store.manualBlockState = h.store.manualBlockState
         next.store.timedUnblocks = h.store.timedUnblocks
