@@ -81,6 +81,7 @@ nonisolated struct ScheduleDTO: Codable, Equatable, Sendable, Identifiable {
     let isEnabled: Bool?
     private(set) var activatedAt: Date?
     private(set) var startsAfter: Date?
+    var pendingUnblockID: UUID?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
