@@ -20,16 +20,12 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
     var widgetBlockStatuses: [String: WidgetBlockStatus] = [:]
     var widgetGroupSelections: [WidgetGroupSelectionDTO] = []
 
-    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO] {
         timedUnblocks
     }
 
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         timedUnblocks = unblocks
-    }
-
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
-        timedUnblocks.first { $0.activityName == activityName }
     }
 
     var didSaveSchedules: (() -> Void)?

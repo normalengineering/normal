@@ -171,28 +171,30 @@ final class EditSessionService {
             return nil
         }
 
-        func applyIfAllowed(verified: Bool) {
+        func ifStoreClear(_ action: () -> Void) {
             let result: Void? = timers.withRecoveredState {
-                guard screenTime.activeShieldCount() == 0,
-                    screenTime.reconcileForEditing(at: timers.now), verified || !access().isBlocked
-                else { return }
-                apply()
+                if screenTime.reconcileForEditing(at: timers.now, onFailure: onSaveFailure) {
+                    action()
+                }
             }
             if result == nil { onSaveFailure() }
         }
 
-        switch access() {
-        case .open, .sessionActive:
-            applyIfAllowed(verified: false)
-        case .requiresKey:
-            return .weaken { proof in
-                guard proof.coversAllApps else { return }
-                applyIfAllowed(verified: true)
+        var request: ProtectedAction?
+        ifStoreClear {
+            switch access() {
+            case .open, .sessionActive:
+                apply()
+            case .requiresKey:
+                request = .weaken { proof in
+                    guard proof.coversAllApps else { return }
+                    ifStoreClear(apply)
+                }
+            case .requiresUnblockAll:
+                break
             }
-        case .requiresUnblockAll:
-            break
         }
-        return nil
+        return request
     }
 
     private func activatePermanentSession() {

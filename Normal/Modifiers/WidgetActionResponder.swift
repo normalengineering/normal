@@ -60,6 +60,7 @@ private struct WidgetActionResponder: ViewModifier {
         content
             .protectedAction(
                 $authAction,
+                alert: $unblockAlert,
                 requestedKeyType: active?.keyType,
                 keyGroupID: active?.target.groupID,
                 requestID: active?.token
@@ -67,7 +68,6 @@ private struct WidgetActionResponder: ViewModifier {
             .sheet(item: $durationGrant, onDismiss: durationSheetDismissed) { grant in
                 UnblockDurationSheet(grant: grant) { unblockAlert = UnblockAlert($0) }
             }
-            .unblockAlert($unblockAlert)
             .onOpenURL { coordinator.handle(url: $0) }
             .onChange(of: coordinator.pendingAction) { _, request in resolve(request) }
             .onChange(of: unlockInbox.pending, initial: true) { _, _ in takeInboxRequest() }
