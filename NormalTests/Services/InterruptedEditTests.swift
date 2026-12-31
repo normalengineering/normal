@@ -350,6 +350,42 @@ struct InterruptedEditTests {
         return next
     }
 
+    private func waitForDeadlineChange(_ timers: TimedUnblockService, from originalDeadline: Date) async throws {
+        let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+        let deadline = withObservationTracking {
+            timers.mainUnblockEndDate
+        } onChange: {
+            observer.yield(())
+        }
+        try #require(deadline == originalDeadline)
+        var updates = changes.makeAsyncIterator()
+        _ = try #require(await updates.next())
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func anOldDeadlineCannotStopAnotherMonitorBeforeRestrictionsReturn() async throws {
+        let h = BlockingHarness()
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.fifteenMinutes)
+        let reader = TimedUnblockService(
+            activityCenter: h.activity, sharedStore: h.store, clock: { h.clock.now },
+            prepareSchedules: { _ in false }, onExpirationAt: { h.screenTime.reconcile(at: $0) }
+        )
+        h.passTime(to: h.at(9, 5))
+        try h.unblockAllTimed(.oneHour)
+        let other = SharedConstants.groupTimedUnblockActivityName(for: UUID())
+        h.activity.monitoredActivityNames.insert(other)
+
+        h.passTime(to: h.at(9, 15))
+        try await waitForDeadlineChange(reader, from: h.at(9, 15))
+
+        #expect(reader.mainUnblockEndDate == h.at(10, 5))
+        #expect(h.activity.monitoredActivityNames.contains(other))
+        try #require(h.timedUnblock.reconcile(screenTimeService: h.screenTime))
+        #expect(!h.activity.monitoredActivityNames.contains(other))
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func anExpiredBreakKeepsItsMonitorUntilBlocksCanReturn(foreground: Bool) async throws {
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -366,15 +402,7 @@ struct InterruptedEditTests {
             if foreground {
                 #expect(!refresh(next))
             } else {
-                let (changes, observer) = AsyncStream.makeStream(of: Void.self)
-                let deadline = withObservationTracking {
-                    next.timedUnblock.mainUnblockEndDate
-                } onChange: {
-                    observer.yield(())
-                }
-                try #require(deadline == timer.endDate)
-                var updates = changes.makeAsyncIterator()
-                _ = try #require(await updates.next())
+                try await waitForDeadlineChange(next.timedUnblock, from: timer.endDate)
             }
             #expect(!next.timedUnblock.isMainUnblockActive)
             #expect(next.store.timedUnblocks == [timer])

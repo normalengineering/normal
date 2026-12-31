@@ -472,30 +472,36 @@ final class TimedUnblockService {
         sharedStore.removeTimedUnblocks(matching: expired)
     }
 
+    private enum ExpiryOutcome {
+        case replacement(Date)
+        case applied(keeping: Set<String>)
+    }
+
     private func expire(id: String) {
         _ = prepareSchedules(self)
-        let outcome: (rescheduled: Date?, activeActivityNames: Set<String>)? = withExpiryLock {
+        let outcome: ExpiryOutcome? = withExpiryLock {
             let now = clock()
             let matching = sharedStore.loadTimedUnblocks().filter { $0.id == id }
             if let active = matching.first(where: { $0.endDate > now }) {
                 activeUnblocks[id] = active.endDate
-                return (active.endDate, Set(sharedStore.loadTimedUnblocks().map(\.activityName)))
+                return .replacement(active.endDate)
             }
             activeUnblocks.removeValue(forKey: id)
             expirationTasks.removeValue(forKey: id)
             try finishExpiry(matching, reconciled: onExpiration(now))
-            return (nil, Set(sharedStore.loadTimedUnblocks().map(\.activityName)))
+            return .applied(keeping: Set(sharedStore.loadTimedUnblocks().map(\.activityName)))
         }
-        if let outcome {
-            if let endDate = outcome.rescheduled {
-                scheduleExpiration(id: id, at: endDate)
-            }
-            stopOrphanedTimedUnblockActivities(keeping: outcome.activeActivityNames)
-            syncHeartbeat()
-        } else {
+        switch outcome {
+        case .replacement(let endDate):
+            scheduleExpiration(id: id, at: endDate)
+        case .applied(let names):
+            stopOrphanedTimedUnblockActivities(keeping: names)
+        case nil:
             activeUnblocks.removeValue(forKey: id)
             scheduleExpirationRetry(id: id)
+            return
         }
+        syncHeartbeat()
     }
 
     private func stopOrphanedTimedUnblockActivities(keeping activeActivityNames: Set<String>) {
