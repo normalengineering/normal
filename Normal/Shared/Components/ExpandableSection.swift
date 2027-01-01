@@ -4,14 +4,17 @@ struct ExpandableSection<Content: View>: View {
     let title: LocalizedStringKey
     @Binding var isExpanded: Bool
     @ViewBuilder var content: Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var contentHeight: CGFloat = 0
 
-    private static var animation: Animation { .easeInOut(duration: 0.3) }
+    private var animation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.3)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(Self.animation) { isExpanded.toggle() }
+                withAnimation(animation) { isExpanded.toggle() }
             } label: {
                 HStack {
                     Text(title)
@@ -36,7 +39,7 @@ struct ExpandableSection<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.height
                 } action: { height in
-                    withAnimation(isExpanded ? Self.animation : nil) { contentHeight = height }
+                    withAnimation(isExpanded ? animation : nil) { contentHeight = height }
                 }
                 .frame(height: isExpanded ? contentHeight : 0, alignment: .top)
                 .clipped()
