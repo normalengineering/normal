@@ -31,10 +31,12 @@ struct KeyFormSheetSetupSection: View {
             case .location: locationStep
             }
         }
-        .onAppear {
-            if let lockedKind {
-                radiusKind = lockedKind
-            }
+        .onChange(of: lockedKind, initial: true) { _, kind in
+            if let kind { radiusKind = kind }
+        }
+        .onChange(of: radiusKind) { _, _ in
+            capturedLocation = nil
+            showLocationPicker = false
         }
 
         if keyType == .location {
@@ -86,7 +88,6 @@ struct KeyFormSheetSetupSection: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: radiusKind) { _, _ in capturedLocation = nil }
             }
             Text(radiusKind.pickerFooter)
                 .font(.caption)
