@@ -25,14 +25,20 @@ struct HomeView: View {
         allSettings.unwrapped
     }
 
-    private func customDomains(for selection: SelectedApps) -> [String] {
-        settings.enableCustomDomains ? selection.customDomains : []
+    private var hasSelection: Bool {
+        mainSelection?.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) == true
+    }
+
+    private var hasOrphanedShields: Bool {
+        guard screenTimeService.activeShieldCount() > 0 else { return false }
+        guard let mainSelection else { return true }
+        return screenTimeService.blockStatus(of: .all(mainSelection), settings: settings) == .none
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if let mainSelection, mainSelection.hasItemsToBlock(customDomainsEnabled: settings.enableCustomDomains) {
+                if let mainSelection, hasSelection, !hasOrphanedShields {
                     TimedUnblockBannerView(
                         authAction: $authAction,
                         onBlockAllNow: { blockMain(mainSelection) }
@@ -43,50 +49,66 @@ struct HomeView: View {
                         onBlock: { blockMain(mainSelection) },
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
-                    Section("Status") {
-                        BlockStatusView(mainSelection: mainSelection)
-                        dailyLimitStatus
-                    }
-                    AppDeleteToggleView()
-                } else {
+                } else if !hasSelection {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
                     }
-                    if !usageLimits.isEmpty {
-                        Section("Status") {
-                            dailyLimitStatus
+                }
+                statusSection
+                if hasOrphanedShields {
+                    Section {
+                        MainBlockButtonView.unblockAllRow {
+                            authAction = .weaken { unblockOrphanedShields(proof: $0) }
                         }
                     }
                 }
+                if hasSelection || screenTimeService.isAppDeleteDisabled {
+                    AppDeleteToggleView()
+                }
             }
-            .protectedAction($authAction, defaultKeyType: settings.defaultKeyType)
+            .activeEditSessionBar()
+            .protectedAction($authAction, alert: $unblockAlert, defaultKeyType: settings.defaultKeyType)
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { timing in
                     recordUnblockForReview()
                     unblockAlert = UnblockAlert(timing)
                 }
             }
-            .unblockAlert($unblockAlert)
             .navigationTitle("Home")
             .settingsToolbar()
         }
     }
 
     @ViewBuilder
-    private var dailyLimitStatus: some View {
-        if !usageLimits.isEmpty {
-            DailyLimitStatusView(limits: usageLimits)
+    private var statusSection: some View {
+        let showsBlockStatus = hasSelection && !hasOrphanedShields
+        if screenTimeService.isCheckingBlocks || showsBlockStatus || !usageLimits.isEmpty {
+            Section("Status") {
+                if screenTimeService.isCheckingBlocks {
+                    HStack {
+                        ProgressView()
+                        Text(BlockedMessage.checking)
+                    }
+                } else if showsBlockStatus, let mainSelection {
+                    BlockStatusView(mainSelection: mainSelection)
+                }
+                if !usageLimits.isEmpty {
+                    DailyLimitStatusView(limits: usageLimits)
+                }
+            }
         }
     }
 
     private func blockMain(_ selection: SelectedApps) {
-        BlockActions.blockAll(
+        if !BlockActions.blockAll(
             mainSelection: selection,
             settings: settings,
             screenTimeService: screenTimeService,
             timedUnblockService: timedUnblockService
-        )
+        ) {
+            unblockAlert = .blockFailed
+        }
     }
 
     private func unblockMain(_ selection: SelectedApps, proof: KeyProof) {
@@ -105,6 +127,19 @@ struct HomeView: View {
             )
             recordUnblockForReview()
             unblockAlert = UnblockAlert(timing)
+        } catch {
+            unblockAlert = .failed(error)
+        }
+    }
+
+    private func unblockOrphanedShields(proof: KeyProof) {
+        do {
+            try BlockActions.unblockOrphanedShields(
+                proof: proof,
+                settings: settings,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
         } catch {
             unblockAlert = .failed(error)
         }

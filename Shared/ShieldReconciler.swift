@@ -1,78 +1,142 @@
+import FamilyControls
 import Foundation
 import ManagedSettings
+import notify
 
 nonisolated protocol ShieldApplying: AnyObject {
     func currentShields() -> ShieldPlan
     func apply(_ plan: ShieldPlan)
 }
 
-nonisolated enum SharedFileLock {
-    private static var defaultURL: URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroupID)?
-            .appending(path: "shields.lock")
-    }
-
-    static func withLock<T>(at url: URL? = nil, _ body: () throws -> T) rethrows -> T? {
-        guard let path = (url ?? defaultURL)?.path(percentEncoded: false) else { return try body() }
-        let descriptor = open(path, O_CREAT | O_RDWR, 0o644)
-        guard descriptor >= 0 else {
-            return errno == EPERM || errno == EACCES ? nil : try body()
-        }
-        defer { close(descriptor) }
-        while flock(descriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else { return try body() }
-        }
-        defer { flock(descriptor, LOCK_UN) }
-        return try body()
-    }
-}
-
 nonisolated enum ShieldReconciler {
+    static let monitorDidReconcile = SharedConstants.appGroupID + ".monitorDidReconcile"
+
     @discardableResult
     static func reconcile(
+        notifyApp: Bool = false,
         sharedStore: some SharedStoreProviding,
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
-        at date: Date = .now,
-        lockURL: URL? = nil,
+        startingActivity: String? = nil,
+        at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
-        SharedFileLock.withLock(at: lockURL) {
-            let schedules = sharedStore.loadSchedules()
-                .filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
-            let timedUnblocks = sharedStore.loadTimedUnblocks()
+        let result = try? SharedFileLock.withLock(at: sharedStore.lockURL) {
+            let storedTimers = sharedStore.loadStoredTimedUnblocks()
             let current = shields.currentShields()
-
+            let date = now()
             let saved = sharedStore.loadManualBlockState()
+            var stored = sharedStore.loadSchedules()
+            let needsRecovery = saved == nil || stored.contains { $0.isEnabled == nil }
+            let overrideActive = needsRecovery && sharedStore.isScheduleOverrideActive()
+            let overrideSince = overrideActive ? sharedStore.loadScheduleOverrideSince() : nil
+            var confirmedStarts: [UUID: ScheduleDTO] = [:]
+            if overrideActive, overrideSince == nil {
+                let start = startingActivity.flatMap { monitoredActivities.contains($0) ? $0 : nil }
+                var changed = false
+                for index in stored.indices where stored[index].isEnabled == nil {
+                    let id = stored[index].id
+                    if stored[index].recoverUndatedOverride(
+                        at: saved?.migratedAt ?? date, startingActivity: start,
+                        confirmed: saved?.confirmedScheduleStarts?[id], now: date
+                    ) {
+                        changed = true
+                    }
+                    if stored[index].activatedAt != nil {
+                        confirmedStarts[id] = stored[index]
+                    }
+                }
+                if changed { sharedStore.saveSchedules(stored) }
+            }
+            let schedules = stored.filter { $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities) }
+            let corrections = TimerCorrection.active(for: storedTimers, saved: saved, at: date)
+            let timedUnblocks = TimerCorrection.applying(corrections, to: storedTimers)
+            if timedUnblocks != storedTimers { sharedStore.saveTimedUnblocks(timedUnblocks) }
             var manual =
                 saved
                 ?? ShieldResolver.migratedManualState(
                     shielded: current,
                     enabledSchedules: schedules,
                     timedUnblocks: timedUnblocks,
-                    scheduleOverrideActive: sharedStore.isScheduleOverrideActive(),
-                    scheduleOverrideSince: sharedStore.loadScheduleOverrideSince(),
+                    scheduleOverrideActive: overrideActive,
+                    scheduleOverrideSince: overrideSince,
                     at: date
                 )
+            manual.confirmedScheduleStarts = confirmedStarts.isEmpty ? nil : confirmedStarts
+            if overrideActive, overrideSince == nil, let migration = manual.migratedAt,
+                !schedules.isEmpty, schedules.allSatisfy({ $0.isEnabled == nil })
+            {
+                manual.applications.clearMigrationBaseline(at: migration)
+                manual.webDomains.clearMigrationBaseline(at: migration)
+                manual.categories.clearMigrationBaseline(at: migration)
+                manual.customDomains.clearMigrationBaseline(at: migration)
+            }
+            manual.correctedTimers = corrections
+            for schedule in schedules where schedule.isTimed && !schedule.shouldBlock {
+                let start = try PendingUnblockStart.observe(schedule, at: date, in: sharedStore)
+                if start == .started || schedule.hasStartedTimedUnblock(at: date) {
+                    manual.clearScheduleUnblocks(for: schedule.id)
+                }
+            }
             update(&manual)
             if manual != saved {
                 sharedStore.saveManualBlockState(manual)
             }
 
+            let customDomainsEnabled = sharedStore.isCustomDomainsEnabled()
             let plan = ShieldResolver.plan(
                 manual: manual,
                 enabledSchedules: schedules,
                 timedUnblocks: timedUnblocks,
-                customDomainsEnabled: sharedStore.isCustomDomainsEnabled(),
+                customDomainsEnabled: customDomainsEnabled,
                 adultContentEnabled: sharedStore.isAdultContentEnabled(),
                 hideBlockedAppsEnabled: sharedStore.isHideBlockedAppsEnabled(),
                 at: date
             )
-            if plan.differs(from: current) {
+            let needsUpdate = plan.differs(from: current)
+            if needsUpdate {
                 shields.apply(plan)
             }
+            updateWidgetBlockStatuses(
+                in: sharedStore,
+                for: timedUnblocks,
+                appliedShields: needsUpdate ? shields.currentShields() : current,
+                customDomainsEnabled: customDomainsEnabled
+            )
+            let expired = timedUnblocks.filter { $0.endDate <= date }
+            if !expired.isEmpty {
+                sharedStore.removeTimedUnblocks(matching: expired)
+            }
             return plan
+        }
+        if notifyApp, result != nil { notify_post(monitorDidReconcile) }
+        return result
+    }
+
+    private static func updateWidgetBlockStatuses(
+        in sharedStore: some SharedStoreProviding,
+        for timedUnblocks: [TimedUnblockDTO],
+        appliedShields: @autoclosure () -> ShieldPlan,
+        customDomainsEnabled: Bool
+    ) {
+        let groups = sharedStore.recoverWidgetGroupSelections(from: timedUnblocks)
+        guard !groups.isEmpty else { return }
+
+        let plan = appliedShields()
+        var statuses = sharedStore.loadWidgetBlockStatuses()
+        var changed = false
+        for target in groups {
+            let id = target.id.uuidString
+            guard let selection = try? FamilyActivitySelection.fromData(target.selectionData) else { continue }
+            let domains = customDomainsEnabled ? target.customDomains : []
+            let nextStatus = plan.widgetBlockStatus(for: selection, customDomains: domains)
+            if statuses[id] != nextStatus {
+                statuses[id] = nextStatus
+                changed = true
+            }
+        }
+        if changed {
+            sharedStore.saveWidgetBlockStatuses(statuses)
         }
     }
 }

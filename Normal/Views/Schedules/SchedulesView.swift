@@ -2,8 +2,8 @@ import SwiftData
 import SwiftUI
 
 struct SchedulesView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
-    @Environment(ScheduleService.self) private var scheduleService
     @Environment(\.navigationCoordinator) private var navigation
 
     @Query(sort: [SortDescriptor(\BlockSchedule.sortIndex)])
@@ -12,27 +12,33 @@ struct SchedulesView: View {
     @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
 
+    @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
 
     private var hasItemsToBlock: Bool {
         selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var hasGlobalKey: Bool {
         Key.hasGlobalKey(in: keys)
     }
 
+    private var blockedMessage: LocalizedStringKey? {
+        BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
+    }
+
     private var canAdd: Bool {
-        hasItemsToBlock && hasGlobalKey && !isBlocked
+        hasItemsToBlock && blockedMessage == nil
     }
 
     var body: some View {
         NavigationStack {
             content
+                .editProtectionBar(editState, unblockAllMessage: BlockedMessage.schedules) {
+                    if let message = blockedMessage, !schedules.isEmpty {
+                        FooterMessage(text: message)
+                    }
+                }
                 .navigationTitle("Schedules")
                 .settingsToolbar()
                 .toolbar {
@@ -57,30 +63,14 @@ struct SchedulesView: View {
             ReorderableListView(
                 items: schedules,
                 rowContent: { schedule in
-                    ScheduleCardView(schedule: schedule)
+                    ScheduleCardView(schedule: schedule, failedRepair: $failedRepairs[schedule.id])
                 }, onMove: move
             )
-            .bottomFooter {
-                if let message = bottomMessage {
-                    FooterMessage(text: message)
-                }
-            }
         }
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        let reordered = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
-        scheduleService.syncAllToSharedStore(reordered)
-    }
-
-    private var bottomMessage: LocalizedStringKey? {
-        if isBlocked {
-            BlockedMessage.schedules
-        } else if !hasGlobalKey {
-            "Add a key in the Keys tab to manage schedules."
-        } else {
-            nil
-        }
+        _ = SortIndexing.reorder(schedules, from: source, to: destination, sortIndex: \.sortIndex)
     }
 
     @ViewBuilder
@@ -100,7 +90,7 @@ struct SchedulesView: View {
                 Button("Go to Keys") { navigation.show(.keys) }
                     .buttonStyle(.borderedProminent)
             }
-        } else if isBlocked {
+        } else if editState == .requiresUnblockAll {
             ContentUnavailableView(
                 "Apps Blocked",
                 systemImage: "lock.fill",
@@ -116,6 +106,16 @@ struct SchedulesView: View {
     }
 
     private func openSheet() {
-        screenTimeService.ifAuthorized { isShowingSheet = true }
+        guard canAdd else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        screenTimeService.ifAuthorized {
+            guard canAdd else {
+                screenTimeService.notifyUpdate()
+                return
+            }
+            isShowingSheet = true
+        }
     }
 }

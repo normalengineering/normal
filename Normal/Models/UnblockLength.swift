@@ -1,6 +1,6 @@
 import Foundation
 
-enum UnblockLength: Equatable {
+enum UnblockLength: Hashable, Sendable {
     case timed(TimedUnblockDuration)
     case permanent
 }

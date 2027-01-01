@@ -29,25 +29,27 @@ final class BlockingHarness {
     let main: SelectedApps
     private(set) var schedules: [BlockSchedule] = []
 
-    init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8) {
+    init(mainApps: [UInt8] = [1, 2, 3], customDomains: [String] = [], startingAt hour: Int = 8, pendingEdits: PendingEdits? = nil) {
         let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now)!
         day = Calendar.current.startOfDay(for: tomorrow)
         let clock = Clock(Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: day)!)
         self.clock = clock
         shields = InMemoryShieldStore(startBlocked: false)
-        screenTime = ScreenTimeService(
+        let screenTime = ScreenTimeService(
             defaults: UserDefaults(suiteName: "harness-\(UUID().uuidString)")!,
             shield: shields,
             sharedStore: store,
             activityCenter: activity,
             clock: { clock.now }
         )
-        scheduleService = ScheduleService(activityCenter: activity, sharedStore: store, clock: { clock.now })
+        self.screenTime = screenTime
+        scheduleService = ScheduleService(activityCenter: activity, sharedStore: store, pendingEdits: pendingEdits, clock: { clock.now })
         timedUnblock = TimedUnblockService(
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
-            onExpiration: {}
+            screenTime: screenTime,
+            scheduleService: scheduleService
         )
         usageLimits = UsageLimitService(
             activityCenter: activity,
@@ -98,14 +100,34 @@ final class BlockingHarness {
         screenTime.reconcile()
     }
 
+    var mainConstraint: SelectionConstraint {
+        SelectionConstraint(main: main, customDomainsEnabled: settings.enableCustomDomains)
+    }
+
     func openApp(at date: Date) {
         clock.now = date
         timedUnblock.reconcile(screenTimeService: screenTime)
-        scheduleService.registerAll(schedules, screenTimeService: screenTime)
+        scheduleService.registerAll(schedules, selection: mainConstraint, screenTimeService: screenTime)
+    }
+
+    @discardableResult
+    func updateMain(apps: [UInt8]? = nil, domains: [String]? = nil) -> Bool {
+        let selection = apps.map { TokenFixtures.selection(apps: $0) } ?? main.selection
+        let domains = domains ?? main.customDomains
+        return editor.save(main, selection: selection, domains: domains, settings: settings)
+    }
+
+    var editor: MainSelectionEditor {
+        MainSelectionEditor(
+            screenTime: screenTime, timers: timedUnblock, scheduleService: scheduleService, schedules: schedules, hasEditAccess: { true })
+    }
+
+    func setCustomDomainsEnabled(_ enabled: Bool) -> Bool {
+        editor.setCustomDomainsEnabled(enabled, main: main, settings: settings)
     }
 
     func blockAll() {
-        BlockActions.blockAll(
+        _ = BlockActions.blockAll(
             mainSelection: main,
             settings: settings,
             screenTimeService: screenTime,
@@ -114,20 +136,38 @@ final class BlockingHarness {
     }
 
     func unblockAllPermanently() {
-        screenTime.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
+        _ = screenTime.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
     }
 
-    func blockGroup(_ group: AppGroup) {
-        BlockActions.blockGroup(
-            group,
-            settings: settings,
-            screenTimeService: screenTime,
-            timedUnblockService: timedUnblock
+    func editGroup(_ group: AppGroup, apps: [UInt8], domains: [String] = []) throws {
+        let items = SelectionConstraint(
+            selection: TokenFixtures.selection(apps: apps), customDomains: domains, customDomainsEnabled: settings.enableCustomDomains)
+        try #require(
+            BlockActions.saveGroupSelection(
+                items,
+                for: group,
+                timedUnblockService: timedUnblock,
+                screenTimeService: screenTime,
+                hasEditAccess: { self.screenTime.activeShieldCount() == 0 }
+            )
         )
     }
 
+    func blockGroup(_ group: AppGroup) {
+        do {
+            try BlockActions.blockGroup(
+                group,
+                in: mainConstraint,
+                screenTimeService: screenTime,
+                timedUnblockService: timedUnblock
+            )
+        } catch {
+            Issue.record(error)
+        }
+    }
+
     func unblockGroupPermanently(_ group: AppGroup) {
-        screenTime.unblock(selection: group.selection, customDomains: group.customDomains)
+        _ = screenTime.unblock(selection: group.selection, customDomains: group.customDomains)
     }
 
     @discardableResult
@@ -154,13 +194,15 @@ final class BlockingHarness {
         blockAll()
     }
 
-    func emergencyUnblock() {
+    @discardableResult
+    func emergencyUnblock(recordUse: () -> Void = {}) -> Bool {
         BlockActions.emergencyUnblock(
             schedules: schedules,
             screenTimeService: screenTime,
             timedUnblockService: timedUnblock,
             scheduleService: scheduleService,
-            usageLimitService: usageLimits
+            usageLimitService: usageLimits,
+            recordUse: recordUse
         )
     }
 
@@ -191,16 +233,34 @@ final class BlockingHarness {
             customDomains: domains
         )
         schedules.append(schedule)
-        try scheduleService.syncAndPersist(schedule, allSchedules: schedules, screenTimeService: screenTime)
+        try save(schedule)
         return schedule
     }
 
-    func toggle(_ schedule: BlockSchedule) throws {
-        try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime)
+    func save(_ schedule: BlockSchedule) throws {
+        try scheduleService.syncAndPersist(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime, hasEditAccess: { true }
+        )
     }
 
-    func delete(_ schedule: BlockSchedule) {
-        schedules.removeAll { $0.id == schedule.id }
-        scheduleService.remove(schedule, remaining: schedules, screenTimeService: screenTime)
+    func update(_ schedule: BlockSchedule, edit: (BlockSchedule) -> Void) throws {
+        try scheduleService.update(
+            schedule,
+            allSchedules: schedules,
+            screenTimeService: screenTime, hasEditAccess: { true },
+            edit: edit
+        )
+    }
+
+    func toggle(_ schedule: BlockSchedule) throws {
+        try scheduleService.toggleEnabled(schedule, allSchedules: schedules, screenTimeService: screenTime, hasEditAccess: { true })
+    }
+
+    func delete(_ schedule: BlockSchedule) throws {
+        let remaining = schedules.filter { $0.id != schedule.id }
+        try scheduleService.remove(schedule, remaining: remaining, screenTimeService: screenTime, hasEditAccess: { true })
+        schedules = remaining
     }
 }

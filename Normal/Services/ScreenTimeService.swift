@@ -3,13 +3,16 @@ import FamilyControls
 import Foundation
 import OSLog
 import Observation
+import notify
 
 @MainActor
 @Observable
 final class ScreenTimeService: ScreenTimeProviding {
     var authorizationState: AuthorizationState = .notAuthorized
     var lastUpdate: Date = .now
+    var blockCheckID: UUID? = UUID()
 
+    @ObservationIgnored private var monitorToken = Int32(NOTIFY_TOKEN_INVALID)
     private let shield: ShieldStoring
     private let sharedStore: any SharedStoreProviding
     private let activityCenter: any DeviceActivityProviding
@@ -19,6 +22,7 @@ final class ScreenTimeService: ScreenTimeProviding {
     private let logger = Logger(subsystem: "com.normalengineering.normal", category: "ScreenTime")
 
     private static let authorizedKey = "hasAuthorizedFamilyControls"
+    private static let pendingStartFreshKey = "pendingStartFresh"
 
     init(
         defaults: UserDefaults = .standard,
@@ -34,6 +38,16 @@ final class ScreenTimeService: ScreenTimeProviding {
         self.sharedStore = sharedStore
         self.activityCenter = activityCenter
         self.clock = clock
+        let status = notify_register_dispatch(ShieldReconciler.monitorDidReconcile, &monitorToken, .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.notifyUpdate() }
+        }
+        if status != NOTIFY_STATUS_OK {
+            logger.error("Could not observe monitor updates: \(status)")
+        }
+    }
+
+    deinit {
+        if monitorToken != NOTIFY_TOKEN_INVALID { notify_cancel(monitorToken) }
     }
 
     var isAuthorizedNow: Bool {
@@ -95,30 +109,30 @@ final class ScreenTimeService: ScreenTimeProviding {
         return authorizationState == .authorized
     }
 
-    func enablePreventAppDelete() {
+    func enablePreventAppDelete() -> Bool {
         reconcile { $0.setAppDeletionBlocked(true, at: clock()) }
     }
 
-    func disablePreventAppDelete(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
+    func disablePreventAppDelete(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return reconcile { $0.setAppDeletionBlocked(false, at: clock()) }
     }
 
     func blockAll(
         selection: FamilyActivitySelection,
         customDomains: [String] = [],
         blockAllPreventsAppDelete: Bool
-    ) {
+    ) -> Bool {
         reconcile { state in
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
             if blockAllPreventsAppDelete {
-                state.setAppDeletionBlocked(true, at: now)
+                state.setAppDeletionBlocked(true, ownedByBlockAll: true, at: now)
             }
         }
     }
 
-    func unblockAll(blockAllPreventsAppDelete: Bool) {
+    func unblockAll(blockAllPreventsAppDelete: Bool) -> Bool {
         reconcile { state in
             let now = clock()
             state.unblockAll(at: now)
@@ -128,86 +142,151 @@ final class ScreenTimeService: ScreenTimeProviding {
         }
     }
 
-    func block(selection: FamilyActivitySelection, customDomains: [String] = []) {
-        reconcile { $0.block(selection, customDomains: customDomains, at: clock()) }
+    func block(groupID: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
+        let items = GroupItems(selection, customDomains: customDomains)
+        return reconcile { $0.blockGroup(groupID, items: items, at: clock()) }
     }
 
-    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) {
+    func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         reconcile { $0.unblock(selection, customDomains: customDomains, at: clock()) }
     }
 
-    func updateMainList(
-        from old: FamilyActivitySelection,
-        customDomains oldDomains: [String],
-        to new: FamilyActivitySelection,
-        customDomains newDomains: [String],
-        addedBlockedAsOf addedDate: Date
-    ) {
-        reconcile { state in
-            state.unblock(
-                old.subtracting(new),
-                customDomains: oldDomains.filter { !newDomains.contains($0) },
-                at: clock()
-            )
-            state.block(
-                new.subtracting(old),
-                customDomains: newDomains.filter { !oldDomains.contains($0) },
-                at: addedDate
-            )
+    func blockAllItems(in old: SelectionConstraint, at date: Date) -> ShieldPlan {
+        guard var state = sharedStore.loadManualBlockState() else { return ShieldPlan() }
+        state.groupBlocks = nil
+        let baseline = state.applications.baseline.date
+        guard baseline > .distantPast else { return ShieldPlan() }
+        if sharedStore.isScheduleOverrideActive(),
+            state.applications.hasLegacyBaseline(at: sharedStore.loadScheduleOverrideSince() ?? state.migratedAt)
+        {
+            return ShieldPlan()
+        }
+        let unblocks = sharedStore.permanentUnblocks(monitoredActivities: activityCenter.monitoredActivityNames)
+        let underlying = ShieldResolver.plan(
+            manual: state,
+            enabledSchedules: unblocks,
+            timedUnblocks: [],
+            customDomainsEnabled: old.customDomainsEnabled,
+            at: date
+        )
+        let entry = ManualEntry(isBlocked: true, date: baseline)
+        func held<T>(_ selected: Set<T>, in layer: ManualLayer<T>, blocked: Set<T>) -> Set<T> {
+            selected.intersection(blocked).filter { layer.entries[$0] == entry }
+        }
+
+        return ShieldPlan(
+            applications: held(old.selection.applicationTokens, in: state.applications, blocked: underlying.applications),
+            webDomains: held(old.selection.webDomainTokens, in: state.webDomains, blocked: underlying.webDomains),
+            categories: held(old.selection.categoryTokens, in: state.categories, blocked: underlying.categories),
+            customDomains: held(old.domains, in: state.customDomains, blocked: underlying.customDomains)
+        )
+    }
+
+    func updateMainList(_ edit: SelectionEdit, at date: Date, through cutoff: Date) -> Bool {
+        let old = edit.original
+        let new = edit.target
+        return reconcile(at: date) { state in
+            let apps = old.selection != new.selection ? new.selection : nil
+            let sites = new.onlyAddsWebsites(to: old) ? nil : (old.customDomainsEnabled ? new.domains : [])
+            state.updateGroupItems(through: cutoff) { $0.retain(selection: apps, domains: sites) }
+            if old.selection != new.selection {
+                state.applications.retain(new.selection.applicationTokens, through: cutoff)
+                state.webDomains.retain(new.selection.webDomainTokens, through: cutoff)
+                state.categories.retain(new.selection.categoryTokens, through: cutoff)
+            }
+            if !new.onlyAddsWebsites(to: old) {
+                state.customDomains.retain(
+                    new.savedDomains,
+                    through: cutoff, keepManualBlocks: old.customDomainsEnabled && new.customDomainsEnabled
+                )
+            }
+            state.applications.inheritBlockAll(edit.inherited.applicationTokens, through: cutoff)
+            state.webDomains.inheritBlockAll(edit.inherited.webDomainTokens, through: cutoff)
+            state.categories.inheritBlockAll(edit.inherited.categoryTokens, through: cutoff)
+            state.customDomains.inheritBlockAll(edit.domains, through: cutoff)
+            if new.isEmpty, let restriction = state.appDeletionBlocked, restriction.date <= cutoff {
+                state.clearBlockAllOwnedAppDeletion(at: edit.date)
+            }
         }
     }
 
-    func removeAllRestrictions() {
-        reconcile { state in
-            let now = clock()
-            state.unblockAll(at: now)
-            state.setAppDeletionBlocked(false, at: now)
+    func removeAllRestrictions() -> Bool {
+        let cleared =
+            SharedFileLock.withLock(at: sharedStore.lockURL) {
+                sharedStore.setAdultContentEnabled(false)
+                _ = reconcile { state in
+                    let now = clock()
+                    state.unblockAll(at: now)
+                    state.setAppDeletionBlocked(false, at: now)
+                }
+                shield.clearAllSettings()
+                notifyUpdate()
+                return true
+            } ?? false
+        if !cleared {
+            notifyUpdate()
         }
-        sharedStore.setAdultContentEnabled(false)
-        shield.clearAllSettings()
-        notifyUpdate()
+        return cleared
     }
 
-    func blockAdultContent() {
-        setAdultContentEnabled(true)
+    func blockAdultContent() -> Bool {
+        applySharedFlag { sharedStore.setAdultContentEnabled(true) }
     }
 
-    func allowAdultContent(_ proof: KeyProof) {
-        guard proof.coversAllApps else { return }
-        setAdultContentEnabled(false)
+    func allowAdultContent(_ proof: KeyProof) -> Bool {
+        guard proof.coversAllApps else { return false }
+        return applySharedFlag { sharedStore.setAdultContentEnabled(false) }
     }
 
-    private func setAdultContentEnabled(_ enabled: Bool) {
-        sharedStore.setAdultContentEnabled(enabled)
-        reconcile()
+    func setHidingBlockedApps(_ hidden: Bool) -> Bool {
+        applySharedFlag { sharedStore.setHideBlockedAppsEnabled(hidden) }
     }
 
-    func setHidingBlockedApps(_ hidden: Bool) {
-        sharedStore.setHideBlockedAppsEnabled(hidden)
-        reconcile()
-    }
-
-    func startFresh() {
-        reconcile { state in
-            state = ManualBlockState()
-            state.setAppDeletionBlocked(false, at: clock())
+    private func applySharedFlag(_ write: () -> Void) -> Bool {
+        let applied =
+            SharedFileLock.withLock(at: sharedStore.lockURL) {
+                write()
+                return reconcile()
+            } ?? false
+        if !applied {
+            notifyUpdate()
         }
+        return applied
     }
 
-    func reconcile() {
-        reconcile { _ in }
+    func startFresh() -> Bool {
+        defaults.set(true, forKey: Self.pendingStartFreshKey)
+        return reconcile()
     }
 
-    private func reconcile(_ update: (inout ManualBlockState) -> Void) {
+    @discardableResult
+    func reconcile(at date: Date? = nil) -> Bool {
+        reconcile(at: date) { _ in }
+    }
+
+    @discardableResult
+    private func reconcile(at date: Date? = nil, _ update: (inout ManualBlockState) -> Void) -> Bool {
+        let needsFreshStart = defaults.bool(forKey: Self.pendingStartFreshKey)
         let plan = ShieldReconciler.reconcile(
             sharedStore: sharedStore,
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
-            at: clock(),
-            update: update
+            at: date ?? clock()
+        ) { state in
+            if needsFreshStart {
+                state = ManualBlockState()
+                state.setAppDeletionBlocked(false, at: clock())
+            }
+            update(&state)
+        }
+        if plan != nil, needsFreshStart {
+            defaults.set(false, forKey: Self.pendingStartFreshKey)
+        }
+        CallbackLog.record(
+            "app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, shields.lock unavailable")"
         )
-        CallbackLog.record("app reconcile: \(plan.map { "\($0.applications.count) apps" } ?? "skipped, data protected")")
         notifyUpdate()
+        return plan != nil
     }
 
     func activeShieldCount() -> Int {
@@ -225,8 +304,12 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.isShielded(token)
     }
 
-    func hasActiveCustomDomainFilter() -> Bool {
-        _ = lastUpdate
-        return shield.hasActiveCustomDomainFilter()
+}
+
+extension SharedStoreProviding {
+    func permanentUnblocks(monitoredActivities: Set<String>) -> [ScheduleDTO] {
+        loadSchedules().filter {
+            !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities)
+        }
     }
 }

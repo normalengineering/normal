@@ -2,7 +2,13 @@ import SwiftData
 import SwiftUI
 
 struct GeneralSettingsView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
+    @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Query private var schedules: [BlockSchedule]
+    @Query private var selectedApps: [SelectedApps]
+    @State private var unblockAlert: UnblockAlert?
     let settings: Settings
     let availableKeyTypes: [KeyType]
 
@@ -22,25 +28,42 @@ struct GeneralSettingsView: View {
                 }
             #endif
         }
-    }
-
-    private var hasActiveFilter: Bool {
-        screenTimeService.hasActiveCustomDomainFilter()
+        .unblockAlert($unblockAlert)
     }
 
     private var websitesSection: some View {
-        Section {
+        let blocked = editState.isBlocked
+        return Section {
             Toggle(
                 "Enable Custom Websites",
-                isOn: Bindable(settings).enableCustomDomains
+                isOn: Binding(
+                    get: { settings.enableCustomDomains },
+                    set: setCustomDomainsEnabled
+                )
             )
-            .disabled(hasActiveFilter)
+            .disabled(blocked)
         } header: {
             Text("Websites")
         } footer: {
-            if hasActiveFilter {
-                Text("Unblock all apps to turn this off.")
+            if editState == .checkingBlocks {
+                Text(BlockedMessage.checking)
+            } else if editState == .requiresKey {
+                Text("Unblock editing to change this setting.")
+            } else if blocked {
+                Text("Unblock all apps to change this setting.")
             }
+        }
+    }
+
+    private func setCustomDomainsEnabled(_ enabled: Bool) {
+        guard !editState.isBlocked else { return }
+        let editor = MainSelectionEditor(
+            screenTime: screenTimeService,
+            timers: timedUnblockService,
+            scheduleService: scheduleService,
+            schedules: schedules, hasEditAccess: { !editState.isBlocked })
+        if !editor.setCustomDomainsEnabled(enabled, main: selectedApps.first, settings: settings) {
+            unblockAlert = .updateFailed
         }
     }
 
@@ -102,6 +125,13 @@ struct GeneralSettingsView: View {
     private var blockingSection: some View {
         Section {
             UsageSummaryView()
+
+            NavigationLink {
+                EditProtectionView(settings: settings)
+            } label: {
+                LabeledContent("Edit Protection", value: settings.editProtectionMode.shortLabel)
+            }
+            .accessibilityIdentifier("settings.editProtectionLink")
 
             AdultContentToggleView(defaultKeyType: settings.defaultKeyType)
 

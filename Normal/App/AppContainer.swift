@@ -1,8 +1,6 @@
-import SwiftData
 import SwiftUI
 
 struct AppContainer: View {
-    @Query private var allSettings: [Settings]
     @State private var screenTimeService: ScreenTimeService
     @State private var timedUnblockService: TimedUnblockService
     @State private var nfcService = NFCService.shared
@@ -14,6 +12,7 @@ struct AppContainer: View {
     @State private var emergencyUnblockService: EmergencyUnblockService
     @State private var donationService = DonationService()
     @State private var usageLimitService: UsageLimitService
+    @State private var editSessionService: EditSessionService
     @State private var unlockInbox: UnlockRequestInbox
 
     init(services: AppServices) {
@@ -23,6 +22,7 @@ struct AppContainer: View {
         _appReviewService = State(initialValue: services.appReview)
         _emergencyUnblockService = State(initialValue: services.emergencyUnblock)
         _usageLimitService = State(initialValue: services.usageLimit)
+        _editSessionService = State(initialValue: services.editSession)
         _unlockInbox = State(initialValue: services.unlockInbox)
     }
 
@@ -39,15 +39,7 @@ struct AppContainer: View {
             .environment(emergencyUnblockService)
             .environment(donationService)
             .environment(usageLimitService)
+            .environment(editSessionService)
             .environment(unlockInbox)
-            .task { mirrorCustomDomainsEnabled() }
-            .onChange(of: allSettings.first?.enableCustomDomains ?? false) { _, enabled in
-                scheduleService.mirrorCustomDomainsEnabled(enabled)
-                screenTimeService.reconcile()
-            }
-    }
-
-    private func mirrorCustomDomainsEnabled() {
-        scheduleService.mirrorCustomDomainsEnabled(allSettings.first?.enableCustomDomains ?? false)
     }
 }

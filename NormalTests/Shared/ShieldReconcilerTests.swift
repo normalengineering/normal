@@ -13,12 +13,14 @@ struct ShieldReconcilerTests {
         private(set) var maxInFlight = 0
         private(set) var applyCount = 0
         var readDelay: TimeInterval = 0
+        var onRead: (() -> Void)?
 
         init(_ plan: ShieldPlan = ShieldPlan()) {
             self.plan = plan
         }
 
         func currentShields() -> ShieldPlan {
+            onRead?()
             lock.withLock {
                 inFlight += 1
                 maxInFlight = max(maxInFlight, inFlight)
@@ -145,10 +147,35 @@ struct ShieldReconcilerTests {
         #expect(shields.current.applications == [TokenFixtures.app(1), TokenFixtures.app(2)])
     }
 
+    @Test func breakThatEndsWhileReadingShieldsDoesNotReopen() throws {
+        let end = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        var now = end.addingTimeInterval(-1)
+        let selection = TokenFixtures.selection(apps: [1])
+        let store = FakeSharedStore()
+        var manual = ManualBlockState()
+        manual.blockAll(selection, customDomains: [], at: end.addingTimeInterval(-3600))
+        store.saveManualBlockState(manual)
+        store.timedUnblocks = [
+            try TimedUnblockDTO(
+                id: "main", selectionData: selection.toData(), endDate: end,
+                activityName: SharedConstants.mainTimedUnblockActivityName, isGroupUnblock: false,
+                startDate: end.addingTimeInterval(-900)
+            )
+        ]
+        let shields = RecordingShields(blocking([1]))
+        shields.onRead = { now = end }
+
+        ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], at: now)
+
+        #expect(shields.current.applications == selection.applicationTokens)
+        #expect(store.timedUnblocks.isEmpty)
+    }
+
     @Test func concurrentReconcilesNeverOverlap() async {
         let lockURL = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).lock")
         defer { try? FileManager.default.removeItem(at: lockURL) }
         let store = FakeSharedStore()
+        store.lockURL = lockURL
         store.manualBlockState = ManualBlockState()
         let shields = RecordingShields()
         shields.readDelay = 0.01
@@ -156,7 +183,7 @@ struct ShieldReconcilerTests {
         await withTaskGroup(of: Void.self) { group in
             for id in UInt8(1)...8 {
                 group.addTask {
-                    ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: [], lockURL: lockURL) {
+                    ShieldReconciler.reconcile(sharedStore: store, shields: shields, monitoredActivities: []) {
                         $0.block(TokenFixtures.selection(apps: [id]), customDomains: [], at: .now)
                     }
                 }

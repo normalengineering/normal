@@ -27,6 +27,8 @@ final class UITestDeviceActivityCenter: DeviceActivityProviding {
             if UITestSupport.timerLimitReached {
                 throw DeviceActivityCenter.MonitoringError.excessiveActivities
             }
+        } else if activityName.rawValue.hasPrefix("schedule_"), UITestSupport.timerLimitReached {
+            throw DeviceActivityCenter.MonitoringError.excessiveActivities
         }
         schedules[activityName.rawValue] = schedule
         registeredEvents[activityName] = events

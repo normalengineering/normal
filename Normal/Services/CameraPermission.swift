@@ -33,6 +33,7 @@ final class CameraPermissionModel {
 
     @MainActor
     func resolve() async {
+        guard !UITestSupport.isActive else { return }
         switch authorizer.authorizationStatus() {
         case .authorized:
             access = .authorized

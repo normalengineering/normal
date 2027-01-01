@@ -1,5 +1,14 @@
 import Foundation
+import SwiftData
 import UIKit
+
+enum BlockActionError: LocalizedError, Equatable {
+    case reconciliationFailed
+
+    var errorDescription: String? {
+        String(localized: "Couldn't start the unblock. Try again.")
+    }
+}
 
 enum BlockActions {
     static func blockAll(
@@ -7,27 +16,44 @@ enum BlockActions {
         settings: Settings,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
-        timedUnblockService.clearAll()
-        screenTimeService.blockAll(
-            selection: mainSelection.selection,
-            customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
-            blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
-        )
+    ) -> Bool {
+        let stoppedActivities: [String]? = timedUnblockService.withRecoveredState {
+            let previousStored = timedUnblockService.clearStoredTimers()
+            _ = screenTimeService.blockAll(
+                selection: mainSelection.selection,
+                customDomains: settings.enableCustomDomains ? mainSelection.customDomains : [],
+                blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete
+            )
+            return previousStored
+        }
+        guard let stoppedActivities else { return false }
+        timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
         playHaptic()
+        return true
     }
 
     static func blockGroup(
         _ group: AppGroup,
-        settings: Settings,
+        in main: SelectionConstraint,
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService
-    ) {
-        let customDomains = settings.enableCustomDomains ? group.customDomains : []
-        if timedUnblockService.isGroupUnblockActive(groupId: group.id) {
-            timedUnblockService.cancelGroup(groupId: group.id)
+    ) throws {
+        let stoppedActivity: String?? = try timedUnblockService.withRecoveredState {
+            if let error = main.blockingError(for: group) { throw error }
+            let domains = main.customDomainsEnabled ? group.customDomains : []
+            if timedUnblockService.sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+                throw BlockIntentError.blockFailed
+            }
+            let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
+            guard screenTimeService.block(groupID: group.id, selection: group.selection, customDomains: domains) else {
+                throw BlockIntentError.blockFailed
+            }
+            return canceled
         }
-        screenTimeService.block(selection: group.selection, customDomains: customDomains)
+        guard let stoppedActivity else { throw BlockIntentError.blockFailed }
+        if let stoppedActivity {
+            timedUnblockService.stopMonitoring(activityNames: [stoppedActivity])
+        }
         playHaptic()
     }
 
@@ -49,11 +75,132 @@ enum BlockActions {
                 screenTimeService: screenTimeService
             )
         case .permanent:
-            screenTimeService.unblockPermanently(grant, settings: settings)
+            let stoppedActivities: [String]? =
+                timedUnblockService.withRecoveredState {
+                    guard screenTimeService.unblockPermanently(grant, settings: settings) else {
+                        return nil
+                    }
+                    if let group = grant.target.group {
+                        return timedUnblockService.clearGroupTimersAfterRelease(of: group.id)
+                    }
+                    return timedUnblockService.clearStoredTimers()
+                } ?? nil
+            guard let stoppedActivities else {
+                throw BlockActionError.reconciliationFailed
+            }
+            timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
             timing = .exact
         }
         playHaptic()
         return timing
+    }
+
+    static func createGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        in container: ModelContainer,
+        customDomainsEnabled: Bool,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        var isSaved = false
+        _ = timedUnblockService.updateGroupSelection(
+            groupId: group.id,
+            selection: group.selection,
+            customDomains: group.customDomains,
+            customDomainsEnabled: customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: {
+                let writer = ModelContext(container, isAutosaveEnabled: false)
+                writer.insert(group)
+                for key in keys { writer.insert(Key(copying: key)) }
+                try writer.save()
+                isSaved = true
+            }
+        )
+        return isSaved
+    }
+
+    static func saveGroupSelection(
+        _ items: SelectionConstraint,
+        for group: AppGroup,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        timedUnblockService.updateGroupSelection(
+            groupId: group.id,
+            selection: items.selection,
+            customDomains: items.customDomains,
+            customDomainsEnabled: items.customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: {
+                let original = (group.selection, group.customDomains, group.lastUpdated)
+                group.selection = items.selection
+                group.customDomains = items.customDomains
+                group.lastUpdated = .now
+                do {
+                    try group.modelContext?.save()
+                } catch {
+                    (group.selection, group.customDomains, group.lastUpdated) = original
+                    throw error
+                }
+            }
+        )
+    }
+
+    static func deleteGroup(
+        _ group: AppGroup,
+        from context: ModelContext,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        timedUnblockService.cancelGroup(
+            groupId: group.id,
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: { try group.deleteCascading(from: context) }
+        )
+    }
+
+    static func unblockOrphanedShields(
+        proof: KeyProof,
+        settings: Settings,
+        screenTimeService: any ScreenTimeProviding,
+        timedUnblockService: TimedUnblockService
+    ) throws {
+        guard proof.coversAllApps else { return }
+        let stoppedActivities: [String]? = try timedUnblockService.withRecoveredState {
+            guard screenTimeService.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete) else {
+                throw BlockActionError.reconciliationFailed
+            }
+            return timedUnblockService.clearStoredTimers()
+        }
+        guard let stoppedActivities else {
+            throw BlockActionError.reconciliationFailed
+        }
+        timedUnblockService.stopMonitoring(activityNames: stoppedActivities)
+        playHaptic()
+    }
+
+    static func unblockEditing(
+        for length: UnblockLength,
+        grant: EditUnblockGrant,
+        editSessionService: EditSessionService
+    ) {
+        editSessionService.unblock(for: length, grant: grant)
+        playHaptic()
+    }
+
+    static func blockEditing(editSessionService: EditSessionService) {
+        editSessionService.block()
+        playHaptic()
     }
 
     static func emergencyUnblock(
@@ -61,22 +208,42 @@ enum BlockActions {
         screenTimeService: any ScreenTimeProviding,
         timedUnblockService: TimedUnblockService,
         scheduleService: ScheduleService,
-        usageLimitService: UsageLimitService
-    ) {
-        timedUnblockService.discardAll()
-        scheduleService.disableAll(schedules, screenTimeService: screenTimeService)
-        usageLimitService.overrideToday()
-        screenTimeService.removeAllRestrictions()
+        usageLimitService: UsageLimitService,
+        recordUse: () -> Void
+    ) -> Bool {
+        var stopped: [String] = []
+        let cleared: Void? = try? timedUnblockService.withLock {
+            try scheduleService.pendingEdits?.recover(
+                screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService,
+                repairStaleSchedules: false, stopped: &stopped
+            )
+            try scheduleService.disableAllStored(schedules)
+            recordUse()
+            stopped += timedUnblockService.clearStoredTimers()
+            usageLimitService.overrideToday()
+            _ = screenTimeService.removeAllRestrictions()
+        }
+        if cleared != nil || !stopped.isEmpty { timedUnblockService.stopMonitoring(activityNames: stopped) }
+        guard cleared != nil else { return false }
+        scheduleService.stopAllMonitoring(schedules)
         playHaptic()
+        return true
     }
 
     private static func playHaptic() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
-    static func validate(isAuthorized: Bool, hasCompletedOnboarding: Bool, keys: [Key], groupID: UUID? = nil) throws {
+    static func validate(
+        isAuthorized: Bool,
+        hasCompletedOnboarding: Bool,
+        keys: [Key],
+        availableKeyTypes: [KeyType]? = nil
+    ) throws {
         try validateSetup(isAuthorized: isAuthorized, hasCompletedOnboarding: hasCompletedOnboarding)
-        guard !Key.scoped(keys, toGroup: groupID).isEmpty else { throw BlockIntentError.noGlobalKey }
+        guard Key.hasUsableGlobalKey(in: keys, availableKeyTypes: availableKeyTypes) else {
+            throw BlockIntentError.noGlobalKey
+        }
     }
 
     static func validateSetup(isAuthorized: Bool, hasCompletedOnboarding: Bool) throws {

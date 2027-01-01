@@ -1,4 +1,5 @@
 import AppIntents
+import FamilyControls
 import SwiftData
 import SwiftUI
 
@@ -19,11 +20,36 @@ private struct WidgetActionResponder: ViewModifier {
     @State private var heldRequest: ActionRequest?
     @State private var durationGrant: UnblockGrant?
     @State private var unblockAlert: UnblockAlert?
+    @State private var widgetSyncRetryToken: UUID?
 
     private struct ActiveRequest {
         let token: UUID
         let target: UnblockTarget
         let keyType: KeyType?
+    }
+
+    private struct GroupSnapshot: Equatable {
+        let id: UUID
+        let name: String
+        let sortIndex: Int
+        let selection: FamilyActivitySelection
+        let customDomains: [String]
+    }
+
+    private var groupSnapshots: [GroupSnapshot] {
+        groups.map {
+            GroupSnapshot(
+                id: $0.id,
+                name: $0.name,
+                sortIndex: $0.sortIndex,
+                selection: $0.selection,
+                customDomains: $0.customDomains
+            )
+        }
+    }
+
+    private var customDomainsEnabled: Bool {
+        allSettings.first?.enableCustomDomains ?? false
     }
 
     private var unblockDurations: [TimedUnblockDuration] {
@@ -34,6 +60,7 @@ private struct WidgetActionResponder: ViewModifier {
         content
             .protectedAction(
                 $authAction,
+                alert: $unblockAlert,
                 requestedKeyType: active?.keyType,
                 keyGroupID: active?.target.groupID,
                 requestID: active?.token
@@ -41,26 +68,37 @@ private struct WidgetActionResponder: ViewModifier {
             .sheet(item: $durationGrant, onDismiss: durationSheetDismissed) { grant in
                 UnblockDurationSheet(grant: grant) { unblockAlert = UnblockAlert($0) }
             }
-            .unblockAlert($unblockAlert)
             .onOpenURL { coordinator.handle(url: $0) }
             .onChange(of: coordinator.pendingAction) { _, request in resolve(request) }
             .onChange(of: unlockInbox.pending, initial: true) { _, _ in takeInboxRequest() }
             .onChange(of: scenePhase) { _, _ in takeInboxRequest() }
             .onChange(of: screenTimeService.authorizationState) { _, _ in takeInboxRequest() }
-            .onChange(of: groups) { _, _ in syncGroups() }
+            .onChange(of: groupSnapshots) { _, _ in syncGroups() }
+            .onChange(of: customDomainsEnabled) { _, _ in syncWidget() }
             .onChange(of: keys) { _, _ in syncWidget() }
             .onChange(of: screenTimeService.lastUpdate) { _, _ in syncWidget() }
             .onChange(of: unblockDurations) { _, _ in syncWidget() }
             .onAppear { syncGroups() }
+            .task(id: widgetSyncRetryToken) {
+                guard widgetSyncRetryToken != nil else { return }
+                try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                syncGroups()
+            }
     }
 
     private func syncWidget() {
-        WidgetSync.sync(
+        let synced = WidgetSync.sync(
             groups: groups,
             keys: keys,
             settings: allSettings.first,
-            screenTimeService: screenTimeService
+            screenTimeService: screenTimeService,
+            sharedStore: timedUnblockService.sharedStore
         )
+        if synced || widgetSyncRetryToken == nil {
+            WidgetSync.reloadTimelines()
+        }
+        widgetSyncRetryToken = synced ? nil : UUID()
     }
 
     private func syncGroups() {
@@ -104,6 +142,10 @@ private struct WidgetActionResponder: ViewModifier {
             authAction = .weaken { unlock(target, duration: unblock.duration, proof: $0) }
         case .blockGroup(let groupID):
             guard let group = groups.first(where: { $0.id == groupID }) else { return }
+            guard mainSelection.blockingError(for: group) == nil else {
+                coordinator.selectedTab = .groups
+                return
+            }
             present(ActiveRequest(token: request.token, target: .group(group), keyType: nil))
             authAction = .tighten { block(group) }
         }
@@ -147,13 +189,21 @@ private struct WidgetActionResponder: ViewModifier {
         }
     }
 
+    private var mainSelection: SelectionConstraint {
+        SelectionConstraint(main: selectedApps.first, customDomainsEnabled: allSettings.unwrapped.enableCustomDomains)
+    }
+
     private func block(_ group: AppGroup) {
-        BlockActions.blockGroup(
-            group,
-            settings: allSettings.unwrapped,
-            screenTimeService: screenTimeService,
-            timedUnblockService: timedUnblockService
-        )
+        do {
+            try BlockActions.blockGroup(
+                group,
+                in: mainSelection,
+                screenTimeService: screenTimeService,
+                timedUnblockService: timedUnblockService
+            )
+        } catch {
+            unblockAlert = .blockFailed
+        }
     }
 }
 

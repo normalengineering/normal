@@ -57,9 +57,13 @@ struct MainBlockButtonView: View {
     }
 
     private var unblockRow: some View {
-        Button {
+        Self.unblockAllRow {
             authAction = .weaken { onUnblock($0) }
-        } label: {
+        }
+    }
+
+    static func unblockAllRow(action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             HStack {
                 Label("Unblock All", systemImage: "lock.open.fill")
                     .foregroundStyle(.red)

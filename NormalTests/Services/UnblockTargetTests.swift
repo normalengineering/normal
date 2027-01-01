@@ -11,7 +11,7 @@ struct UnblockTargetTests {
     private let service: TimedUnblockService
 
     init() {
-        service = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: {})
+        service = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpirationAt: { _ in true })
     }
 
     private func grant(_ target: UnblockTarget) throws -> UnblockGrant {
@@ -56,7 +56,7 @@ struct UnblockTargetTests {
     @Test func permanentlyUnblockingAllUnblocksEverything() throws {
         let main = SelectedApps(selection: FamilyActivitySelection())
 
-        try screenTime.unblockPermanently(grant(.all(main)), settings: settings(customDomains: true))
+        _ = try screenTime.unblockPermanently(grant(.all(main)), settings: settings(customDomains: true))
 
         #expect(screenTime.unblockAllCalled)
         #expect(screenTime.unblockAllPreventsAppDelete == false)
@@ -66,7 +66,7 @@ struct UnblockTargetTests {
     @Test func permanentlyUnblockingAGroupUnblocksItsSelection() throws {
         let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["b.com"])
 
-        try screenTime.unblockPermanently(grant(.group(group)), settings: settings(customDomains: true))
+        _ = try screenTime.unblockPermanently(grant(.group(group)), settings: settings(customDomains: true))
 
         #expect(screenTime.unblockCalled)
         #expect(screenTime.unblockCustomDomains == ["b.com"])

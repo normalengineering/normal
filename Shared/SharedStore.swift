@@ -1,16 +1,33 @@
 import Foundation
+import os
 
 struct SharedStore: SharedStoreProviding, Sendable {
     private nonisolated(unsafe) let defaults: UserDefaults
+    private let injectedLockURL: URL?
 
-    init(defaults: UserDefaults? = nil) {
-        self.defaults =
-            defaults
-            ?? UserDefaults(suiteName: SharedConstants.appGroupID)
-            ?? UserDefaults.standard
+    private static let appGroupLockURL = OSAllocatedUnfairLock<URL?>(initialState: nil)
+
+    var lockURL: URL? {
+        if let injectedLockURL { return injectedLockURL }
+        return Self.appGroupLockURL.withLock { cached in
+            if let cached { return cached }
+            cached = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedConstants.appGroupID)?
+                .appending(path: "shields.lock")
+            return cached
+        }
     }
 
-    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+    init() {
+        defaults = UserDefaults(suiteName: SharedConstants.appGroupID) ?? .standard
+        injectedLockURL = nil
+    }
+
+    init(defaults: UserDefaults, lockURL: URL) {
+        self.defaults = defaults
+        injectedLockURL = lockURL
+    }
+
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO] {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.timedUnblocks) else {
             return []
         }
@@ -20,23 +37,6 @@ struct SharedStore: SharedStoreProviding, Sendable {
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         let data = try? PropertyListEncoder().encode(unblocks)
         defaults.set(data, forKey: SharedConstants.DefaultsKey.timedUnblocks)
-    }
-
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == unblock.id }
-        current.append(unblock)
-        saveTimedUnblocks(current)
-    }
-
-    func removeTimedUnblock(id: String) {
-        var current = loadTimedUnblocks()
-        current.removeAll { $0.id == id }
-        saveTimedUnblocks(current)
-    }
-
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
-        loadTimedUnblocks().first { $0.activityName == activityName }
     }
 
     func saveSchedules(_ dtos: [ScheduleDTO]) {
@@ -147,7 +147,30 @@ struct SharedStore: SharedStoreProviding, Sendable {
 
     func loadManualBlockState() -> ManualBlockState? {
         guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.manualBlockState) else { return nil }
-        return try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
+        var state = try? PropertyListDecoder().decode(ManualBlockState.self, from: data)
+        state?.customDomains.normalizeStoredDomains()
+        return state
+    }
+
+    func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus] {
+        let raw = defaults.dictionary(forKey: SharedConstants.DefaultsKey.widgetBlockStatuses) as? [String: String] ?? [:]
+        return raw.compactMapValues(WidgetBlockStatus.init(rawValue:))
+    }
+
+    func saveWidgetBlockStatuses(_ statuses: [String: WidgetBlockStatus]) {
+        defaults.set(statuses.mapValues(\.rawValue), forKey: SharedConstants.DefaultsKey.widgetBlockStatuses)
+    }
+
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO] {
+        guard let data = defaults.data(forKey: SharedConstants.DefaultsKey.widgetGroupSelections) else {
+            return []
+        }
+        return (try? PropertyListDecoder().decode([WidgetGroupSelectionDTO].self, from: data)) ?? []
+    }
+
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO]) {
+        let data = try? PropertyListEncoder().encode(selections)
+        defaults.set(data, forKey: SharedConstants.DefaultsKey.widgetGroupSelections)
     }
 
     func loadUsageLimitConfig() -> UsageLimitConfig {

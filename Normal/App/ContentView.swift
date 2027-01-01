@@ -10,7 +10,7 @@ struct ContentView: View {
     @Environment(UsageLimitService.self) private var usageLimitService
     @Environment(\.scenePhase) private var scenePhase
     @Query private var allSettings: [Settings]
-    @Query private var schedules: [BlockSchedule]
+    @Environment(\.modelContext) private var modelContext
     @Query private var usageLimits: [UsageLimit]
 
     @State private var navigationCoordinator = NavigationCoordinator()
@@ -22,6 +22,7 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             MainTabView(selectedTab: $navigationCoordinator.selectedTab)
+                .editUnblockHost()
             if onboardingService.isOnboardingActive {
                 OnboardingOverlayView()
             }
@@ -44,10 +45,20 @@ struct ContentView: View {
             if newPhase == .active {
                 Task { await screenTimeService.checkAuthorizationStatus() }
                 screenTimeService.notifyUpdate()
-                timedUnblockService.refresh(screenTimeService: screenTimeService)
                 // The monitor extension may have spent a limit while we were away.
                 usageLimitService.notifyUpdate()
                 reregisterActivities()
+            }
+        }
+        .task(id: shouldRetry) {
+            while shouldRetry {
+                do {
+                    try await Task.sleep(for: .seconds(5))
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled, shouldRetry else { return }
+                refreshBlocks()
             }
         }
         .onAppear(perform: onAppear)
@@ -58,27 +69,37 @@ struct ContentView: View {
             emergencyUnblockService.reconcile(into: settings)
         }
 
-        timedUnblockService.reconcile(screenTimeService: screenTimeService)
         if settings?.hasCompletedOnboarding == true {
+            refreshBlocks()
             onboardingService.isOnboardingActive = false
             onboardingService.currentStep = .complete
             navigationCoordinator.selectedTab = settings?.defaultTab ?? .home
         }
         Task {
+            let wasAuthorized = screenTimeService.isAuthorizedNow
             await screenTimeService.checkAuthorizationStatus()
             if settings?.hasCompletedOnboarding == true {
-                _ = await screenTimeService.ensureAuthorized()
-                reregisterActivities()
+                let authorized = await screenTimeService.ensureAuthorized()
+                if authorized && !wasAuthorized && scenePhase == .active { refreshBlocks() }
+                reregisterUsageLimits()
             }
         }
     }
 
-    /// Re-registers every `DeviceActivity` we depend on. Usage limits ride along
-    /// with schedules: their threshold events use `includesPastActivity`, so
-    /// re-registering mid-day cannot hand back an allowance already spent.
+    private var shouldRetry: Bool {
+        guard scenePhase == .active else { return false }
+        if screenTimeService.isCheckingBlocks { return true }
+        return scheduleService.needsMonitoringRetry
+            && screenTimeService.authorizationState == .authorized && screenTimeService.isAuthorizedNow
+    }
+
+    private func refreshBlocks() {
+        scheduleService.refreshBlocks(in: modelContext, screenTime: screenTimeService, timers: timedUnblockService)
+    }
+
     private func reregisterActivities() {
         guard settings?.hasCompletedOnboarding == true else { return }
-        scheduleService.registerAll(schedules, screenTimeService: screenTimeService)
+        refreshBlocks()
         reregisterUsageLimits()
     }
 
@@ -90,6 +111,7 @@ struct ContentView: View {
     private func onOnboardingCompleted(_: Bool, _ isActive: Bool) {
         if !isActive, settings?.hasCompletedOnboarding != true {
             settings?.hasCompletedOnboarding = true
+            refreshBlocks()
             navigationCoordinator.selectedTab = .appSelect
         }
     }

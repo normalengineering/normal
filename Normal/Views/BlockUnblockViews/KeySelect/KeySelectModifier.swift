@@ -14,6 +14,7 @@ struct KeySelectModifier: ViewModifier {
     var requestedKeyType: KeyType?
     var keyGroupID: UUID?
     var requestID: UUID?
+    var isKeySheetPresented: Binding<Bool>?
 
     @State private var flow = KeyCheckFlow(nfc: NFCService.shared, qr: QRService.shared)
     @State private var keepsMinimizedDetent = false
@@ -21,10 +22,6 @@ struct KeySelectModifier: ViewModifier {
     private static let minimizedDetent = PresentationDetent.height(88)
     private static let sheetResizeTime: Duration = .seconds(1)
     private static let nfcPopupRiseTime: Duration = .milliseconds(500)
-
-    private struct SheetID: Identifiable {
-        let id: UUID
-    }
 
     private struct Trigger: Equatable {
         let hasAction: Bool
@@ -71,8 +68,12 @@ struct KeySelectModifier: ViewModifier {
             } message: { missingKey in
                 Text(message(for: missingKey))
             }
-            .sheet(item: keySheet, onDismiss: flow.keySheetDismissed) { _ in
+            .sheet(isPresented: keySheet, onDismiss: handleKeySheetDismissed) {
                 keySelectSheet
+                    .id(flow.request?.id ?? flow.finishedRequestID)
+                    .onAppear {
+                        isKeySheetPresented?.wrappedValue = true
+                    }
             }
     }
 
@@ -167,14 +168,16 @@ struct KeySelectModifier: ViewModifier {
         case .noKeyToUnblock:
             "You'll need a key to unblock these apps."
         case .unsupportedOnDevice:
-            "None of your registered keys are supported on this device. Add a QR code or barcode key to use on iPad."
+            flow.allowsBypass
+                ? "None of your global keys work on this device. Add a QR code, barcode, or location key in the Keys tab."
+                : "None of your registered keys work on this device. Add a QR code, barcode, or location key in the Keys tab."
         }
     }
 
-    private var keySheet: Binding<SheetID?> {
+    private var keySheet: Binding<Bool> {
         Binding(
-            get: { flow.showsKeySheet ? flow.request.map { SheetID(id: $0.id) } : nil },
-            set: { if $0 == nil { flow.keySheetClosed() } }
+            get: { flow.showsKeySheet },
+            set: { if !$0 { flow.keySheetClosed() } }
         )
     }
 
@@ -183,6 +186,11 @@ struct KeySelectModifier: ViewModifier {
             get: { flow.sheetScreen == screen },
             set: { if !$0 { onBack() } }
         )
+    }
+
+    private func handleKeySheetDismissed() {
+        isKeySheetPresented?.wrappedValue = false
+        flow.keySheetDismissed()
     }
 
     private func start() {
@@ -208,7 +216,8 @@ extension View {
         defaultKeyType: KeyType? = nil,
         requestedKeyType: KeyType? = nil,
         keyGroupID: UUID? = nil,
-        requestID: UUID? = nil
+        requestID: UUID? = nil,
+        isKeySheetPresented: Binding<Bool>? = nil
     ) -> some View {
         modifier(
             KeySelectModifier(
@@ -216,7 +225,8 @@ extension View {
                 defaultKeyType: defaultKeyType,
                 requestedKeyType: requestedKeyType,
                 keyGroupID: keyGroupID,
-                requestID: requestID
+                requestID: requestID,
+                isKeySheetPresented: isKeySheetPresented
             ))
     }
 }

@@ -68,6 +68,21 @@ final class Key: Identifiable {
         hashedValue = ""
     }
 
+    init(copying key: Key) {
+        id = key.id
+        name = key.name
+        type = key.type
+        scanKind = key.scanKind
+        latitude = key.latitude
+        longitude = key.longitude
+        radiusMeters = key.radiusMeters
+        radiusKind = key.radiusKind
+        sortIndex = key.sortIndex
+        groupID = key.groupID
+        hashedValue = key.hashedValue
+        salt = key.salt
+    }
+
     var displayTypeLabel: String {
         switch type {
         case .nfc: KeyType.nfc.label
@@ -105,9 +120,20 @@ final class Key: Identifiable {
         keys.contains(where: \.isGlobal)
     }
 
-    static func canDelete(_ key: Key, in keys: [Key]) -> Bool {
+    static func hasUsableGlobalKey(
+        in keys: [Key],
+        availableKeyTypes: [KeyType]? = nil
+    ) -> Bool {
+        let supported = availableKeyTypes ?? KeyType.availableOnDevice
+        return keys.contains { $0.isGlobal && supported.contains($0.type) }
+    }
+
+    static func canDelete(_ key: Key, in keys: [Key], availableKeyTypes: [KeyType]? = nil) -> Bool {
         guard key.isGlobal else { return true }
-        return hasGlobalKey(in: keys.filter { $0.id != key.id })
+        let remaining = keys.filter { $0.id != key.id }
+        guard hasGlobalKey(in: remaining) else { return false }
+        let supported = availableKeyTypes ?? KeyType.availableOnDevice
+        return !supported.contains(key.type) || hasUsableGlobalKey(in: remaining, availableKeyTypes: supported)
     }
 
     func matches(unhashedId: String) -> Bool {

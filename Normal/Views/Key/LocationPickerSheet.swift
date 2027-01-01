@@ -1,14 +1,14 @@
 import CoreLocation
 import MapKit
-import SwiftData
 import SwiftUI
 
 struct LocationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
+    @EditAccess private var editState
+    @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let kind: LocationRadiusKind
     var groupID: UUID?
@@ -20,6 +20,24 @@ struct LocationPickerSheet: View {
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var permissionDenied = false
     @State private var inspectedKey: Key?
+
+    private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
+        if editState == .checkingBlocks { return BlockedMessage.checking }
+        if editState.isBlocked {
+            return editState == .requiresKey ? "Unblock editing to delete keys." : BlockedMessage.deleteKeys
+        }
+        if groupID != nil, key.groupID != groupID {
+            return "Global keys can be deleted in the Keys tab."
+        }
+        if !Key.canDelete(key, in: keys) {
+            return "Keep a global key that works on this device. Add another key before deleting this one."
+        }
+        return nil
+    }
+
+    private func canDelete(_ key: Key) -> Bool {
+        deleteDisabledReason(for: key) == nil
+    }
 
     private var existingZones: [Key] {
         Key.scoped(keys, toGroup: groupID)
@@ -66,7 +84,7 @@ struct LocationPickerSheet: View {
                 LocationKeyInfoSheet(
                     key: key,
                     currentLocation: currentLocation,
-                    canDelete: Key.canDelete(key, in: keys),
+                    deleteDisabledReason: deleteDisabledReason(for: key),
                     onDelete: { delete(key) }
                 )
             }
@@ -125,8 +143,11 @@ struct LocationPickerSheet: View {
     }
 
     private func delete(_ key: Key) {
-        guard Key.canDelete(key, in: keys) else { return }
-        modelContext.delete(key)
+        guard canDelete(key) else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        $keys.delete(key)
         inspectedKey = nil
     }
 

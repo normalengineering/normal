@@ -1,11 +1,9 @@
 import Foundation
 
 nonisolated protocol SharedStoreProviding: Sendable {
-    func loadTimedUnblocks() -> [TimedUnblockDTO]
+    var lockURL: URL? { get }
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO]
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO])
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO)
-    func removeTimedUnblock(id: String)
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO?
     func saveSchedules(_ dtos: [ScheduleDTO])
     func loadSchedules() -> [ScheduleDTO]
     func isScheduleOverrideActive() -> Bool
@@ -30,9 +28,76 @@ nonisolated protocol SharedStoreProviding: Sendable {
     func loadUsageLimitConfig() -> UsageLimitConfig
     func saveManualBlockState(_ state: ManualBlockState)
     func loadManualBlockState() -> ManualBlockState?
+    func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus]
+    func saveWidgetBlockStatuses(_ statuses: [String: WidgetBlockStatus])
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO]
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO])
 }
 
-extension SharedStoreProviding {
+nonisolated extension SharedStoreProviding {
+    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+        let timers = loadStoredTimedUnblocks()
+        guard !timers.isEmpty else { return [] }
+        return TimerCorrection.applying(loadManualBlockState()?.correctedTimers, to: timers)
+    }
+
+    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
+        loadTimedUnblocks().first { $0.activityName == activityName }
+    }
+
+    var widgetTimelineState: (timers: [TimedUnblockDTO], statuses: [String: WidgetBlockStatus]) {
+        (loadTimedUnblocks(), loadWidgetBlockStatuses())
+    }
+
+    @discardableResult
+    func recoverWidgetGroupSelections(from timedUnblocks: [TimedUnblockDTO]) -> [WidgetGroupSelectionDTO] {
+        var groups = loadWidgetGroupSelections()
+        let savedCount = groups.count
+        for timer in timedUnblocks where timer.isGroupUnblock {
+            guard let id = UUID(uuidString: timer.id), !groups.contains(where: { $0.id == id }) else { continue }
+            groups.append(WidgetGroupSelectionDTO(id: id, selectionData: timer.selectionData, customDomains: timer.customDomains))
+        }
+        if groups.count != savedCount { saveWidgetGroupSelections(groups) }
+        return groups
+    }
+
+    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
+        mutateTimedUnblocks { current in
+            current.removeAll { $0.id == unblock.id }
+            current.append(unblock)
+            return true
+        }
+    }
+
+    func removeTimedUnblock(id: String) {
+        mutateTimedUnblocks { current in
+            recoverWidgetGroupSelections(from: current.filter { $0.id == id })
+            current.removeAll { $0.id == id }
+            return true
+        }
+    }
+
+    func removeTimedUnblocks(matching expired: [TimedUnblockDTO]) {
+        guard !expired.isEmpty else { return }
+        let expiredByID = Dictionary(expired.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        mutateTimedUnblocks { current in
+            let originalCount = current.count
+            current.removeAll { stored in
+                guard let candidate = expiredByID[stored.id] else { return false }
+                return stored == candidate
+            }
+            return current.count != originalCount
+        }
+    }
+
+    private func mutateTimedUnblocks(_ transform: (inout [TimedUnblockDTO]) -> Bool) {
+        SharedFileLock.withLock(at: lockURL) {
+            var current = loadTimedUnblocks()
+            guard transform(&current) else { return }
+            saveTimedUnblocks(current)
+        }
+    }
+
     var usagePeriod: UsagePeriod {
         loadUsageLimitConfig().period
     }
