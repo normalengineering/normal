@@ -773,7 +773,7 @@ struct UsageLimitServiceTests {
         let limit = UsageLimit(minutesPerDay: 30)
         let (changes, observer) = AsyncStream.makeStream(of: Void.self)
         withObservationTracking {
-            #expect(h.service.state(for: limit, on: day) == .under)
+            #expect(h.service.states(for: [limit], on: day) == [limit.id: .under])
         } onChange: {
             observer.yield(())
         }
@@ -786,6 +786,7 @@ struct UsageLimitServiceTests {
 
         var updates = changes.makeAsyncIterator()
         _ = try #require(await updates.next())
+        #expect(h.service.states(for: [limit], on: day) == [limit.id: .reached])
     }
 
     @Test func statesForAListMatchTheSingleLookups() {
