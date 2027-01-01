@@ -6,7 +6,7 @@ Product philosophy, UX patterns, copy rules, and SwiftUI conventions for Normal.
 
 - **Opt-in to use distractions:** Once blocked, apps stay blocked until deliberately unblocked with a physical key (NFC, QR/barcode, or Location) or a preset schedule.
   - Adding apps, websites, groups, or schedules never blocks them automatically, so users can finish editing before blocking.
-- **External barrier only:** Regular unblocking must require something outside the phone (NFC tag, QR/barcode, or Location), never an on-phone bypass like "5 more minutes" or tapping through a prompt (only break-glass Emergency Unblock in Settings or a preset schedule can lift a block without a key).
+- **External barrier only:** Regular unblocking must require something outside the phone (NFC tag, QR/barcode, or Location), never an on-phone bypass like "5 more minutes" or tapping through a prompt (only break-glass Emergency Unblock in Settings or a preset schedule can lift a block without a key). In With a Key mode, an edit session verified with a global key also covers saving a new App Select list, even if a block starts later in the session.
 - **Calm, native utility:** Free, open-source, no subscriptions, paywalls, guilt trips, or dark patterns. Feel like a first-party iOS app.
 - **100% local and offline:** No accounts, cloud sync, analytics, telemetry, or third-party dependencies. Never add network calls.
 - **Tighten effortlessly, protect consistently:** Never add friction to tightening; never silently loosen a protection.
