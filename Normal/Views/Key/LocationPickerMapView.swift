@@ -85,6 +85,7 @@ struct LocationPickerMapView: View {
             .foregroundStyle(kind.zoneColor)
             .background(Circle().fill(.white).padding(4))
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func handleTap(at coordinate: CLLocationCoordinate2D) {
