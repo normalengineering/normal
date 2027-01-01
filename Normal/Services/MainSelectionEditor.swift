@@ -62,8 +62,7 @@ struct MainSelectionEditor {
         var stopped: [String] = []
         var disabled: [BlockSchedule] = []
         let saved = try? timers.withLock {
-            _ = try timers.sharedStore.selectionForEdit(
-                in: scheduleService.pendingEdits?.container, pendingEdits: scheduleService.pendingEdits, screenTime: screenTime)
+            try timers.checkSavedSelection(screenTime: screenTime)
             let now = timers.now
             let timer = timers.activeStoredMainTimer(at: now)
             if timer == nil, timers.isMainUnblockActive {
