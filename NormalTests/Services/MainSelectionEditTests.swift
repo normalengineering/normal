@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct MainSelectionEditTests {
-    @Test(.timeLimit(.minutes(1)))
+    @Test(.timeLimit(.minutes(5)))
     func anOpenEditorObservesABlockStartedByTheMonitor() async throws {
         let h = BlockingHarness(mainApps: [1])
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)

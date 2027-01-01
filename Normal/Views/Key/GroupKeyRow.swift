@@ -1,8 +1,7 @@
-import SwiftData
 import SwiftUI
 
 struct GroupKeyRow: View {
-    @Environment(\.modelContext) private var modelContext
+    @EditableKeys private var keys
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     let key: Key
@@ -37,7 +36,7 @@ struct GroupKeyRow: View {
                     screenTimeService.notifyUpdate()
                     return
                 }
-                modelContext.delete(key)
+                $keys.delete(key)
             }
         )
         .sheet(isPresented: $isEditing) {

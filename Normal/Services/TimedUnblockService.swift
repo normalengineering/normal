@@ -122,89 +122,9 @@ final class TimedUnblockService {
         )
     }
 
-    func cancelGroup(
-        groupId: UUID,
-        screenTimeService: any ScreenTimeProviding,
-        hasEditAccess: () -> Bool,
-        commit: () -> Void = {}
-    ) -> Bool {
-        commitGroupEdit(screenTimeService: screenTimeService, hasEditAccess: hasEditAccess, commit: commit) { now in
-            expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
-        }
-    }
-
-    private enum GroupTimerUpdate {
-        case completed
-        case stopped(String)
-        case failed
-    }
-
     func withRecoveredState<T>(_ body: () throws -> T) rethrows -> T? {
         guard prepareSchedules(self) else { return nil }
         return try withLock(body)
-    }
-
-    private func commitGroupEdit(
-        screenTimeService: any ScreenTimeProviding,
-        hasEditAccess: () -> Bool,
-        commit: () -> Void,
-        updateTimer: (Date) -> GroupTimerUpdate
-    ) -> Bool {
-        guard !screenTimeService.isCheckingBlocks else { return false }
-        let result: GroupTimerUpdate? = withLock {
-            let now = clock()
-            guard screenTimeService.reconcile(at: now), hasEditAccess() else { return .failed }
-            let update = updateTimer(now)
-            if case .failed = update { return .failed }
-            commit()
-            return update
-        }
-        switch result {
-        case .completed:
-            return true
-        case .stopped(let activity):
-            stopMonitoring(activityNames: [activity])
-            return true
-        case .failed, nil:
-            return false
-        }
-    }
-
-    private func expireStoredGroupTimer(
-        groupId: UUID,
-        screenTimeService: any ScreenTimeProviding,
-        at now: Date
-    ) -> GroupTimerUpdate {
-        let id = groupId.uuidString
-        let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
-        let existing = sharedStore.findTimedUnblock(activityName: activityName)
-        guard activeUnblocks[id] != nil || existing != nil else { return .completed }
-        if let existing {
-            let expired = TimedUnblockDTO(
-                id: existing.id,
-                selectionData: existing.selectionData,
-                endDate: min(existing.endDate, now),
-                activityName: existing.activityName,
-                isGroupUnblock: existing.isGroupUnblock,
-                blockAllPreventsAppDelete: existing.blockAllPreventsAppDelete,
-                customDomains: existing.customDomains,
-                startDate: existing.startDate,
-                instanceID: existing.instanceID
-            )
-            sharedStore.upsertTimedUnblock(expired)
-            guard screenTimeService.reconcile(at: now) else {
-                sharedStore.upsertTimedUnblock(existing)
-                return .failed
-            }
-            cancelExpiration(id: id)
-            activeUnblocks.removeValue(forKey: id)
-            sharedStore.removeTimedUnblocks(matching: [expired])
-            return .stopped(activityName)
-        }
-        guard screenTimeService.reconcile(at: now) else { return .failed }
-        cancelExpiration(id: id)
-        activeUnblocks.removeValue(forKey: id)
-        return .stopped(activityName)
     }
 
     func clearAll() {
@@ -252,6 +172,10 @@ final class TimedUnblockService {
 
     var now: Date { clock() }
 
+    var permanentUnblocks: [ScheduleDTO] {
+        sharedStore.permanentUnblocks(monitoredActivities: activityCenter.monitoredActivityNames)
+    }
+
     func activeStoredMainTimer(at date: Date) -> TimedUnblockDTO? {
         guard let existing = sharedStore.findTimedUnblock(activityName: SharedConstants.mainTimedUnblockActivityName),
             existing.endDate > date
@@ -275,9 +199,12 @@ final class TimedUnblockService {
     func pruneGroupTimers(from old: SelectionConstraint, to new: SelectionConstraint, at date: Date, startedBy: Date) -> [String] {
         let apps = new.selection == old.selection ? nil : new.selection
         var stopped: [String] = []
+        let blocks = sharedStore.loadManualBlockState()?.groupBlocks
         for timer in sharedStore.loadTimedUnblocks() where timer.isGroupUnblock && timer.endDate > date && timer.effectiveStartDate <= startedBy {
             guard let groupID = UUID(uuidString: timer.id) else { continue }
-            if let kept = try? timer.narrowed(to: apps, domains: new.effectiveCustomDomains) {
+            var added = blocks?[groupID]?.added
+            added?.retain(selection: apps, domains: new.domains)
+            if let kept = try? timer.narrowed(to: apps, domains: new.effectiveCustomDomains, keepDeadline: added?.isEmpty == false) {
                 guard kept != timer else { continue }
                 sharedStore.recoverWidgetGroupSelections(from: [timer])
                 sharedStore.upsertTimedUnblock(kept)
@@ -286,38 +213,6 @@ final class TimedUnblockService {
             }
         }
         return stopped
-    }
-
-    func updateGroupSelection(
-        groupId: UUID,
-        selection: FamilyActivitySelection,
-        customDomains: [String] = [],
-        screenTimeService: any ScreenTimeProviding,
-        hasEditAccess: () -> Bool,
-        commit: () -> Void = {}
-    ) -> Bool {
-        commitGroupEdit(screenTimeService: screenTimeService, hasEditAccess: hasEditAccess, commit: commit) { now in
-            let activityName = SharedConstants.groupTimedUnblockActivityName(for: groupId)
-            guard let existing = sharedStore.findTimedUnblock(activityName: activityName), existing.endDate > now else {
-                return expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
-            }
-            let updated: TimedUnblockDTO
-            do {
-                guard let kept = try existing.narrowed(to: selection, domains: customDomains) else {
-                    return expireStoredGroupTimer(groupId: groupId, screenTimeService: screenTimeService, at: now)
-                }
-                updated = kept
-            } catch {
-                return .failed
-            }
-            guard updated != existing else { return .completed }
-            sharedStore.upsertTimedUnblock(updated)
-            guard screenTimeService.reconcile(at: now) else {
-                sharedStore.upsertTimedUnblock(existing)
-                return .failed
-            }
-            return .completed
-        }
     }
 
     private func startTimedUnblock(
@@ -631,11 +526,11 @@ enum UnblockTiming: Equatable {
 }
 
 extension TimedUnblockDTO {
-    fileprivate func narrowed(to selection: FamilyActivitySelection?, domains: [String]) throws -> Self? {
+    func narrowed(to selection: FamilyActivitySelection?, domains: [String], keepDeadline: Bool) throws -> Self? {
         guard let current = try? FamilyActivitySelection.fromData(selectionData) else { return nil }
         let kept = selection.map { current.intersection($0) } ?? current
         let sites = CustomDomains.subset(customDomains, of: domains)
-        if kept.isEmpty && sites.isEmpty && (!current.isEmpty || !customDomains.isEmpty) { return nil }
+        if kept.isEmpty && sites.isEmpty && !keepDeadline { return nil }
         guard kept != current || sites != customDomains else { return self }
         return try replacingSelection(kept.toData(), domains: sites)
     }

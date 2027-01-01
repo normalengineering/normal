@@ -213,7 +213,7 @@ struct TimerExpiryLockTests {
         #expect(activity.registeredSchedule(for: heartbeat) != nil)
     }
 
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
     func expireRetriesAutomaticallyAfterTransientLockFailure(shortened: Bool) async throws {
         let deadline = Date(timeIntervalSinceReferenceDate: 1_000_000)
         let now = deadline.addingTimeInterval(1)

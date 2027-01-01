@@ -161,10 +161,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         {
             return ShieldPlan()
         }
-        let monitored = activityCenter.monitoredActivityNames
-        let unblocks = sharedStore.loadSchedules().filter {
-            !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitored)
-        }
+        let unblocks = sharedStore.permanentUnblocks(monitoredActivities: activityCenter.monitoredActivityNames)
         let underlying = ShieldResolver.plan(
             manual: state,
             enabledSchedules: unblocks,
@@ -307,4 +304,12 @@ final class ScreenTimeService: ScreenTimeProviding {
         return shield.isShielded(token)
     }
 
+}
+
+extension SharedStoreProviding {
+    func permanentUnblocks(monitoredActivities: Set<String>) -> [ScheduleDTO] {
+        loadSchedules().filter {
+            !$0.shouldBlock && !$0.isTimed && $0.isEffectivelyEnabled(monitoredActivities: monitoredActivities)
+        }
+    }
 }

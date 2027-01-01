@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct CapturedLocation: Equatable {
@@ -10,12 +9,11 @@ struct CapturedLocation: Equatable {
 
 struct KeyFormSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(QRService.self) private var qrService
     @EditAccess private var editState: EditProtectionState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let existing: Key?
     var groupID: UUID?
@@ -220,7 +218,7 @@ struct KeyFormSheet: View {
             return
         }
         guard Key.canDelete(existing, in: keys) else { return }
-        modelContext.delete(existing)
+        $keys.delete(existing)
         dismiss()
     }
 
@@ -241,7 +239,7 @@ struct KeyFormSheet: View {
             switch keyType {
             case .nfc, .qr:
                 guard let rawValue = scannedKeyId else { return }
-                modelContext.insert(
+                $keys.insert(
                     Key(
                         name: trimmed,
                         type: keyType,
@@ -252,7 +250,7 @@ struct KeyFormSheet: View {
                     ))
             case .location:
                 guard let captured = capturedLocation else { return }
-                modelContext.insert(
+                $keys.insert(
                     Key(
                         name: trimmed,
                         latitude: captured.latitude,

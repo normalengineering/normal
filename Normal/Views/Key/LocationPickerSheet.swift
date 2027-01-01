@@ -1,16 +1,14 @@
 import CoreLocation
 import MapKit
-import SwiftData
 import SwiftUI
 
 struct LocationPickerSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(LocationService.self) private var locationService
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let kind: LocationRadiusKind
     var groupID: UUID?
@@ -149,7 +147,7 @@ struct LocationPickerSheet: View {
             screenTimeService.notifyUpdate()
             return
         }
-        modelContext.delete(key)
+        $keys.delete(key)
         inspectedKey = nil
     }
 

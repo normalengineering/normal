@@ -36,9 +36,8 @@ struct GroupAndKeySafetyTests {
         try h.addSchedule([1], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(9))
 
-        let saved = BlockActions.saveGroupSelection(
-            SelectionConstraint(main: h.main, customDomainsEnabled: true),
-            for: h.group([1]), insertingInto: context,
+        let saved = BlockActions.createGroup(
+            h.group([1]), keys: [], in: container, customDomainsEnabled: true,
             timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
             hasEditAccess: {
                 !session.access(mode: .requireKey, keys: keys, activeShieldCount: h.screenTime.activeShieldCount()).isBlocked
@@ -86,7 +85,6 @@ struct GroupAndKeySafetyTests {
 
         let deleted = BlockActions.deleteGroup(
             group,
-            keys: [key],
             from: context,
             timedUnblockService: h.timedUnblock,
             screenTimeService: h.screenTime,
@@ -272,7 +270,6 @@ struct GroupAndKeySafetyTests {
         #expect(
             BlockActions.deleteGroup(
                 group,
-                keys: [groupKey],
                 from: context,
                 timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { true }
@@ -309,7 +306,6 @@ struct GroupAndKeySafetyTests {
         #expect(
             !BlockActions.deleteGroup(
                 group,
-                keys: [],
                 from: context,
                 timedUnblockService: h.timedUnblock,
                 screenTimeService: h.screenTime, hasEditAccess: { true }

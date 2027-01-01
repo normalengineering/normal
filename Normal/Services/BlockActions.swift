@@ -41,6 +41,9 @@ enum BlockActions {
         let stoppedActivity: String?? = try timedUnblockService.withRecoveredState {
             if let error = main.blockingError(for: group) { throw error }
             let domains = main.customDomainsEnabled ? group.customDomains : []
+            if timedUnblockService.sharedStore.loadManualBlockState() == nil, !screenTimeService.reconcile() {
+                throw BlockIntentError.blockFailed
+            }
             let canceled = timedUnblockService.clearStoredGroupTimer(groupId: group.id)
             guard screenTimeService.block(groupID: group.id, selection: group.selection, customDomains: domains) else {
                 throw BlockIntentError.blockFailed
@@ -78,7 +81,7 @@ enum BlockActions {
                         return nil
                     }
                     if let group = grant.target.group {
-                        return timedUnblockService.clearStoredGroupTimer(groupId: group.id).map { [$0] } ?? []
+                        return timedUnblockService.clearGroupTimersAfterRelease(of: group.id)
                     }
                     return timedUnblockService.clearStoredTimers()
                 } ?? nil
@@ -92,10 +95,38 @@ enum BlockActions {
         return timing
     }
 
+    static func createGroup(
+        _ group: AppGroup,
+        keys: [Key],
+        in container: ModelContainer,
+        customDomainsEnabled: Bool,
+        timedUnblockService: TimedUnblockService,
+        screenTimeService: any ScreenTimeProviding,
+        hasEditAccess: () -> Bool
+    ) -> Bool {
+        var isSaved = false
+        _ = timedUnblockService.updateGroupSelection(
+            groupId: group.id,
+            selection: group.selection,
+            customDomains: group.customDomains,
+            customDomainsEnabled: customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
+            screenTimeService: screenTimeService,
+            hasEditAccess: hasEditAccess,
+            commit: {
+                let writer = ModelContext(container, isAutosaveEnabled: false)
+                writer.insert(group)
+                for key in keys { writer.insert(Key(copying: key)) }
+                try writer.save()
+                isSaved = true
+            }
+        )
+        return isSaved
+    }
+
     static func saveGroupSelection(
         _ items: SelectionConstraint,
         for group: AppGroup,
-        insertingInto context: ModelContext? = nil,
         timedUnblockService: TimedUnblockService,
         screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool
@@ -103,21 +134,28 @@ enum BlockActions {
         timedUnblockService.updateGroupSelection(
             groupId: group.id,
             selection: items.selection,
-            customDomains: items.effectiveCustomDomains,
+            customDomains: items.customDomains,
+            customDomainsEnabled: items.customDomainsEnabled,
+            replacing: GroupItems(group.selection, customDomains: group.customDomains),
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
+                let original = (group.selection, group.customDomains, group.lastUpdated)
                 group.selection = items.selection
                 group.customDomains = items.customDomains
                 group.lastUpdated = .now
-                context?.insert(group)
+                do {
+                    try group.modelContext?.save()
+                } catch {
+                    (group.selection, group.customDomains, group.lastUpdated) = original
+                    throw error
+                }
             }
         )
     }
 
     static func deleteGroup(
         _ group: AppGroup,
-        keys: [Key],
         from context: ModelContext,
         timedUnblockService: TimedUnblockService,
         screenTimeService: any ScreenTimeProviding,
@@ -127,7 +165,7 @@ enum BlockActions {
             groupId: group.id,
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
-            commit: { group.deleteCascading(keys: keys, from: context) }
+            commit: { try group.deleteCascading(from: context) }
         )
     }
 

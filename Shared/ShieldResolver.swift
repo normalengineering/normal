@@ -331,7 +331,8 @@ nonisolated enum ShieldResolver {
     private struct Claim {
         let date: Date
         let isBlocked: Bool
-        let isTimedUnblock: Bool
+        let timedUnblockID: String?
+        var isTimedUnblock: Bool { timedUnblockID != nil }
         let coversEverything: Bool
         let selection: FamilyActivitySelection
         let customDomains: Set<String>
@@ -347,16 +348,24 @@ nonisolated enum ShieldResolver {
         at date: Date,
         calendar: Calendar = .current
     ) -> ShieldPlan {
+        let breaks = timedUnblocks.compactMap { claim(for: $0, at: date) }
         let claims =
             enabledSchedules.compactMap {
                 claim(for: $0, migratedAt: manual.migratedAt, at: date, calendar: calendar)
-            }
-            + timedUnblocks.compactMap { claim(for: $0, at: date) }
+            } + breaks
 
         var manual = manual
         if let blocks = manual.groupBlocks {
-            for block in blocks.values.sorted(by: { $0.date < $1.date }) {
-                manual.block(block.direct.selection, customDomains: Array(block.direct.domains), at: block.date)
+            for (id, block) in blocks.sorted(by: { $0.value.date < $1.value.date }) {
+                var items = block.direct
+                if var added = block.added, !breaks.contains(where: { $0.coversEverything || $0.timedUnblockID == id.uuidString }) {
+                    for timer in breaks {
+                        added.selection = added.selection.subtracting(timer.selection)
+                        added.domains.subtract(timer.customDomains)
+                    }
+                    items.formUnion(added)
+                }
+                manual.block(items.selection, customDomains: Array(items.domains), at: block.date)
             }
         }
 
@@ -510,7 +519,7 @@ nonisolated enum ShieldResolver {
         return Claim(
             date: max(start, schedule.activatedAt ?? start),
             isBlocked: schedule.shouldBlock,
-            isTimedUnblock: false,
+            timedUnblockID: nil,
             coversEverything: false,
             selection: selection,
             customDomains: Set(schedule.customDomains.compactMap(DomainNormalizer.normalize))
@@ -524,7 +533,7 @@ nonisolated enum ShieldResolver {
         return Claim(
             date: unblock.effectiveStartDate,
             isBlocked: false,
-            isTimedUnblock: true,
+            timedUnblockID: unblock.id,
             coversEverything: !unblock.isGroupUnblock,
             selection: selection,
             customDomains: Set(unblock.customDomains.compactMap(DomainNormalizer.normalize))

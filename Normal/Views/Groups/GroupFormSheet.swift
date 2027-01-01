@@ -16,6 +16,7 @@ struct GroupFormSheet: View {
 
     let existing: AppGroup?
 
+    @State private var draft: DraftKeys?
     @State private var groupID: UUID
     @State private var name: String
     @State private var selection: FamilyActivitySelection
@@ -25,11 +26,10 @@ struct GroupFormSheet: View {
     @State private var isShowingAppSelectSheet = false
     @State private var showAddKey = false
     @State private var showDeleteConfirmation = false
-    @State private var didSave = false
     @State private var unblockAlert: UnblockAlert?
 
     private var groupKeys: [Key] {
-        allKeys.filter { $0.groupID == groupID }
+        draft?.keys ?? allKeys.filter { $0.groupID == groupID }
     }
 
     private var durations: [TimedUnblockDuration] {
@@ -37,7 +37,7 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyTypes: [KeyType] {
-        let keys = Key.scoped(allKeys, toGroup: groupID)
+        let keys = allKeys.filter(\.isGlobal) + groupKeys
         return KeyType.allCases.filter { type in keys.contains { $0.type == type } }
     }
 
@@ -80,6 +80,7 @@ struct GroupFormSheet: View {
 
     init(existing: AppGroup? = nil) {
         self.existing = existing
+        _draft = State(initialValue: existing == nil ? DraftKeys() : nil)
         _groupID = State(initialValue: existing?.id ?? UUID())
         _name = State(initialValue: existing?.name ?? "")
         _selection = State(initialValue: existing?.selection ?? FamilyActivitySelection())
@@ -175,7 +176,7 @@ struct GroupFormSheet: View {
         }
         .editUnblockHost()
         .unblockAlert($unblockAlert)
-        .onDisappear(perform: discardStagedKeysIfNeeded)
+        .environment(draft)
     }
 
     private var appsReadOnlyRow: some View {
@@ -190,8 +191,12 @@ struct GroupFormSheet: View {
         guard !editState.isBlocked else { return nil }
         return { offsets in
             guard !editState.isBlocked else { return }
-            for index in offsets {
-                modelContext.delete(groupKeys[index])
+            if let draft {
+                draft.keys.remove(atOffsets: offsets)
+            } else {
+                for index in offsets {
+                    modelContext.delete(groupKeys[index])
+                }
             }
         }
     }
@@ -239,7 +244,6 @@ struct GroupFormSheet: View {
         guard
             BlockActions.deleteGroup(
                 existing,
-                keys: allKeys,
                 from: modelContext,
                 timedUnblockService: timedUnblockService,
                 screenTimeService: screenTimeService,
@@ -252,13 +256,6 @@ struct GroupFormSheet: View {
         dismiss()
     }
 
-    private func discardStagedKeysIfNeeded() {
-        guard isNew, !didSave else { return }
-        for key in groupKeys {
-            modelContext.delete(key)
-        }
-    }
-
     private func presentPicker() {
         guard canManage else { return }
         screenTimeService.ifAuthorized {
@@ -267,10 +264,14 @@ struct GroupFormSheet: View {
         }
     }
 
+    private func applyDefaults(to group: AppGroup) {
+        group.durationOverride = durationOverride
+        group.keyOverride = keyOverride
+    }
+
     private func saveDefaults() {
         if let existing, existing.durationOverride != durationOverride || existing.keyOverride != keyOverride {
-            existing.durationOverride = durationOverride
-            existing.keyOverride = keyOverride
+            applyDefaults(to: existing)
             existing.lastUpdated = .now
         }
         dismiss()
@@ -281,24 +282,18 @@ struct GroupFormSheet: View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        let group =
-            existing
-            ?? AppGroup(
-                id: groupID,
-                name: trimmed,
-                selection: selection,
-                sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
-                customDomains: storedCustomDomains
-            )
-        if isNew || group.selection != selection || group.customDomains != storedCustomDomains {
+        guard let existing else {
+            create(named: trimmed)
+            return
+        }
+        if existing.selection != selection || existing.customDomains != storedCustomDomains {
             let items = SelectionConstraint(
                 selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
             )
             guard
                 BlockActions.saveGroupSelection(
                     items,
-                    for: group,
-                    insertingInto: isNew ? modelContext : nil,
+                    for: existing,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
                     hasEditAccess: { canManage }
@@ -308,12 +303,36 @@ struct GroupFormSheet: View {
                 return
             }
         } else {
-            group.lastUpdated = .now
+            existing.lastUpdated = .now
         }
-        group.name = trimmed
-        group.durationOverride = durationOverride
-        group.keyOverride = keyOverride
-        didSave = true
+        existing.name = trimmed
+        applyDefaults(to: existing)
+        dismiss()
+    }
+
+    private func create(named name: String) {
+        let group = AppGroup(
+            id: groupID,
+            name: name,
+            selection: selection,
+            sortIndex: SortIndexing.nextIndex(after: allGroups, sortIndex: \.sortIndex),
+            customDomains: storedCustomDomains
+        )
+        applyDefaults(to: group)
+        guard
+            BlockActions.createGroup(
+                group,
+                keys: groupKeys,
+                in: modelContext.container,
+                customDomainsEnabled: customDomainsEnabled,
+                timedUnblockService: timedUnblockService,
+                screenTimeService: screenTimeService,
+                hasEditAccess: { canManage }
+            )
+        else {
+            unblockAlert = .updateFailed
+            return
+        }
         dismiss()
     }
 }
