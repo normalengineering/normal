@@ -68,6 +68,7 @@ struct GroupsView: View {
     private var content: some View {
         if appGroups.isEmpty {
             emptyState
+                .unblockAlert($unblockAlert)
         } else {
             ReorderableListView(
                 items: appGroups,
@@ -145,8 +146,12 @@ struct GroupsView: View {
     private func openSheet() {
         screenTimeService.ifAuthorized {
             guard canManage else { return }
-            try? modelContext.save()
-            isShowingSheet = true
+            do {
+                try modelContext.save()
+                isShowingSheet = true
+            } catch {
+                unblockAlert = .updateFailed
+            }
         }
     }
 }
