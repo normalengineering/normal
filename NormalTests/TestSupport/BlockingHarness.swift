@@ -139,6 +139,20 @@ final class BlockingHarness {
         _ = screenTime.unblockAll(blockAllPreventsAppDelete: settings.blockAllPreventsAppDelete)
     }
 
+    func editGroup(_ group: AppGroup, apps: [UInt8], domains: [String] = []) throws {
+        let items = SelectionConstraint(
+            selection: TokenFixtures.selection(apps: apps), customDomains: domains, customDomainsEnabled: settings.enableCustomDomains)
+        try #require(
+            BlockActions.saveGroupSelection(
+                items,
+                for: group,
+                timedUnblockService: timedUnblock,
+                screenTimeService: screenTime,
+                hasEditAccess: { self.screenTime.activeShieldCount() == 0 }
+            )
+        )
+    }
+
     func blockGroup(_ group: AppGroup) {
         do {
             try BlockActions.blockGroup(

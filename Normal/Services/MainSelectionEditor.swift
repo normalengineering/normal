@@ -26,8 +26,7 @@ struct MainSelectionEditor {
         guard let pending = scheduleService.pendingEdits else { return true }
         var stopped: [String] = []
         let recovered = try? timers.withLock {
-            guard scheduleService.recoverPendingEdits(screenTimeService: screenTime) else { return false }
-            try pending.recoverSelection(screenTime: screenTime, timers: timers, scheduleService: scheduleService, stopped: &stopped)
+            try pending.recover(screenTime: screenTime, timers: timers, scheduleService: scheduleService, stopped: &stopped)
             return true
         }
         if !stopped.isEmpty { timers.stopMonitoring(activityNames: stopped) }

@@ -11,6 +11,7 @@ final class TimedUnblockService {
     private let onExpiration: @MainActor @Sendable (Date) -> Bool
     private let clock: () -> Date
     private let expirationRetryDelay: Duration
+    let pendingEdits: PendingEdits?
     private let prepareSchedules: (TimedUnblockService) -> Bool
 
     private(set) var activeUnblocks: [String: Date] = [:]
@@ -23,6 +24,7 @@ final class TimedUnblockService {
         sharedStore: any SharedStoreProviding = SharedStore(),
         clock: @escaping () -> Date = { .now },
         expirationRetryDelay: Duration = .seconds(5),
+        pendingEdits: PendingEdits? = nil,
         prepareSchedules: @escaping (TimedUnblockService) -> Bool = { _ in true },
         onExpirationAt: @escaping @MainActor @Sendable (Date) -> Bool
     ) {
@@ -30,6 +32,7 @@ final class TimedUnblockService {
         self.sharedStore = sharedStore
         self.clock = clock
         self.expirationRetryDelay = expirationRetryDelay
+        self.pendingEdits = pendingEdits
         self.prepareSchedules = prepareSchedules
         onExpiration = onExpirationAt
         restoreState()
@@ -46,6 +49,7 @@ final class TimedUnblockService {
             activityCenter: activityCenter,
             sharedStore: sharedStore,
             clock: clock,
+            pendingEdits: scheduleService.pendingEdits,
             prepareSchedules: { timers in
                 MainSelectionEditor.recoverPendingEdits(screenTime: screenTime, timers: timers, scheduleService: scheduleService)
                     && scheduleService.repairStaleSchedules(screenTimeService: screenTime)
