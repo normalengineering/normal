@@ -588,7 +588,9 @@ final class BlockingUITests: XCTestCase {
 
         app.mainTab("Schedules").tap()
         require(app.staticTexts["Test Schedule"], "Seeded schedule card should render")
-        XCTAssertTrue(app.switches["schedule.enabledToggle"].exists, "Schedule enable toggle should exist")
+        XCTAssertEqual(
+            app.switches["schedule.enabledToggle"].label, "Test Schedule", "VoiceOver should say which schedule the switch controls"
+        )
     }
 
     func testReenablingWebsitesChecksSitesKeptDuringAppRepairsAndScheduleEdits() {
