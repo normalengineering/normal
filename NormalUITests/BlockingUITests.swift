@@ -672,6 +672,26 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
+    func testWebsiteCanBeSelectedByTappingBesideItsName() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Schedules").tap()
+        let add = app.buttons["Add Schedule"]
+        require(add, "Schedules should offer to add one")
+        add.tap()
+        let websitesLink = app.buttons["customDomains.subsetLink"]
+        require(websitesLink, "Custom Domains picker should appear")
+        websitesLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Seeded custom domain should be selectable")
+        domainRow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+        require(websitesLink, "The form should return")
+        XCTAssertEqual(websitesLink.label, "Custom Domains, 1", "Tapping the empty part of the row should select the website")
+    }
+
     func testDuplicateScheduleAddsDisabledCopy() {
         let app = launch(["-uiTestSeedSchedule"])
 
