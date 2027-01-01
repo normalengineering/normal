@@ -179,11 +179,13 @@ struct SelectionEdit: Codable {
             known.selection.categoryTokens.formUnion(manual.categories.blockedTokens)
             known.domains.formUnion(manual.customDomains.blockedTokens)
             for timer in timers { known.formUnion(timer.items) }
+            var releaseDeletion = clearLinkedDeletion
             for timer in store.loadStoredTimedUnblocks() where !timers.contains(where: { timer.isSameBreak(as: $0) }) {
                 known.subtract(timer.items)
+                if timer.liftsAppDeletion { releaseDeletion = false }
             }
 
-            if clearLinkedDeletion, let deletion = state.appDeletionBlocked, deletion.isBlocked,
+            if releaseDeletion, let deletion = state.appDeletionBlocked, deletion.isBlocked,
                 deletion.date == migration || deletion.date == .distantPast
             {
                 state.appDeletionBlocked = manual.appDeletionBlocked

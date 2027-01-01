@@ -477,9 +477,7 @@ nonisolated enum ShieldResolver {
             }
             restoreBlock(overlap, normalizedDomains: domains, at: observed)
         }
-        let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
-            !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
-        }
+        let mainUnblockLiftsAppDeletion = timedUnblocks.contains(where: \.liftsAppDeletion)
         if let deny = current.denyAppRemoval {
             state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: deny ? date : .distantPast)
         } else if mainUnblockLiftsAppDeletion {
@@ -498,7 +496,7 @@ nonisolated enum ShieldResolver {
         at date: Date
     ) -> Bool? {
         let liftingUnblock = timedUnblocks.first {
-            !$0.isGroupUnblock && $0.endDate > date && $0.blockAllPreventsAppDelete == true
+            $0.liftsAppDeletion && $0.endDate > date
         }
         guard let liftingUnblock else { return manual.appDeletionBlocked?.isBlocked }
         guard let entry = manual.appDeletionBlocked else { return false }

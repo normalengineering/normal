@@ -1256,6 +1256,27 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
     }
 
+    @Test func aReplacementMainBreakRestoresLinkedDeletionAfterHistoryLoss() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        h.passTime(to: h.at(9, 5))
+        h.blockAll()
+        h.passTime(to: h.at(9, 10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        next.store.manualBlockState = nil
+        next.store.timedUnblocks = h.store.timedUnblocks
+
+        try reopen(next, at: h.at(9, 15))
+        #expect(!next.appDeletionBlocked)
+        next.wake(at: h.at(9, 40))
+        #expect(next.blocked == next.apps(2, 3))
+        #expect(next.appDeletionBlocked)
+    }
+
     enum LaterGroupAction: CaseIterable {
         case block, replacementBreak, replacementThenHistoryLoss
     }
