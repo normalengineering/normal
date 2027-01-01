@@ -5,12 +5,11 @@ struct GroupKeyRow: View {
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     let key: Key
-
-    @State private var isEditing = false
+    @Binding var editingKeyID: UUID?
 
     var body: some View {
         Button {
-            isEditing = true
+            editingKeyID = key.id
         } label: {
             HStack {
                 Label {
@@ -30,7 +29,7 @@ struct GroupKeyRow: View {
         .buttonStyle(.plain)
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
-            onEdit: { isEditing = true },
+            onEdit: { editingKeyID = key.id },
             onDelete: {
                 guard !editState.isBlocked else {
                     screenTimeService.notifyUpdate()
@@ -39,8 +38,5 @@ struct GroupKeyRow: View {
                 $keys.delete(key)
             }
         )
-        .sheet(isPresented: $isEditing) {
-            KeyFormSheet(existing: key)
-        }
     }
 }
