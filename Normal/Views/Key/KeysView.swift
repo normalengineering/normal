@@ -17,6 +17,7 @@ struct KeysView: View {
         NavigationStack {
             content
                 .sheet(isPresented: $isShowingGroupKeys) { groupKeysSheet }
+                .sheet(isPresented: $isShowingSheet) { KeyFormSheet() }
                 .navigationTitle("Keys")
                 .settingsToolbar()
                 .toolbar {
@@ -32,9 +33,6 @@ struct KeysView: View {
                         }
                         .accessibilityIdentifier("keys.addButton")
                         .disabled(editState.isBlocked)
-                        .sheet(isPresented: $isShowingSheet) {
-                            KeyFormSheet()
-                        }
                     }
                 }
         }

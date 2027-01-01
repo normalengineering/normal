@@ -48,6 +48,7 @@ struct GroupsView: View {
                         FooterMessage(text: message)
                     }
                 }
+                .sheet(isPresented: $isShowingSheet) { GroupFormSheet() }
                 .navigationTitle("App Groups")
                 .settingsToolbar()
                 .toolbar {
@@ -56,9 +57,6 @@ struct GroupsView: View {
                             Label("Add Group", systemImage: "plus")
                         }
                         .disabled(!canAdd)
-                        .sheet(isPresented: $isShowingSheet) {
-                            GroupFormSheet()
-                        }
                     }
                 }
         }

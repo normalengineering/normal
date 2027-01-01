@@ -40,6 +40,7 @@ struct SchedulesView: View {
                         FooterMessage(text: message)
                     }
                 }
+                .sheet(isPresented: $isShowingSheet) { ScheduleFormSheet() }
                 .navigationTitle("Schedules")
                 .settingsToolbar()
                 .toolbar {
@@ -48,9 +49,6 @@ struct SchedulesView: View {
                             Label("Add Schedule", systemImage: "plus")
                         }
                         .disabled(!canAdd)
-                        .sheet(isPresented: $isShowingSheet) {
-                            ScheduleFormSheet()
-                        }
                     }
                 }
         }
