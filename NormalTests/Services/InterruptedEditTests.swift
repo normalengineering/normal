@@ -1038,6 +1038,47 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
+    @Test func aVerifiedSaveReleasesOnlyKnownBlocksWhenTheManualHistoryIsMissing() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+        var shields = h.shields.currentShields()
+        try saveVerifiedReplacement()
+        shields.applications.formUnion(next.apps(3))
+        next.shields.apply(shields)
+        next.store.manualBlockState = nil
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(next.blocked == next.apps(3))
+        #expect(!next.appDeletionBlocked)
+    }
+
+    @Test func rebuildingHistoryDuringABreakKeepsTheNextScheduleStartAndALaterGroupBlock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([2], from: (9, 0), minutes: 30, block: true)
+        try persist(work)
+        h.blockAll()
+        h.wake(at: h.at(9, 1))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 2))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        next.store.manualBlockState = nil
+        next.wake(at: h.at(9, 3))
+        next.passTime(to: h.at(8, 55))
+        try #require(next.screenTime.block(groupID: UUID(), selection: TokenFixtures.selection(apps: [3])))
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(!next.timedUnblock.isMainUnblockActive)
+        #expect(next.blocked == next.apps(3))
+        next.wake(at: h.at(9, 1, dayOffset: 1))
+        #expect(next.blocked == next.apps(2, 3))
+    }
+
     @Test func aRecoveredVerifiedSaveBeatsADelayedStartAfterUpgrade() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)

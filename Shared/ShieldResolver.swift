@@ -140,6 +140,13 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: baseline.date)
     }
 
+    mutating func restoreBaseline(from original: Self, removingRebuiltBlocksFor tokens: Set<Token>) {
+        baseline = original.baseline
+        entries = entries.filter { token, entry in
+            !entry.isBlocked || !tokens.contains(token)
+        }
+    }
+
     mutating func unblockAll(at date: Date, matching original: Self) {
         if baseline == original.baseline {
             baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: false)

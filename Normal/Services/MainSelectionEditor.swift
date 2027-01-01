@@ -166,6 +166,35 @@ struct SelectionEdit: Codable {
         let timers: [TimedUnblockDTO]
         let clearLinkedDeletion: Bool
         let activations: [UUID: ScheduleActivationCorrection]
+
+        func removeReconstructedBlocks(in state: inout ManualBlockState, original: SelectionConstraint, store: any SharedStoreProviding) {
+            let baseline = state.applications.baseline
+            guard let migration = state.migratedAt, migration != manual.migratedAt,
+                baseline.date == .distantPast || baseline.inferredFromLegacyUnblock == true
+            else { return }
+
+            var known = GroupItems(original.selection, customDomains: original.effectiveCustomDomains)
+            known.selection.applicationTokens.formUnion(manual.applications.blockedTokens)
+            known.selection.webDomainTokens.formUnion(manual.webDomains.blockedTokens)
+            known.selection.categoryTokens.formUnion(manual.categories.blockedTokens)
+            known.domains.formUnion(manual.customDomains.blockedTokens)
+            for timer in timers { known.formUnion(timer.items) }
+            for timer in store.loadStoredTimedUnblocks() where !timers.contains(where: { timer.isSameBreak(as: $0) }) {
+                known.subtract(timer.items)
+            }
+
+            state.applications.restoreBaseline(from: manual.applications, removingRebuiltBlocksFor: known.selection.applicationTokens)
+            state.webDomains.restoreBaseline(from: manual.webDomains, removingRebuiltBlocksFor: known.selection.webDomainTokens)
+            state.categories.restoreBaseline(from: manual.categories, removingRebuiltBlocksFor: known.selection.categoryTokens)
+            state.customDomains.restoreBaseline(from: manual.customDomains, removingRebuiltBlocksFor: known.domains)
+            if clearLinkedDeletion, let deletion = state.appDeletionBlocked, deletion.isBlocked,
+                deletion.date == migration || deletion.date == .distantPast
+            {
+                state.appDeletionBlocked = manual.appDeletionBlocked
+                state.appDeletionOwnedByBlockAll = manual.appDeletionOwnedByBlockAll
+            }
+            state.migratedAt = manual.migratedAt
+        }
     }
 
     let original: SelectionConstraint
@@ -181,6 +210,7 @@ struct SelectionEdit: Codable {
     ) -> Bool {
         if let release {
             guard var manual = timers.sharedStore.loadManualBlockState() else { return false }
+            release.removeReconstructedBlocks(in: &manual, original: original, store: timers.sharedStore)
             manual.unblockAll(at: date, matching: release.manual)
             if release.clearLinkedDeletion, manual.appDeletionBlocked == release.manual.appDeletionBlocked {
                 manual.clearBlockAllOwnedAppDeletion(at: date)
