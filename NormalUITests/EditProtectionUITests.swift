@@ -359,8 +359,11 @@ final class EditProtectionUITests: XCTestCase {
         closeSettings(app)
         app.mainTab("Keys").tap()
         app.buttons["editProtection.unblockButton"].tap()
-        visible(app.buttons["timedUnblock.confirm"])
-        app.navigationBars.buttons["Cancel"].tap()
+        let confirm = visible(app.buttons["timedUnblock.confirm"])
+        let cancel = app.navigationBars.buttons["Cancel"]
+        cancel.tap()
+        if !confirm.waitForNonExistence(timeout: 2) { cancel.tap() }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: timeout))
         openSettings(app)
         keyPicker.tap()
         app.buttons["None"].tap()

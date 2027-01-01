@@ -173,6 +173,9 @@ struct GroupFormSheet: View {
                 isPresented: $showDeleteConfirmation,
                 onDelete: deleteGroup
             )
+            .onChange(of: Key.existingLocationKind(in: allKeys)) { _, kind in
+                if let kind { draft?.keys.removeAll { $0.type == .location && $0.radiusKind != kind } }
+            }
         }
         .editUnblockHost()
         .unblockAlert($unblockAlert)

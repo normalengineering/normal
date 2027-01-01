@@ -1,4 +1,5 @@
 import glob
+import os
 import sys
 import xml.etree.ElementTree as ET
 
@@ -29,6 +30,13 @@ if not paths or tests == 0:
     sys.exit(0)
 
 bad = failures + errors
+heading = "Failed tests"
+if os.environ.get("TEST_OUTCOME") == "success":
+    tests -= bad
+    bad = 0
+    failed = list(dict.fromkeys(failed))
+    heading = "Passed after a retry"
+
 passed = tests - bad - skipped
 status = "✅ All tests passed" if bad == 0 else f"❌ {bad} test(s) failed"
 
@@ -40,6 +48,6 @@ print(f"| {tests} | {passed} | {bad} | {skipped} |")
 
 if failed:
     print()
-    print("### Failed tests")
+    print(f"### {heading}")
     for name in failed:
         print(f"- `{name}`")

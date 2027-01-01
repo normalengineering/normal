@@ -31,6 +31,8 @@ struct SelectionIconsView: View {
                                 .font(.system(size: 12, weight: .medium, design: .rounded))
                                 .foregroundStyle(.blue)
                         }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(verbatim: domain))
                 }
             }
             .labelStyle(.iconOnly)

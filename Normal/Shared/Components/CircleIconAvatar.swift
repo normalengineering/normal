@@ -15,5 +15,6 @@ struct CircleIconAvatar: View {
                 .font(.title3)
                 .foregroundStyle(tint)
         }
+        .accessibilityHidden(true)
     }
 }

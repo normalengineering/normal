@@ -524,6 +524,32 @@ struct PermanentSchedulePreservationTests {
         #expect(activity.monitoredActivityNames == originalActivities)
     }
 
+    @Test(.timeLimit(.minutes(5))) func aFailedDeleteIsNotSavedLater() async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try RejectingModelContainer(in: directory)
+        let context = ModelContext(database.container)
+        let h = BlockingHarness(pendingEdits: PendingEdits(container: database.container, directory: directory.appending(path: "edits")))
+        let schedule = try h.addSchedule([1], from: (9, 0), minutes: 15, block: true, timed: false)
+        context.insert(h.main)
+        context.insert(schedule)
+        try context.save()
+        h.wake(at: h.at(9))
+        h.passTime(to: h.at(9, 10))
+        _ = try h.unblockAllTimed(.thirtyMinutes)
+
+        try database.reject(.delete, on: "ZBLOCKSCHEDULE")
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) { try h.delete(schedule) }
+        try database.stopRejecting()
+        try await database.waitForAutosave()
+
+        let reader = ModelContext(database.container)
+        #expect(try reader.fetch(FetchDescriptor<BlockSchedule>()).map(\.id) == [schedule.id])
+        try #require(h.scheduleService.refreshBlocks(in: reader, screenTime: h.screenTime, timers: h.timedUnblock))
+        h.wake(at: h.at(9, 40))
+        #expect(h.blocked == h.apps(1))
+    }
+
     @Test func timedUnblockSwitchedToPermanentAndBackReblocksWhenWindowEnds() throws {
         let h = BlockingHarness(mainApps: [1], startingAt: 8)
         h.blockAll()
