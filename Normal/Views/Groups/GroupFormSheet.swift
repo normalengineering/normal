@@ -326,6 +326,7 @@ struct GroupFormSheet: View {
             unblockAlert = .updateFailed
             return
         }
+        modelContext.rollback()
         dismiss()
     }
 }
