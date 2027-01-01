@@ -31,9 +31,9 @@ struct ModelEditsTests {
 
     @Test func aNewGroupsKeysStayOutOfTheDatabase() throws {
         let h = BlockingHarness()
-        let context = try InMemoryModelContainer.make().mainContext
+        let container = try InMemoryModelContainer.make()
         let draft = DraftKeys()
-        let edits = ModelEdits(context: context, draft: draft, screenTime: h.screenTime, timers: h.timedUnblock) { true }
+        let edits = ModelEdits(context: container.mainContext, draft: draft, screenTime: h.screenTime, timers: h.timedUnblock) { true }
         let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: UUID())
         let door = Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: desk.groupID)
 
@@ -42,7 +42,7 @@ struct ModelEditsTests {
         #expect(edits.delete([desk]))
 
         #expect(draft.keys.map(\.name) == ["Door"])
-        #expect(!context.hasChanges)
+        #expect(!container.mainContext.hasChanges)
     }
 
     @Test func deletingTheLastGroupKeyAsABreakEndsKeepsIt() throws {
