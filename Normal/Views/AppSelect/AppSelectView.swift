@@ -185,6 +185,7 @@ struct AppSelectView: View {
             unblockAlert = .updateFailed
             return
         }
+        if unblockOnSave { BlockActions.playHaptic() }
     }
 }
 
