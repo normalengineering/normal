@@ -694,6 +694,27 @@ final class BlockingUITests: XCTestCase {
         XCTAssertEqual(websitesLink.label, "Custom Domains, 1", "Tapping the empty part of the row should select the website")
     }
 
+    func testAppRowsTellVoiceOverWhetherTheyAreSelected() {
+        let app = launch(["-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        let card = app.staticTexts["Test Group"]
+        require(card, "Seeded group card should render")
+        card.tap()
+        let selectApps = app.buttons["Select Apps, 1"]
+        require(selectApps, "The group form should show its app count")
+        selectApps.tap()
+
+        let rows = app.buttons.matching(identifier: "selectApps.row")
+        let selected = rows.matching(NSPredicate(format: "isSelected == true"))
+        let other = rows.matching(NSPredicate(format: "isSelected == false")).firstMatch
+        require(other, "The app list should show an app that is not selected")
+        XCTAssertEqual(selected.count, 1, "VoiceOver should say which app is selected")
+        XCTAssertFalse(other.label.contains("Circle"), "VoiceOver should not read the empty circle")
+        other.tap()
+        XCTAssertEqual(selected.count, 2, "VoiceOver should say that the tapped app is selected too")
+    }
+
     func testDuplicateScheduleAddsDisabledCopy() {
         let app = launch(["-uiTestSeedSchedule"])
 

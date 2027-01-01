@@ -209,19 +209,11 @@ struct SelectAppsForGroupSheet: View {
     }
 
     private func row(for token: some Hashable) -> some View {
-        let selected = isSelected(token)
-        return SelectAppForGroupRowView(
+        SelectAppForGroupRowView(
             token: token as AnyHashable,
-            isSelected: selected,
+            isSelected: isSelected(token),
             action: { toggle(token) }
         )
-        .overlay(alignment: .trailing) {
-            if selected {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
-        }
     }
 
     private func save() {
