@@ -25,13 +25,11 @@ struct GroupKeyCascadeTests {
 
         context.insert(Key(name: "global", type: .qr, rawValue: "g"))
         context.insert(Key(name: "a1", type: .qr, rawValue: "a1", groupID: groupA.id))
-        context.insert(Key(name: "a2", type: .nfc, rawValue: "a2", groupID: groupA.id))
         context.insert(Key(name: "b1", type: .qr, rawValue: "b1", groupID: groupB.id))
         try context.save()
 
-        let allKeys = try context.fetch(FetchDescriptor<Key>())
-        groupA.deleteCascading(keys: allKeys, from: context)
-        try context.save()
+        context.insert(Key(name: "a2", type: .nfc, rawValue: "a2", groupID: groupA.id))
+        try groupA.deleteCascading(from: context)
 
         let remaining = try context.fetch(FetchDescriptor<Key>())
         #expect(Set(remaining.map(\.name)) == ["global", "b1"])

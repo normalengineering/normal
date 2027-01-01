@@ -3,7 +3,9 @@ import SwiftData
 import SwiftUI
 
 struct AppSelectView: View {
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
+    @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
     @Environment(\.modelContext) private var modelContext
 
@@ -14,8 +16,18 @@ struct AppSelectView: View {
 
     @State private var showSelectionChangeAlert = false
     @State private var isFamilyActivityPickerPresented = false
-    @State private var selection = FamilyActivitySelection()
-    @State private var customDomains: [String] = []
+    private var editor: MainSelectionEditor {
+        MainSelectionEditor(
+            screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules,
+            hasEditAccess: { !editState.isBlocked })
+    }
+
+    private var selection: FamilyActivitySelection {
+        mainSelection?.selection ?? FamilyActivitySelection()
+    }
+
+    private var customDomains: [String] { mainSelection?.customDomains ?? [] }
+    @State private var unblockAlert: UnblockAlert?
 
     private var mainSelection: SelectedApps? {
         selectedApps.first
@@ -29,10 +41,6 @@ struct AppSelectView: View {
         customDomainsEnabled ? customDomains : []
     }
 
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
-
     private var isAuthorized: Bool {
         screenTimeService.authorizationState == .authorized
     }
@@ -40,9 +48,7 @@ struct AppSelectView: View {
     private var footerText: Text? {
         if !isAuthorized {
             Text("Screen Time permission is required to select apps.")
-        } else if isBlocked {
-            Text("Unblock all apps to edit selection.")
-        } else if mainSelection?.selection.isEmpty ?? true {
+        } else if !editState.isBlocked, mainSelection?.selection.isEmpty ?? true {
             Text("Selecting individual apps is recommended over categories for more granular control.")
         } else {
             nil
@@ -67,7 +73,7 @@ struct AppSelectView: View {
                 )
                 Section(header: Text("Selection"), footer: footerText) {
                     Button(buttonTitle, action: onUpdateSelectionButton)
-                        .disabled(isBlocked)
+                        .disabled(editState.isBlocked)
 
                     Text(verbatim: selection.selectedTokenCounts)
                         .font(.caption)
@@ -77,9 +83,8 @@ struct AppSelectView: View {
                     Section(footer: Text("Select websites to block in web browsers and apps that show web content.")) {
                         NavigationLink {
                             CustomDomainsEditor(
-                                domains: $customDomains,
-                                otherItemCount: selection.count,
-                                canRemove: !isBlocked
+                                domains: Binding(get: { customDomains }, set: { save(selection, domains: $0) }),
+                                otherItemCount: selection.count
                             )
                         } label: {
                             CountRow(title: "Custom Domains", count: customDomains.count)
@@ -89,66 +94,77 @@ struct AppSelectView: View {
                 }
                 SelectionListView(selection: selection)
             }
+            .editProtectionBar(editState, unblockAllMessage: "Unblock all apps to edit selection.")
             .navigationTitle("App Select")
             .settingsToolbar()
+            .onAppear {
+                if screenTimeService.isAuthorizedNow {
+                    _ = editor.canOpenPicker()
+                }
+            }
             .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
-                    isFamilyActivityPickerPresented = true
+                    presentPicker()
                 }
             } message: {
                 if let selectionChangeWarning {
                     Text(selectionChangeWarning.message)
                 }
             }
-            .familyActivityPicker(isPresented: $isFamilyActivityPickerPresented, selection: $selection)
-            .onAppear {
-                if let mainSelection {
-                    selection = mainSelection.selection
-                    customDomains = mainSelection.customDomains
+            .familyActivityPicker(
+                isPresented: $isFamilyActivityPickerPresented,
+                selection: Binding(get: { selection }, set: { save($0, domains: customDomains) })
+            )
+            .onChange(of: editState.isBlocked) { _, blocked in
+                if blocked {
+                    showSelectionChangeAlert = false
+                    isFamilyActivityPickerPresented = false
                 }
             }
-            .onChange(of: selection, persistSelection)
-            .onChange(of: customDomains) { _, _ in persistCustomDomains() }
         }
+        .unblockAlert($unblockAlert)
     }
 
     private func onUpdateSelectionButton() {
+        guard !editState.isBlocked else { return }
         screenTimeService.ifAuthorized {
-            if selectionChangeWarning == nil {
-                isFamilyActivityPickerPresented = true
-            } else {
-                showSelectionChangeAlert = true
+            guard selectionChangeWarning != nil else {
+                presentPicker()
+                return
             }
+            guard editor.canOpenPicker() else {
+                unblockAlert = .updateFailed
+                return
+            }
+            showSelectionChangeAlert = true
         }
     }
 
-    private func persistSelection(_: FamilyActivitySelection, _ new: FamilyActivitySelection) {
-        if let existing = mainSelection {
-            existing.selection = new
-            existing.lastUpdated = .now
-        } else {
-            modelContext.insert(SelectedApps(selection: new, customDomains: customDomains))
+    private func presentPicker() {
+        guard screenTimeService.isAuthorizedNow, editor.canOpenPicker() else {
+            unblockAlert = .updateFailed
+            return
         }
-        timedUnblockService.updateMainSelection(
-            new,
-            customDomains: effectiveCustomDomains,
-            screenTimeService: screenTimeService
-        )
+        isFamilyActivityPickerPresented = true
     }
 
-    private func persistCustomDomains() {
-        if let existing = mainSelection {
-            existing.customDomains = customDomains
-            existing.lastUpdated = .now
-        } else {
-            modelContext.insert(SelectedApps(selection: selection, customDomains: customDomains))
+    private func save(_ next: FamilyActivitySelection, domains: [String]) {
+        guard next != selection || domains != customDomains else { return }
+        guard next == selection || screenTimeService.isAuthorizedNow else {
+            unblockAlert = .updateFailed
+            return
         }
-        timedUnblockService.updateMainSelection(
-            selection,
-            customDomains: effectiveCustomDomains,
-            screenTimeService: screenTimeService
-        )
+        let main = mainSelection ?? SelectedApps(selection: selection)
+        let inserting = main.modelContext == nil
+        if inserting { modelContext.insert(main) }
+        guard editor.save(main, selection: next, domains: domains, settings: allSettings.unwrapped) else {
+            if inserting, modelContext.insertedModelsArray.contains(where: { $0 === main }) {
+                modelContext.delete(main)
+            }
+            unblockAlert = .updateFailed
+            return
+        }
     }
 }
 
@@ -177,11 +193,11 @@ enum SelectionChangeWarning: Equatable {
     var message: LocalizedStringKey {
         switch self {
         case .groups:
-            "Groups that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
         case .schedules:
-            "Schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
         case .groupsAndSchedules:
-            "Groups and schedules that use apps you remove will need updating. Until then, their cards are locked."
+            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
         }
     }
 }

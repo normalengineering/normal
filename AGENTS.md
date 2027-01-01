@@ -22,11 +22,20 @@ ManagedSettings and DeviceActivity. It has no third-party dependencies.
 
 ## Build and test
 ```sh
-xcodebuild test -project Normal.xcodeproj -scheme Normal \
-  -destination 'platform=iOS Simulator,name=iPhone 17' \
-  -only-testing:NormalTests CODE_SIGNING_ALLOWED=NO
+python3 scripts/test.py unit
+python3 scripts/test.py unit KeyMigrationTests 'KeyTests/storesNameAndType()'
+python3 scripts/test.py ui BlockingUITests/testBlockAllThenPermanentUnblock
 ```
-- Unit tests use Swift Testing, UI tests use XCTest. CI runs the unit tests on every PR.
+- Use `scripts/test.py` for local tests instead of plain `xcodebuild test`. It takes a free
+  simulator (or the one you pass with `--simulator <UDID>`), builds into `.build/`, and fails
+  if a name doesn't match any test. It doesn't work in a sandbox.
+- Unit tests use Swift Testing. To run a single one, write its full name with the parentheses
+  and argument labels, such as `'BackgroundLocationVerifierTests/rejectsInaccurateFix(_:)'`.
+  Run the whole unit suite before opening a PR. CI runs it on every PR.
+- UI tests use XCTest and run on the newest installed iOS. Run only the ones your change
+  affects, and the whole suite on CI: `gh workflow run ui-tests.yml --ref <branch>`. It runs a
+  failing test up to 3 times, so read the summary even if the run is green. A cancelled run or
+  "job was not acquired" doesn't count as tested.
 - UI tests launch with `-uiTestMode -uiTestSkipOnboarding`, which stub Screen Time, NFC,
   the camera and location. Other seeds are in `Normal/App/UITestSupport.swift`.
 - Screen Time, NFC and real location don't work in the simulator. Say what you couldn't test.
@@ -63,6 +72,10 @@ Folders are synchronized groups. Target membership comes from exception lists in
 ## Commits and PRs
 - Every PR needs an issue. Link it with `Closes #N`.
 - Keep changes to what the issue asks for.
+- Add each change to an open PR as a separate commit. Do not amend, squash
+  or rebase published commits. Never force-push to the PR branch.
+  Merge the base branch into the PR branch when needed.
+  Squash only when merging the PR.
 - Commits are authored by the human's account only. Never add an AI as author or
   co-author of a commit, including `Co-authored-by` trailers. Put
   `Co-authored-by: <agent> (<model>)` in the PR description instead.

@@ -13,7 +13,9 @@ struct EmergencyUnblockView: View {
             VStack(alignment: .leading, spacing: DS.Spacing.xxl) {
                 GroupedSection(
                     header: Text("Emergency Unblock"),
-                    footer: Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
+                    footer: settings.editProtectionMode == .requireKey
+                        ? Text("Removes all blocks and unblocks editing immediately without a key. Each use regenerates after 6 months.")
+                        : Text("Removes all blocks immediately without a key. Each use regenerates after 6 months.")
                 ) {
                     Text("\(settings.emergencyUnblocksAvailable) of \(Settings.maxEmergencyUnblocks) remaining")
                         .padding(.vertical, DS.Spacing.md)

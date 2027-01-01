@@ -9,15 +9,18 @@ final class AppServices {
     let appReview: AppReviewService
     let emergencyUnblock: EmergencyUnblockService
     let usageLimit: UsageLimitService
+    let editSession: EditSessionService
     let unlockInbox = UnlockRequestInbox()
 
-    init() {
+    init(pendingEdits: PendingEdits?) {
         if UITestSupport.isActive {
             let center = UITestDeviceActivityCenter()
             let store = SharedStore(
-                defaults: UserDefaults(suiteName: "uitest-\(UUID().uuidString)")
+                defaults: UserDefaults(suiteName: "uitest-\(UUID().uuidString)")!,
+                lockURL: UITestSupport.lockURL
             )
             store.setCustomDomainsEnabled(UITestSupport.customDomains)
+            UITestSupport.preparePendingBlock(in: store)
             if let usedMinutes = UITestSupport.usageMinutesToday {
                 center.onUsageLimitsStarted = { events in
                     for (name, event) in events
@@ -35,7 +38,7 @@ final class AppServices {
             timedUnblock = TimedUnblockService(
                 activityCenter: center,
                 sharedStore: store,
-                onExpiration: { screenTime.reconcile() }
+                onExpirationAt: { screenTime.reconcile(at: $0) }
             )
             schedule = ScheduleService(activityCenter: center, sharedStore: store)
             appReview = AppReviewService(
@@ -47,14 +50,18 @@ final class AppServices {
                 sharedStore: store,
                 ledger: InMemoryUsageLimitLedger()
             )
+            editSession = EditSessionService(
+                defaults: UserDefaults(suiteName: "uitest-edit-\(UUID().uuidString)")!
+            )
         } else {
             let screenTime = ScreenTimeService()
             self.screenTime = screenTime
-            timedUnblock = TimedUnblockService(onExpiration: { screenTime.reconcile() })
-            schedule = ScheduleService()
+            schedule = ScheduleService(pendingEdits: pendingEdits)
+            timedUnblock = TimedUnblockService(screenTime: screenTime, scheduleService: schedule)
             appReview = AppReviewService()
             emergencyUnblock = EmergencyUnblockService(ledger: KeychainEmergencyUnblockLedger())
             usageLimit = UsageLimitService()
+            editSession = EditSessionService()
         }
     }
 }

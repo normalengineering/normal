@@ -1,20 +1,49 @@
 import FamilyControls
 import Foundation
 
-nonisolated struct TimedUnblockDTO: Codable, Sendable, Identifiable {
-    let id: String
+nonisolated struct WidgetGroupSelectionDTO: Codable, Equatable, Sendable, Identifiable {
+    let id: UUID
     let selectionData: Data
-    let endDate: Date
+    let customDomains: [String]
+}
+
+nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
+    let id: String
+    let instanceID: UUID?
+    private(set) var selectionData: Data
+    let storedEndDate: Date
+    var endDate: Date {
+        SharedConstants.timedUnblockDeadline(for: storedEndDate)
+    }
+
     let activityName: String
     let isGroupUnblock: Bool
     let blockAllPreventsAppDelete: Bool?
 
-    private let encodedCustomDomains: [String]?
+    private var encodedCustomDomains: [String]?
     var customDomains: [String] {
         encodedCustomDomains ?? []
     }
 
-    let startDate: Date?
+    func replacingSelection(_ data: Data, domains: [String]) -> Self {
+        var copy = self
+        copy.selectionData = data
+        copy.encodedCustomDomains = domains
+        return copy
+    }
+
+    var startDate: Date?
+
+    private static let maxDuration: TimeInterval = 24 * 60 * 60
+
+    var effectiveStartDate: Date {
+        startDate ?? storedEndDate.addingTimeInterval(-Self.maxDuration)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, instanceID, selectionData, activityName, isGroupUnblock, blockAllPreventsAppDelete, encodedCustomDomains, startDate
+        case storedEndDate = "endDate"
+    }
 
     init(
         id: String,
@@ -24,11 +53,13 @@ nonisolated struct TimedUnblockDTO: Codable, Sendable, Identifiable {
         isGroupUnblock: Bool,
         blockAllPreventsAppDelete: Bool? = nil,
         customDomains: [String]? = nil,
-        startDate: Date? = nil
+        startDate: Date? = nil,
+        instanceID: UUID? = nil
     ) {
         self.id = id
+        self.instanceID = instanceID
         self.selectionData = selectionData
-        self.endDate = endDate
+        storedEndDate = endDate
         self.activityName = activityName
         self.isGroupUnblock = isGroupUnblock
         self.blockAllPreventsAppDelete = blockAllPreventsAppDelete
@@ -37,7 +68,7 @@ nonisolated struct TimedUnblockDTO: Codable, Sendable, Identifiable {
     }
 }
 
-nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
+nonisolated struct ScheduleDTO: Codable, Equatable, Sendable, Identifiable {
     let id: UUID
     let name: String
     let selectionData: Data
@@ -48,7 +79,9 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
     let shouldBlock: Bool
     let isTimed: Bool
     let isEnabled: Bool?
-    let activatedAt: Date?
+    private(set) var activatedAt: Date?
+    private(set) var startsAfter: Date?
+    var pendingUnblockID: UUID?
 
     private let encodedCustomDomains: [String]?
     var customDomains: [String] {
@@ -67,7 +100,8 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
         isTimed: Bool,
         customDomains: [String]? = nil,
         isEnabled: Bool? = nil,
-        activatedAt: Date? = nil
+        activatedAt: Date? = nil,
+        startsAfter: Date? = nil
     ) {
         self.id = id
         self.name = name
@@ -81,6 +115,7 @@ nonisolated struct ScheduleDTO: Codable, Sendable, Identifiable {
         encodedCustomDomains = customDomains
         self.isEnabled = isEnabled
         self.activatedAt = activatedAt
+        self.startsAfter = startsAfter
     }
 }
 
@@ -93,12 +128,55 @@ nonisolated extension ScheduleDTO {
         activeWindowStart(at: date, calendar: calendar) != nil
     }
 
+    mutating func recoverUndatedOverride(
+        at migration: Date, startingActivity: String?, confirmed: ScheduleDTO?, now: Date, calendar: Calendar = .current
+    ) -> Bool {
+        guard isEnabled == nil, activatedAt == nil else { return false }
+        if let confirmed, let start = confirmed.activatedAt {
+            var restored = self
+            restored.activatedAt = start
+            restored.startsAfter = nil
+            if restored == confirmed {
+                self = restored
+                return true
+            }
+        }
+        if startingActivity == SharedConstants.scheduleActivityName(for: id),
+            let start = latestStart(atOrBefore: now, calendar: calendar), start <= migration,
+            isActive(at: now, calendar: calendar) || (!isTimed && calendar.isDate(start, inSameDayAs: now))
+        {
+            activatedAt = start
+            startsAfter = nil
+        } else {
+            guard startsAfter == nil else { return false }
+            startsAfter = migration
+        }
+        return true
+    }
+
+    func hasStartedTimedUnblock(at date: Date, calendar: Calendar = .current) -> Bool {
+        guard isTimed, !shouldBlock else { return false }
+        if isActive(at: date, calendar: calendar) { return true }
+        guard let activatedAt, let start = latestStart(atOrBefore: date, calendar: calendar) else { return false }
+        return start >= activatedAt
+    }
+
     func activeWindowStart(at date: Date, calendar: Calendar = .current) -> Date? {
         ScheduleWindow.start(
             containing: date,
             startHour: startHour,
             startMinute: startMinute,
             durationMinutes: durationMinutes,
+            weekdays: weekdays,
+            calendar: calendar
+        )
+    }
+
+    func latestStart(atOrBefore date: Date, calendar: Calendar = .current) -> Date? {
+        ScheduleWindow.latestStart(
+            atOrBefore: date,
+            startHour: startHour,
+            startMinute: startMinute,
             weekdays: weekdays,
             calendar: calendar
         )
@@ -112,6 +190,20 @@ nonisolated extension FamilyActivitySelection {
 
     static func fromData(_ data: Data) throws -> FamilyActivitySelection {
         try PropertyListDecoder().decode(FamilyActivitySelection.self, from: data)
+    }
+
+    var isEmpty: Bool {
+        applicationTokens.isEmpty
+            && webDomainTokens.isEmpty
+            && categoryTokens.isEmpty
+    }
+
+    func intersection(_ other: FamilyActivitySelection) -> FamilyActivitySelection {
+        var result = self
+        result.applicationTokens.formIntersection(other.applicationTokens)
+        result.webDomainTokens.formIntersection(other.webDomainTokens)
+        result.categoryTokens.formIntersection(other.categoryTokens)
+        return result
     }
 
     func union(_ other: FamilyActivitySelection) -> FamilyActivitySelection {
@@ -158,6 +250,25 @@ nonisolated enum ScheduleWindow {
             if weekdays.contains(calendar.component(.weekday, from: start)),
                 date >= start, date < end
             {
+                return start
+            }
+        }
+        return nil
+    }
+
+    static func latestStart(
+        atOrBefore date: Date,
+        startHour: Int,
+        startMinute: Int,
+        weekdays: Set<Int>,
+        calendar: Calendar = .current
+    ) -> Date? {
+        let startOfToday = calendar.startOfDay(for: date)
+        for dayOffset in 0...7 {
+            guard let day = calendar.date(byAdding: .day, value: -dayOffset, to: startOfToday),
+                let start = calendar.date(bySettingHour: startHour, minute: startMinute, second: 0, of: day)
+            else { continue }
+            if start <= date, weekdays.contains(calendar.component(.weekday, from: start)) {
                 return start
             }
         }

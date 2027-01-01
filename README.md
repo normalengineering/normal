@@ -1,53 +1,63 @@
-# Normal — Screen Time Blocker
+# Normal: Screen Time Control
 
-A powerful screen time blocker that actually works to reduce your screen time. Open source and privacy-focused. No subscriptions, paywalls, or data collection.
+**Unblock only what you need, for as long as you need it.**
 
-<a href="https://ko-fi.com/normalengineering">
-  <img src="https://user-images.githubusercontent.com/7586345/125668092-55af2a45-aa7d-4795-93ed-de0a9a2828c5.png" alt="Donate Button via Ko-fi" width="200">
-</a>
+Normal is a free, open-source Screen Time blocker for iPhone and iPad. Tap an NFC tag to unblock email for 15 minutes while social media and games stay blocked. Normal blocks email again when the timer ends.
 
-## FAQ
-[FAQ Available Here](https://www.normalengineering.org/#faq)
+[Download on the App Store](https://apps.apple.com/app/normal-screen-time-control/id6768861415) · [FAQ](https://www.normalengineering.org/#faq) · [Contributing](#contributing)
 
-## Features
+<p align="center">
+  <img src="docs/screenshots/keys.png" width="32%" alt="Keys include an NFC tag on a desk, a QR code on a fridge, and two locations">
+  <img src="docs/screenshots/groups.png" width="32%" alt="Separate Unblock buttons for social media, email, and entertainment apps">
+  <img src="docs/screenshots/schedules.png" width="32%" alt="Schedules block distractions on weekdays and unblock email for half an hour each evening">
+</p>
 
-### NFC Tag, QR Code and Barcode Support
+## Groups and timed unblocks
 
-Use any NFC tag (AirTags, stickers, cards), QR code, Barcode, or Location to control app blocking.
+Choose apps, categories, and websites in **App Select**. Organize them into groups like Email, Social, and Entertainment. Block everything you selected with **Block All**, or block one group at a time.
 
-### App Groups
+Each group can have its own keys, default duration, and timer. Unblock YouTube for an hour to follow a workout and Messages for 15 minutes to reply to friends. When Normal blocks Messages again, your workout can continue.
 
-Create custom categories like Messaging, Social Media, and Email. Block and unblock groups independently for granular screen time control.
+## Keys
 
-### Timed Unlocks
+A key is something you scan or a place you go to unblock apps.
 
-Temporary unlock durations with automatic re-blocking when time expires.
+- Keep an **NFC tag** on your desk for work apps.
+- Scan a **QR code** on the fridge to take a social media break.
+- Use the **barcode** on your gym membership card to unblock your music app.
+- Set the library as a **location** where you can unblock study apps.
 
-### Adult Content Blocking
+A key from the **Keys** tab works for every group. A key you add directly to a group unblocks only that group.
 
-Block adult websites across Safari and other apps using Apple's built-in web content filter.
+## Schedules
 
-### Hide Blocked Apps
+Set recurring times to block or unblock apps and websites. For example, block social media on weekdays from 9 a.m. to 5 p.m. Add a second schedule to unblock it from noon to 12:30 p.m. You can check your feeds at lunch without scanning a key.
 
-Optionally hide individually blocked apps from the Home Screen, App Library and Search until they're unblocked.
+## Max Daily Limits
 
-### Automated Schedules
+For extra protection, set a daily limit alongside your timed unblocks. A timer runs even when you put your phone down. A daily limit counts the time you spend using the apps across all your breaks.
 
-Establish recurring blocking patterns for specific days and times — block email in the evenings, social media on weekdays, and more.
+Set a shared 30-minute limit for Instagram and TikTok. Spend 20 minutes on Instagram and you have 10 minutes left for either app. Once you reach the limit, both apps stay blocked until the daily reset. **Keys and schedules can't override a daily limit.**
+
+You can also use **Max Daily Limits** in **Settings** without a key.
+
+## More controls
+
+- Start a timed unblock from a Home Screen widget and follow the countdown with a Live Activity.
+- Block apps from Control Center or automate blocking with Shortcuts.
+- Hide individually blocked apps from the Home Screen, App Library, and Search.
+- Use **Block Adult Websites** to turn on Apple's built-in filter.
+
+If you lose your key, **Emergency Unblock** in **Settings** clears all blocks and turns off your schedules. You get three uses. Each use returns after 180 days.
 
 ## Privacy
 
-No accounts. No cloud sync. No analytics. No tracking. All settings, keys, and preferences stay on your device.
-
-## Un-bypassable
-
-Using shortcuts, can prevent bypassing. Either unlock via
-a Hardware blocker or reset your phone to un-dumbify your phone.
-
-## Complete Granular Control
-
-Feature packed so you can do what works best for you.
+Normal works offline. Your keys, groups, and schedules stay on your device. There are no accounts, analytics, or trackers. All features are free, with no subscription required.
 
 ## Contributing
 
-See [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get started, and [docs/blocking-rules.md](docs/blocking-rules.md) and [docs/design-rules.md](docs/design-rules.md) for expected behavior and UI conventions.
+Normal uses SwiftUI, SwiftData, and Apple's Screen Time APIs. It has no third-party dependencies.
+
+Start with the [contributing guide](.github/CONTRIBUTING.md). Every pull request needs an issue. See the [build and test instructions](AGENTS.md#build-and-test), [blocking rules](docs/blocking-rules.md), and [design rules](docs/design-rules.md).
+
+[MIT license](LICENSE)

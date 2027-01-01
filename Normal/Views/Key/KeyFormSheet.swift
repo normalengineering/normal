@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct CapturedLocation: Equatable {
@@ -10,11 +9,11 @@ struct CapturedLocation: Equatable {
 
 struct KeyFormSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(QRService.self) private var qrService
+    @EditAccess private var editState: EditProtectionState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let existing: Key?
     var groupID: UUID?
@@ -30,13 +29,14 @@ struct KeyFormSheet: View {
     @State private var showDeleteConfirmation = false
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
+    @State private var didSave = false
 
     private var isNew: Bool {
         existing == nil
     }
 
     private var isReadOnly: Bool {
-        !isNew && screenTimeService.activeShieldCount() > 0
+        !isNew && editState.isBlocked
     }
 
     private var isLastKey: Bool {
@@ -65,6 +65,7 @@ struct KeyFormSheet: View {
     }
 
     init(existing: Key? = nil, groupID: UUID? = nil) {
+        _editState = EditAccess(addingGlobalKey: existing == nil && groupID == nil)
         self.existing = existing
         self.groupID = groupID
         _name = State(initialValue: existing?.name ?? "")
@@ -132,18 +133,11 @@ struct KeyFormSheet: View {
                             .accessibilityIdentifier("key.deleteButton")
                         }
                     }
-
-                    if isReadOnly {
-                        Section {
-                        } footer: {
-                            Text(BlockedMessage.keys)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        }
-                    }
                 }
             }
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
+            .editProtectionBar(didSave ? .open : editState, unblockAllMessage: BlockedMessage.keys)
             .toolbar {
                 if isReadOnly {
                     ToolbarItem(placement: .confirmationAction) {
@@ -157,7 +151,7 @@ struct KeyFormSheet: View {
                         Button(isNew ? "Save" : "Update", action: save)
                             .fontWeight(.semibold)
                             .accessibilityIdentifier("key.saveButton")
-                            .disabled(!canSave)
+                            .disabled(!canSave || editState.isBlocked)
                     }
                 }
             }
@@ -194,7 +188,7 @@ struct KeyFormSheet: View {
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text("At least one key must exist. Add another key before deleting this one.")
+                Text("Keep a global key that works on this device. Add another key before deleting this one.")
             }
             .alert("Can't Change Key Type", isPresented: $showKeyTypeLockedAlert) {
                 Button("OK", role: .cancel) {}
@@ -202,9 +196,14 @@ struct KeyFormSheet: View {
                 Text("Keys cannot be re-assigned once created. Please create a new key instead and delete this one.")
             }
         }
+        .editUnblockHost()
     }
 
     private func attemptDelete() {
+        guard !editState.isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         if isLastKey {
             showLastKeyAlert = true
         } else {
@@ -213,15 +212,25 @@ struct KeyFormSheet: View {
     }
 
     private func deleteKey() {
-        guard let existing, keys.count > 1 else { return }
-        modelContext.delete(existing)
+        guard let existing else { return }
+        guard !editState.isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
+        guard Key.canDelete(existing, in: keys) else { return }
+        $keys.delete(existing)
         dismiss()
     }
 
     private func save() {
+        guard !editState.isBlocked else {
+            screenTimeService.notifyUpdate()
+            return
+        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
+        didSave = true
         if let existing {
             existing.name = trimmed
         } else {
@@ -230,7 +239,7 @@ struct KeyFormSheet: View {
             switch keyType {
             case .nfc, .qr:
                 guard let rawValue = scannedKeyId else { return }
-                modelContext.insert(
+                $keys.insert(
                     Key(
                         name: trimmed,
                         type: keyType,
@@ -241,7 +250,7 @@ struct KeyFormSheet: View {
                     ))
             case .location:
                 guard let captured = capturedLocation else { return }
-                modelContext.insert(
+                $keys.insert(
                     Key(
                         name: trimmed,
                         latitude: captured.latitude,

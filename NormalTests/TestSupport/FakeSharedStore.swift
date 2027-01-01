@@ -3,6 +3,8 @@ import Foundation
 @testable import Normal
 
 final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
+    static let testLockURL = URL.temporaryDirectory.appending(path: "test-shields.lock")
+    var lockURL: URL? = testLockURL
     var timedUnblocks: [TimedUnblockDTO] = []
     var schedules: [ScheduleDTO] = []
     var scheduleOverrideActive = false
@@ -15,30 +17,25 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
     var usageRegistration: String?
     var manualBlockState: ManualBlockState?
     private(set) var manualBlockStateSaveCount = 0
+    var widgetBlockStatuses: [String: WidgetBlockStatus] = [:]
+    var widgetGroupSelections: [WidgetGroupSelectionDTO] = []
 
-    func loadTimedUnblocks() -> [TimedUnblockDTO] {
+    func loadStoredTimedUnblocks() -> [TimedUnblockDTO] {
         timedUnblocks
     }
 
+    var didSaveTimedUnblocks: (([TimedUnblockDTO]) -> Void)?
+
     func saveTimedUnblocks(_ unblocks: [TimedUnblockDTO]) {
         timedUnblocks = unblocks
+        didSaveTimedUnblocks?(unblocks)
     }
 
-    func upsertTimedUnblock(_ unblock: TimedUnblockDTO) {
-        timedUnblocks.removeAll { $0.id == unblock.id }
-        timedUnblocks.append(unblock)
-    }
-
-    func removeTimedUnblock(id: String) {
-        timedUnblocks.removeAll { $0.id == id }
-    }
-
-    func findTimedUnblock(activityName: String) -> TimedUnblockDTO? {
-        timedUnblocks.first { $0.activityName == activityName }
-    }
+    var didSaveSchedules: (() -> Void)?
 
     func saveSchedules(_ dtos: [ScheduleDTO]) {
         schedules = dtos
+        didSaveSchedules?()
     }
 
     func loadSchedules() -> [ScheduleDTO] {
@@ -130,12 +127,37 @@ final class FakeSharedStore: SharedStoreProviding, @unchecked Sendable {
         usageLimitConfig
     }
 
+    var didSaveManualBlockState: ((ManualBlockState) -> Void)?
+
     func saveManualBlockState(_ state: ManualBlockState) {
         manualBlockState = state
         manualBlockStateSaveCount += 1
+        didSaveManualBlockState?(state)
     }
 
     func loadManualBlockState() -> ManualBlockState? {
         manualBlockState
+    }
+
+    func loadWidgetBlockStatuses() -> [String: WidgetBlockStatus] {
+        widgetBlockStatuses
+    }
+
+    func saveWidgetBlockStatuses(_ statuses: [String: WidgetBlockStatus]) {
+        widgetBlockStatuses = statuses
+    }
+
+    func loadWidgetGroupSelections() -> [WidgetGroupSelectionDTO] {
+        widgetGroupSelections
+    }
+
+    func saveWidgetGroupSelections(_ selections: [WidgetGroupSelectionDTO]) {
+        widgetGroupSelections = selections
+    }
+}
+
+extension SharedStore {
+    init(defaults: UserDefaults) {
+        self.init(defaults: defaults, lockURL: FakeSharedStore.testLockURL)
     }
 }

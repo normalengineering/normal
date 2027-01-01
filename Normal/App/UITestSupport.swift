@@ -1,6 +1,7 @@
 import FamilyControls
 import Foundation
 import ManagedSettings
+import notify
 
 enum UITestSupport {
     private static let arguments = ProcessInfo.processInfo.arguments
@@ -21,6 +22,8 @@ enum UITestSupport {
 
     static let customDomains = arguments.contains("-uiTestCustomDomains")
 
+    static let hiddenWebsite = arguments.contains("-uiTestHiddenWebsite")
+
     static let crowdedSelections = arguments.contains("-uiTestCrowdedSelections")
 
     static let seedUsageLimit = arguments.contains("-uiTestSeedUsageLimit")
@@ -35,6 +38,8 @@ enum UITestSupport {
     ]
 
     static let websitesOnly = arguments.contains("-uiTestWebsitesOnly")
+
+    static let emptySelection = arguments.contains("-uiTestEmptySelection")
 
     static let timedUnblockFails = arguments.contains("-uiTestTimedUnblockFails")
 
@@ -58,15 +63,48 @@ enum UITestSupport {
 
     static let defaultDurationSeconds: Int? = value(after: "-uiTestDefaultDuration").flatMap(Int.init)
 
+    static let editProtectionMode: EditProtectionMode? = value(after: "-uiTestEditProtection")
+        .flatMap(EditProtectionMode.init(rawValue:))
+
     static let stubScanValue = "UITEST-SCAN-VALUE"
 
     static let mainSelection = selection(apps: websitesOnly ? [] : [1, 2, 3])
+    static let savedSelection = arguments.contains("-uiTestReplacedSelection") ? selection(apps: [4]) : mainSelection
+
+    static let savedDomains = hiddenWebsite ? ["news.com"] : (crowdedSelections ? crowdedDomains : [])
 
     static let mainCustomDomains = websitesOnly ? ["example.com"] : (crowdedSelections ? crowdedDomains : [])
 
     static let usageLimitSelection = selection(apps: [1, 2, 3, 4, 5, 6, 7, 8])
 
     static let groupSelection = selection(apps: [1])
+
+    static var lockURL: URL {
+        guard let request = value(after: "-uiTestRestoreStorage") else {
+            return URL.temporaryDirectory.appending(path: "uitest-shields.lock")
+        }
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        var token: Int32 = 0
+        notify_register_dispatch(request, &token, .main) { token in
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            notify_cancel(token)
+        }
+        return directory.appending(path: "shields.lock")
+    }
+
+    static func preparePendingBlock(in store: SharedStore) {
+        guard let name = value(after: "-uiTestPendingBlock") else { return }
+        var token: Int32 = 0
+        notify_register_dispatch(name, &token, .main) { token in
+            MainActor.assumeIsolated {
+                var state = ManualBlockState()
+                state.blockAll(savedSelection, customDomains: mainCustomDomains, at: .now)
+                store.saveManualBlockState(state)
+                notify_cancel(token)
+                notify_post(name + ".ready")
+            }
+        }
+    }
 
     private static func selection(apps: [UInt8]) -> FamilyActivitySelection {
         var selection = FamilyActivitySelection()

@@ -113,9 +113,9 @@ struct WidgetSharedStoreTests {
     }
 
     @Test func blockStatusRoundTrips() {
-        let (store, _) = makeStore()
+        let (store, defaults) = makeStore()
         let id = UUID()
-        store.saveBlockStatuses([id.uuidString: WidgetBlockStatus.unblocked.rawValue])
+        SharedStore(defaults: defaults).saveWidgetBlockStatuses([id.uuidString: .unblocked])
         #expect(store.blockStatus(forGroupId: id) == .unblocked)
     }
 
@@ -125,16 +125,16 @@ struct WidgetSharedStoreTests {
     }
 
     @Test func groupStateUnblockedFromMirroredShieldState() {
-        let (store, _) = makeStore()
+        let (store, defaults) = makeStore()
         let id = UUID()
-        store.saveBlockStatuses([id.uuidString: WidgetBlockStatus.unblocked.rawValue])
+        SharedStore(defaults: defaults).saveWidgetBlockStatuses([id.uuidString: .unblocked])
         #expect(store.groupState(forGroupId: id) == .unblocked(until: nil))
     }
 
     @Test func groupStateBlockedFromMirroredShieldState() {
-        let (store, _) = makeStore()
+        let (store, defaults) = makeStore()
         let id = UUID()
-        store.saveBlockStatuses([id.uuidString: WidgetBlockStatus.blocked.rawValue])
+        SharedStore(defaults: defaults).saveWidgetBlockStatuses([id.uuidString: .blocked])
         #expect(store.groupState(forGroupId: id) == .blocked)
     }
 
@@ -142,7 +142,7 @@ struct WidgetSharedStoreTests {
         let (store, defaults) = makeStore()
         let id = UUID()
         let end = Date.now.addingTimeInterval(.hours(1))
-        store.saveBlockStatuses([id.uuidString: WidgetBlockStatus.unblocked.rawValue])
+        SharedStore(defaults: defaults).saveWidgetBlockStatuses([id.uuidString: .unblocked])
         try writeGroupUnblock(into: defaults, groupID: id, endDate: end)
         #expect(store.groupState(forGroupId: id).countdownEnd != nil)
         #expect(store.groupState(forGroupId: id).isUnblocked)
@@ -151,7 +151,7 @@ struct WidgetSharedStoreTests {
     @Test func groupStateExpiredTimedUnblockReadsAsBlockedDespiteStaleMirror() throws {
         let (store, defaults) = makeStore()
         let id = UUID()
-        store.saveBlockStatuses([id.uuidString: WidgetBlockStatus.unblocked.rawValue])
+        SharedStore(defaults: defaults).saveWidgetBlockStatuses([id.uuidString: .unblocked])
         try writeGroupUnblock(into: defaults, groupID: id, endDate: .now.addingTimeInterval(-.minutes(1)))
         #expect(store.groupState(forGroupId: id) == .blocked)
     }

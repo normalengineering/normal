@@ -16,7 +16,7 @@ struct AppBlockIntentPerformerTests {
 
     init() throws {
         container = try InMemoryModelContainer.make()
-        timedUnblock = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpiration: {})
+        timedUnblock = TimedUnblockService(activityCenter: activity, sharedStore: store, onExpirationAt: { _ in true })
         performer = AppBlockIntentPerformer(
             container: container,
             screenTimeService: screenTime,
@@ -123,8 +123,35 @@ struct AppBlockIntentPerformerTests {
 
     // MARK: - blockGroup
 
-    @Test func blockGroupResolvesGroupById() throws {
+    @Test func aStaleGroupCannotCancelAnExistingBreakThroughAShortcut() throws {
         try seed()
+        let group = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]), customDomains: ["example.com"])
+        context.insert(group)
+        try context.save()
+        try timedUnblock.startGroup(
+            duration: .fifteenMinutes, groupId: group.id, selection: group.selection, screenTimeService: screenTime
+        )
+
+        #expect(throws: BlockIntentError.groupNeedsUpdate) {
+            try performer.blockGroup(id: group.id)
+        }
+        #expect(timedUnblock.isGroupUnblockActive(groupId: group.id))
+    }
+
+    @Test func websiteOnlyGroupCannotReportSuccessWhenWebsitesAreOff() throws {
+        let settings = try seed()
+        settings.enableCustomDomains = false
+        let group = AppGroup(name: "News", selection: FamilyActivitySelection(), customDomains: ["example.com"])
+        context.insert(group)
+        try context.save()
+
+        #expect(throws: BlockIntentError.websitesDisabled) {
+            try performer.blockGroup(id: group.id)
+        }
+    }
+
+    @Test func blockGroupResolvesGroupById() throws {
+        try seed(mainDomains: ["x.com"])
         let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["x.com"])
         context.insert(group)
         context.insert(AppGroup(name: "Games", selection: FamilyActivitySelection()))
@@ -137,22 +164,11 @@ struct AppBlockIntentPerformerTests {
         #expect(screenTime.blockCustomDomains == ["x.com"])
     }
 
-    @Test func blockGroupAcceptsItsOwnKey() throws {
+    @Test func blockGroupRequiresGlobalKeyEvenWithItsOwnKey() throws {
         try seed(globalKey: false)
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["example.com"])
         context.insert(group)
         context.insert(Key(name: "group", type: .qr, rawValue: "a", groupID: group.id))
-        try context.save()
-
-        #expect(try performer.blockGroup(id: group.id) == BlockOutcome(name: "Social", wasAlreadyBlocked: false))
-        #expect(screenTime.blockCalled)
-    }
-
-    @Test func blockGroupRejectsAnotherGroupsKey() throws {
-        try seed(globalKey: false)
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
-        context.insert(group)
-        context.insert(Key(name: "other", type: .qr, rawValue: "a", groupID: UUID()))
         try context.save()
 
         #expect(throws: BlockIntentError.noGlobalKey) {
@@ -172,13 +188,14 @@ struct AppBlockIntentPerformerTests {
 
     @Test func blockGroupEndsTimedUnblock() throws {
         try seed()
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["example.com"])
         context.insert(group)
         try context.save()
         try timedUnblock.startGroup(
             duration: .fifteenMinutes,
             groupId: group.id,
             selection: group.selection,
+            customDomains: group.customDomains,
             screenTimeService: screenTime
         )
         screenTime.stubBlockStatus = .all
@@ -191,7 +208,7 @@ struct AppBlockIntentPerformerTests {
 
     @Test func blockGroupReportsAlreadyBlocked() throws {
         try seed()
-        let group = AppGroup(name: "Social", selection: FamilyActivitySelection())
+        let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["example.com"])
         context.insert(group)
         try context.save()
         screenTime.stubBlockStatus = .all
@@ -199,5 +216,46 @@ struct AppBlockIntentPerformerTests {
         let outcome = try performer.blockGroup(id: group.id)
 
         #expect(outcome.wasAlreadyBlocked)
+    }
+
+    @Test func blockAllThrowsAndPreservesActiveTimerWhenLockUnavailable() throws {
+        try seed()
+        try timedUnblock.startMain(
+            duration: .fifteenMinutes,
+            selection: FamilyActivitySelection(),
+            screenTimeService: screenTime
+        )
+        store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockIntentError.blockFailed) {
+            try performer.blockAll()
+        }
+        #expect(timedUnblock.isMainUnblockActive)
+        #expect(store.timedUnblocks.count == 1)
+    }
+
+    @Test func blockGroupThrowsAndPreservesActiveTimerWhenLockUnavailable() throws {
+        try seed()
+        let group = AppGroup(name: "Social", selection: FamilyActivitySelection(), customDomains: ["example.com"])
+        context.insert(group)
+        try context.save()
+        try timedUnblock.startGroup(
+            duration: .fifteenMinutes,
+            groupId: group.id,
+            selection: group.selection,
+            customDomains: group.customDomains,
+            screenTimeService: screenTime
+        )
+        store.lockURL = FileManager.default.temporaryDirectory
+            .appending(path: "missing-\(UUID().uuidString)")
+            .appending(path: "shields.lock")
+
+        #expect(throws: BlockIntentError.blockFailed) {
+            try performer.blockGroup(id: group.id)
+        }
+        #expect(timedUnblock.isGroupUnblockActive(groupId: group.id))
+        #expect(store.timedUnblocks.count == 1)
     }
 }

@@ -6,7 +6,7 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
     private let intents: IntentContext
     private let unlockInbox: UnlockRequestInbox
     private let locationVerifier: BackgroundLocationVerifier
-    private let syncsExternalSurfaces: Bool
+    private let reloadTimelines: (@MainActor () -> Void)?
     private let logger = Logger(subsystem: "com.normalengineering.normal", category: "Intents")
 
     init(
@@ -15,7 +15,7 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
         timedUnblockService: TimedUnblockService,
         unlockInbox: UnlockRequestInbox,
         locationVerifier: BackgroundLocationVerifier,
-        syncsExternalSurfaces: Bool = true
+        reloadTimelines: (@MainActor () -> Void)? = { WidgetSync.reloadTimelines() }
     ) {
         intents = IntentContext(
             container: container,
@@ -24,7 +24,7 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
         )
         self.unlockInbox = unlockInbox
         self.locationVerifier = locationVerifier
-        self.syncsExternalSurfaces = syncsExternalSurfaces
+        self.reloadTimelines = reloadTimelines
     }
 
     convenience init(container: ModelContainer, services: AppServices) {
@@ -105,7 +105,13 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
 
     private func readiness(for request: UnblockRequest) throws -> Readiness {
         let settings = try intents.validatedSettings(requiringKey: false)
-        intents.timedUnblockService.refresh(screenTimeService: intents.screenTimeService)
+        let store = intents.timedUnblockService.sharedStore
+        let widgetBefore = store.widgetTimelineState
+        let ready = intents.timedUnblockService.refresh(screenTimeService: intents.screenTimeService)
+        if widgetBefore != store.widgetTimelineState {
+            reloadTimelines?()
+        }
+        guard ready else { throw UnblockIntentError.unblockFailed }
         let target = try intents.target(groupID: request.groupID, settings: settings)
         let status = intents.screenTimeService.blockStatus(of: target, settings: settings)
         guard target.canUnblock(status: status, timedUnblockService: intents.timedUnblockService) else {
@@ -127,8 +133,8 @@ final class AppUnblockIntentPerformer: UnblockIntentPerforming {
             logger.error("Unblock intent failed to start: \(error.localizedDescription, privacy: .public)")
             throw UnblockIntentError.unblockFailed
         }
-        if syncsExternalSurfaces {
-            intents.syncExternalSurfaces(settings: settings)
+        if let reloadTimelines {
+            intents.syncExternalSurfaces(settings: settings, reloadTimelines: reloadTimelines)
         }
         return .unblocked(name: grant.target.name, length: length)
     }

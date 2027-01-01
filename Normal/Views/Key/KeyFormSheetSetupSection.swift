@@ -1,10 +1,9 @@
-import SwiftData
 import SwiftUI
 
 struct KeyFormSheetSetupSection: View {
     @Environment(NFCService.self) private var nfcService
     @Environment(QRService.self) private var qrService
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     @Binding var keyType: KeyType
     @Binding var scannedKeyId: String?

@@ -1,16 +1,12 @@
-import SwiftData
 import SwiftUI
 
 struct GroupKeyRow: View {
-    @Environment(\.modelContext) private var modelContext
+    @EditableKeys private var keys
+    @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     let key: Key
 
     @State private var isEditing = false
-
-    private var isBlocked: Bool {
-        screenTimeService.activeShieldCount() > 0
-    }
 
     var body: some View {
         Button {
@@ -33,9 +29,15 @@ struct GroupKeyRow: View {
         }
         .buttonStyle(.plain)
         .editDeleteContextMenu(
-            isDisabled: isBlocked,
+            isDisabled: editState.isBlocked,
             onEdit: { isEditing = true },
-            onDelete: { modelContext.delete(key) }
+            onDelete: {
+                guard !editState.isBlocked else {
+                    screenTimeService.notifyUpdate()
+                    return
+                }
+                $keys.delete(key)
+            }
         )
         .sheet(isPresented: $isEditing) {
             KeyFormSheet(existing: key)
