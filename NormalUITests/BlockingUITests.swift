@@ -636,7 +636,8 @@ final class BlockingUITests: XCTestCase {
 
         let website = app.buttons["customDomains.delete.apple.com"]
         require(website, "The seeded website should be listed")
-        website.tap()
+        app.cells.containing(.button, identifier: website.identifier).firstMatch.swipeLeft()
+        app.buttons["Delete"].tap()
         require(app.alerts["Delete Website?"], "Normal should ask, because the schedule turns off")
         app.alerts.buttons["Cancel"].tap()
 
