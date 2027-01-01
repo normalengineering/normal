@@ -188,11 +188,21 @@ struct ScheduleCardView: View {
     }
 
     private var enabledToggle: some View {
-        Toggle("", isOn: enabledBinding)
-            .labelsHidden()
-            .tint(.accentColor)
+        confirmingToggle
             .disabled(isLocked)
             .accessibilityIdentifier("schedule.enabledToggle")
+    }
+
+    @ViewBuilder
+    private var confirmingToggle: some View {
+        let toggle = Toggle("", isOn: enabledBinding)
+            .labelsHidden()
+            .tint(.accentColor)
+        if #available(iOS 18.0, *) {
+            toggle
+        } else {
+            toggle.onTapGesture { showToggleConfirmation = true }
+        }
     }
 
     private var timingRow: some View {
