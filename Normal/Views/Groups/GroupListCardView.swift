@@ -19,7 +19,7 @@ struct GroupListCardView: View {
     @Binding var pendingGroupID: UUID?
     @Binding var durationGrant: UnblockGrant?
     @Binding var unblockAlert: UnblockAlert?
-    @Binding var editingGroup: AppGroup?
+    @Binding var editingGroupID: UUID?
     @Binding var failedRepair: FailedSelectionRepair?
 
     @State private var repair: SelectionDraft?
@@ -131,7 +131,7 @@ struct GroupListCardView: View {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
-            editingGroup = appGroup
+            editingGroupID = appGroup.id
         }
     }
 
