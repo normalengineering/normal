@@ -140,20 +140,14 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: baseline.date)
     }
 
-    mutating func restoreBaseline(from original: Self, removingRebuiltBlocksFor tokens: Set<Token>) {
-        baseline = original.baseline
-        entries = entries.filter { token, entry in
-            !entry.isBlocked || !tokens.contains(token)
-        }
-    }
-
-    mutating func unblockAll(at date: Date, matching original: Self) {
-        if baseline == original.baseline {
+    mutating func unblockAll(at date: Date, matching original: Self, rebuilt: Set<Token>?) {
+        if rebuilt != nil || baseline == original.baseline {
             baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: false)
-        }
-        entries = entries.filter { token, entry in
-            let saved = original.entries[token]
-            return saved?.date != entry.date || saved?.isBlocked != entry.isBlocked
+            entries = entries.filter { token, entry in
+                if let rebuilt { return !entry.isBlocked || !rebuilt.contains(token) }
+                let saved = original.entries[token]
+                return saved?.date != entry.date || saved?.isBlocked != entry.isBlocked
+            }
         }
         discardScheduleEntries { token, entry in
             original.scheduleEntries[entry.scheduleID]?[token] == entry
@@ -264,13 +258,13 @@ nonisolated struct ManualBlockState: Codable, Equatable {
         blockAll(FamilyActivitySelection(), customDomains: [], at: date)
     }
 
-    mutating func unblockAll(at date: Date, matching original: Self) {
+    mutating func unblockAll(at date: Date, matching original: Self, rebuilt: GroupItems?) {
         groupBlocks = groupBlocks?.filter { original.groupBlocks?[$0.key] != $0.value }
         if groupBlocks?.isEmpty == true { groupBlocks = nil }
-        applications.unblockAll(at: date, matching: original.applications)
-        webDomains.unblockAll(at: date, matching: original.webDomains)
-        categories.unblockAll(at: date, matching: original.categories)
-        customDomains.unblockAll(at: date, matching: original.customDomains)
+        applications.unblockAll(at: date, matching: original.applications, rebuilt: rebuilt?.selection.applicationTokens)
+        webDomains.unblockAll(at: date, matching: original.webDomains, rebuilt: rebuilt?.selection.webDomainTokens)
+        categories.unblockAll(at: date, matching: original.categories, rebuilt: rebuilt?.selection.categoryTokens)
+        customDomains.unblockAll(at: date, matching: original.customDomains, rebuilt: rebuilt?.domains)
     }
 
     mutating func block(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {

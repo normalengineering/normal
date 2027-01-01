@@ -1256,11 +1256,21 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func replayingAVerifiedEditKeepsALaterGroupBlockAndOnlyStopsTheOldMonitor(replaced: Bool) throws {
+    enum LaterGroupAction: CaseIterable {
+        case block, replacementBreak, replacementThenHistoryLoss
+    }
+
+    @Test(arguments: LaterGroupAction.allCases)
+    func replayingAVerifiedEditKeepsALaterGroupBlockAndOnlyStopsTheOldMonitor(_ action: LaterGroupAction) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let group = h.group([2])
-        h.blockGroup(group)
+        let replaced = action != .block
+        if action == .replacementThenHistoryLoss {
+            h.shields.apply(ShieldPlan(applications: h.apps(2)))
+            h.wake(at: h.at(8))
+        } else {
+            h.blockGroup(group)
+        }
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 5))
@@ -1271,7 +1281,7 @@ struct InterruptedEditTests {
             h.passTime(to: h.at(9, 15))
             try h.unblockGroupTimed(group, .fifteenMinutes)
         }
-        next.store.manualBlockState = h.store.manualBlockState
+        next.store.manualBlockState = action == .replacementThenHistoryLoss ? nil : h.store.manualBlockState
         next.store.timedUnblocks = h.store.timedUnblocks
         next.passTime(to: h.at(9, 15))
 
