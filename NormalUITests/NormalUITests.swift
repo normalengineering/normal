@@ -421,6 +421,27 @@ final class NormalUITests: XCTestCase {
         update.tap()
     }
 
+    func testFAQQuestionsTellVoiceOverWhetherTheyAreOpen() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding"])
+        app.buttons["nav.settings"].tap()
+        let faqTab = app.tabBars.buttons["FAQ"]
+        require(faqTab, "Settings should have an FAQ tab")
+        faqTab.tap()
+        let question = app.buttons["Is Normal really free?"]
+        let answer = app.staticTexts["Yes, it shouldn't cost anything to use your phone less."]
+        require(question, "The FAQ should list the question")
+        XCTAssertEqual(question.value as? String, "Collapsed")
+        XCTAssertFalse(answer.exists, "VoiceOver should not reach a hidden answer")
+
+        question.tap()
+        require(answer, "The answer should appear")
+        XCTAssertEqual(question.value as? String, "Expanded")
+
+        question.tap()
+        XCTAssertTrue(answer.waitForNonExistence(timeout: timeout), "The answer should be hidden again")
+        XCTAssertEqual(question.value as? String, "Collapsed")
+    }
+
     @MainActor
     func testFAQAnswersAreNotCutOff() throws {
         try requireFAQIsNotCutOff([])

@@ -27,6 +27,7 @@ struct ExpandableSection<Content: View>: View {
                 .contentShape(Rectangle())
             }
             .accessibilityIdentifier("expandableSection")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             .buttonStyle(.plain)
 
             content
