@@ -13,6 +13,7 @@ struct AppSelectView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var appGroups: [AppGroup]
     @Query private var schedules: [BlockSchedule]
+    @Query private var usageLimits: [UsageLimit]
     @Query private var allSettings: [Settings]
 
     @State private var warning: SelectionChangeWarning?
@@ -69,7 +70,9 @@ struct AppSelectView: View {
     }
 
     private var selectionChangeWarning: SelectionChangeWarning? {
-        if verified { return .unblockOnSave }
+        if verified {
+            return .unblockOnSave(hasGroups: !appGroups.isEmpty, hasSchedules: !schedules.isEmpty, hasLimits: !usageLimits.isEmpty)
+        }
         return SelectionChangeWarning(hasGroups: !appGroups.isEmpty, hasSchedules: !schedules.isEmpty)
     }
 
@@ -123,7 +126,7 @@ struct AppSelectView: View {
             ) { notice in
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
-                    presentPicker(unblockOnSave: notice == .unblockOnSave)
+                    presentPicker(unblockOnSave: notice.unblocksOnSave)
                 }
             } message: { notice in
                 Text(notice.message)
@@ -151,7 +154,7 @@ struct AppSelectView: View {
                 presentPicker(unblockOnSave: false)
                 return
             }
-            guard editor.canOpenPicker(unblockOnSave: notice == .unblockOnSave) else {
+            guard editor.canOpenPicker(unblockOnSave: notice.unblocksOnSave) else {
                 unblockAlert = .updateFailed
                 return
             }
@@ -220,7 +223,7 @@ private struct AppSelectionPicker: View {
 }
 
 enum SelectionChangeWarning: Equatable {
-    case unblockOnSave
+    case unblockOnSave(hasGroups: Bool, hasSchedules: Bool, hasLimits: Bool)
     case groups
     case schedules
     case groupsAndSchedules
@@ -234,25 +237,47 @@ enum SelectionChangeWarning: Equatable {
         }
     }
 
+    var unblocksOnSave: Bool {
+        if case .unblockOnSave = self { return true }
+        return false
+    }
+
     var title: LocalizedStringKey {
         switch self {
-        case .unblockOnSave: "Saving will unblock all apps"
+        case .unblockOnSave: "Update selected apps?"
         case .groups: "Selection may affect existing groups"
         case .schedules: "Selection may affect existing schedules"
         case .groupsAndSchedules: "Selection may affect existing groups and schedules"
         }
     }
 
-    var message: LocalizedStringKey {
+    var message: String {
         switch self {
-        case .unblockOnSave:
-            "Saving also unblocks websites and ends all breaks. iOS may change how it identifies your apps. Affected schedules turn off. You may need to select apps again in groups and schedules. Max Daily Limits still apply."
+        case .unblockOnSave(let hasGroups, let hasSchedules, let hasLimits):
+            var sentences = [String(localized: "Saving changes will unblock all apps and websites and end all breaks.")]
+            switch (hasGroups, hasSchedules) {
+            case (true, true): sentences.append(String(localized: "Groups and schedules may need updating."))
+            case (true, false): sentences.append(String(localized: "Groups may need updating."))
+            case (false, true): sentences.append(String(localized: "Schedules may need updating."))
+            case (false, false): break
+            }
+            if hasLimits { sentences.append(String(localized: "Max Daily Limits still apply.")) }
+            return sentences.joined(separator: " ")
         case .groups:
-            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
+            )
         case .schedules:
-            "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
+            )
         case .groupsAndSchedules:
-            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
+            )
         }
     }
 }

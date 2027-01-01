@@ -223,7 +223,8 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertFalse(update.isEnabled)
         unblockEditing(app)
         update.tap()
-        let warning = visible(app.alerts["Saving will unblock all apps"])
+        let warning = visible(app.alerts["Update selected apps?"])
+        visible(warning.staticTexts["Saving changes will unblock all apps and websites and end all breaks."])
         warning.buttons["Continue"].tap()
         let picker = app.navigationBars["App Select"]
         XCTAssertFalse(visible(picker.buttons["Save"]).isEnabled)
@@ -233,7 +234,7 @@ final class EditProtectionUITests: XCTestCase {
     }
 
     func testStartingABlockDuringATimedEditSessionOnlyAllowsTheMainPicker() {
-        let app = launch(["-uiTestSeedSchedule"])
+        let app = launch(["-uiTestSeedSchedule", "-uiTestSeedUsageLimit"])
         app.mainTab("Keys").tap()
         XCTAssertFalse(visible(app.buttons["keys.addButton"]).isEnabled)
         unblockEditing(app)
@@ -241,7 +242,10 @@ final class EditProtectionUITests: XCTestCase {
         blockAll(app)
         app.mainTab("App Select").tap()
         visible(app.buttons["Update Selected Apps"]).tap()
-        let warning = visible(app.alerts["Saving will unblock all apps"])
+        let warning = visible(app.alerts["Update selected apps?"])
+        let message = warning.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(message.contains("Schedules may need updating."))
+        XCTAssertTrue(message.contains("Max Daily Limits still apply."))
         warning.buttons["Cancel"].tap()
         app.mainTab("Schedules").tap()
         XCTAssertFalse(visible(app.switches["schedule.enabledToggle"]).isEnabled)
