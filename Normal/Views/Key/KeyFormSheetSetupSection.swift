@@ -108,6 +108,7 @@ struct KeyFormSheetSetupSection: View {
         HStack(alignment: .top, spacing: DS.Spacing.sm) {
             Image(systemName: "info.circle.fill")
                 .foregroundStyle(.blue)
+                .accessibilityHidden(true)
             Text(
                 "Normal checks a location key when you unblock. With Background Location on in Settings, a shortcut can check it without opening Normal. Your NFC and QR keys work from anywhere!"
             )
@@ -126,7 +127,9 @@ struct KeyFormSheetSetupSection: View {
                 Label(kind.label, systemImage: kind.icon)
                     .foregroundStyle(kind.zoneColor)
                 Spacer()
-                Image(systemName: "lock.fill").foregroundStyle(.tertiary)
+                Image(systemName: "lock.fill")
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
             .font(.subheadline.weight(.medium))
             Text(

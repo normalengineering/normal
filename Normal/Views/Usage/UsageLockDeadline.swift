@@ -29,6 +29,7 @@ struct UsageGraceCountdown: View {
     var body: some View {
         HStack(spacing: DS.Spacing.xs) {
             Image(systemName: "pencil")
+                .accessibilityHidden(true)
             Text("\(UsageLockDeadline.countdown(to: until, now: now)) left to adjust")
         }
         .font(.caption.weight(.medium))
