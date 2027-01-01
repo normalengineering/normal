@@ -10,15 +10,52 @@ struct PendingEdits {
         EditFile(url: directory.appending(path: "pending-schedule.plist"))
     }
 
+    var group: EditFile<GroupEdit> {
+        EditFile(url: directory.appending(path: "pending-group.plist"))
+    }
+
+    private func recoverGroup(
+        in store: any SharedStoreProviding, screenTime: any ScreenTimeProviding, at now: Date,
+        cancel: (UUID) -> Void
+    ) throws {
+        guard let edit = try group.read() else { return }
+        guard let matches = try? edit.matchesSavedGroup(in: container) else {
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+        if matches {
+            edit.apply(to: store, at: now, cancel: cancel)
+            guard screenTime.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
+            if let timer = edit.timer, timer.endDate <= now, store.findTimedUnblock(activityName: timer.activityName) == nil {
+                cancel(edit.id)
+            }
+        }
+        guard group.clear() else { throw ScheduleRegistrationError.storageUnavailable }
+    }
+
     var selection: EditFile<SelectionEdit> {
         EditFile(url: directory.appending(path: "pending-selection.plist"))
     }
 
     var hasPendingChanges: Bool {
-        get throws { try schedule.stagedData() != nil || selection.stagedData() != nil }
+        get throws { try group.stagedData() != nil || schedule.stagedData() != nil || selection.stagedData() != nil }
     }
 
-    func recoverSelection(
+    func recover(
+        screenTime: any ScreenTimeProviding, timers: TimedUnblockService, scheduleService: ScheduleService,
+        repairStaleSchedules: Bool = true, stopped: inout [String]
+    ) throws {
+        var groupActivity: String?
+        try recoverGroup(in: timers.sharedStore, screenTime: screenTime, at: timers.now) { id in
+            groupActivity = timers.clearStoredGroupTimer(groupId: id) ?? SharedConstants.groupTimedUnblockActivityName(for: id)
+        }
+        if let groupActivity { stopped.append(groupActivity) }
+        guard scheduleService.recoverPendingEdits(screenTimeService: screenTime, repairStaleSchedules: repairStaleSchedules) else {
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+        try recoverSelection(screenTime: screenTime, timers: timers, scheduleService: scheduleService, stopped: &stopped)
+    }
+
+    private func recoverSelection(
         screenTime: any ScreenTimeProviding, timers: TimedUnblockService, scheduleService: ScheduleService, stopped: inout [String]
     ) throws {
         guard let edit = try selection.read() else { return }

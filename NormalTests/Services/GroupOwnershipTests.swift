@@ -19,7 +19,7 @@ struct GroupOwnershipTests {
         }
 
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 3])
+        try h.editGroup(group, apps: [1, 3])
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(9, 30))
@@ -44,11 +44,11 @@ struct GroupOwnershipTests {
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 5))
-        try h.edit(group, apps: [2])
+        try h.editGroup(group, apps: [2])
         if !releaseFirst { try releaseOther() }
 
         #expect(!h.timedUnblock.isGroupUnblockActive(groupId: group.id))
-        try h.edit(group, apps: [3])
+        try h.editGroup(group, apps: [3])
         h.wake(at: h.at(9, 30))
         #expect(h.blocked.isEmpty)
     }
@@ -60,7 +60,7 @@ struct GroupOwnershipTests {
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 5))
-        try h.edit(group, apps: [], domains: ["www.example.com"])
+        try h.editGroup(group, apps: [], domains: ["www.example.com"])
         try #require(h.updateMain(apps: []))
         #expect(h.blockedDomains.isEmpty)
         #expect(h.store.loadWidgetBlockStatuses()[group.id.uuidString] == .unblocked)
@@ -86,7 +86,7 @@ struct GroupOwnershipTests {
         h.passTime(to: h.at(9, 5))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 2])
+        try h.editGroup(group, apps: [1, 2])
 
         h.wake(at: h.at(9, 35))
         #expect(h.blocked == h.apps(1, 2))
@@ -103,7 +103,7 @@ struct GroupOwnershipTests {
         h.passTime(to: h.at(9))
         try h.unblockAllTimed(.thirtyMinutes)
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 2])
+        try h.editGroup(group, apps: [1, 2])
 
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(3))
@@ -120,7 +120,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(first, .oneHour)
         try h.unblockGroupTimed(second, .thirtyMinutes)
         h.passTime(to: h.at(9, 10))
-        try h.edit(second, apps: [3])
+        try h.editGroup(second, apps: [3])
 
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(3))
@@ -140,7 +140,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(group, .thirtyMinutes)
         if switchedOffBeforeTheEdit { try h.toggle(schedule) }
         h.passTime(to: h.at(9, 5))
-        try h.edit(group, apps: [1, 2])
+        try h.editGroup(group, apps: [1, 2])
         h.passTime(to: h.at(9, 10))
         #expect(h.updateMain(apps: [1, 2]))
         #expect(h.blocked.isEmpty)
@@ -162,7 +162,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(group, .thirtyMinutes)
 
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 3])
+        try h.editGroup(group, apps: [1, 3])
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(9, 30))
@@ -182,7 +182,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(other, .thirtyMinutes)
 
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 3])
+        try h.editGroup(group, apps: [1, 3])
 
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(3))
@@ -207,7 +207,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(group, otherEndsFirst ? .oneHour : .thirtyMinutes)
         try h.unblockGroupTimed(other, otherEndsFirst ? .thirtyMinutes : .oneHour)
         h.passTime(to: h.at(9, 10))
-        try h.edit(group, apps: [1, 3])
+        try h.editGroup(group, apps: [1, 3])
         try context.save()
 
         h.passTime(to: h.at(9, 11))
@@ -240,7 +240,7 @@ struct GroupOwnershipTests {
         try h.unblockGroupTimed(group, .thirtyMinutes)
 
         h.passTime(to: h.at(9, 5))
-        try h.edit(group, apps: [3, 4])
+        try h.editGroup(group, apps: [3, 4])
         #expect(h.blocked.isEmpty)
 
         h.wake(at: h.at(9, 10))
@@ -249,21 +249,5 @@ struct GroupOwnershipTests {
         #expect(h.blocked.isEmpty)
         h.wake(at: h.at(9, 30))
         #expect(h.blocked == h.apps(3, 4))
-    }
-}
-
-extension BlockingHarness {
-    fileprivate func edit(_ group: AppGroup, apps: [UInt8], domains: [String] = []) throws {
-        let items = SelectionConstraint(
-            selection: TokenFixtures.selection(apps: apps), customDomains: domains, customDomainsEnabled: settings.enableCustomDomains)
-        try #require(
-            BlockActions.saveGroupSelection(
-                items,
-                for: group,
-                timedUnblockService: timedUnblock,
-                screenTimeService: screenTime,
-                hasEditAccess: { self.screenTime.activeShieldCount() == 0 }
-            )
-        )
     }
 }
