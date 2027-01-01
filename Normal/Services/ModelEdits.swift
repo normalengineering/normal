@@ -3,6 +3,7 @@ import SwiftData
 @MainActor
 struct ModelEdits {
     let context: ModelContext
+    var draft: DraftKeys?
     let screenTime: any ScreenTimeProviding
     let timers: TimedUnblockService
     let hasEditAccess: () -> Bool
@@ -24,7 +25,13 @@ struct ModelEdits {
             context.insert(key)
             return true
         }
-        return perform { context.insert(key) }
+        return perform {
+            if let draft {
+                draft.keys.append(key)
+            } else {
+                context.insert(key)
+            }
+        }
     }
 
     func rename(_ key: Key, to name: String) -> Bool {
@@ -33,7 +40,13 @@ struct ModelEdits {
 
     func delete(_ keys: [Key]) -> Bool {
         perform {
-            for key in keys { context.delete(key) }
+            for key in keys {
+                if let draft {
+                    draft.keys.removeAll { $0.id == key.id }
+                } else {
+                    context.delete(key)
+                }
+            }
         }
     }
 

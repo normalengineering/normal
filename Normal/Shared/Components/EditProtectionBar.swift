@@ -7,6 +7,7 @@ struct EditAccess: DynamicProperty {
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(EditSessionService.self) private var editSessionService
     @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Environment(DraftKeys.self) private var draft: DraftKeys?
     @Query private var allSettings: [Settings]
     @Query private var keys: [Key]
 
@@ -28,7 +29,7 @@ struct EditAccess: DynamicProperty {
 
     var projectedValue: ModelEdits {
         ModelEdits(
-            context: modelContext, screenTime: screenTimeService, timers: timedUnblockService,
+            context: modelContext, draft: draft, screenTime: screenTimeService, timers: timedUnblockService,
             hasEditAccess: { !wrappedValue.isBlocked }
         )
     }

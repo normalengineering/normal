@@ -56,7 +56,7 @@ struct GroupsView: View {
                         }
                         .disabled(!canAdd)
                         .sheet(isPresented: $isShowingSheet) {
-                            NewGroupSheet(container: modelContext.container)
+                            GroupFormSheet()
                         }
                     }
                 }
@@ -140,21 +140,7 @@ struct GroupsView: View {
     private func openSheet() {
         screenTimeService.ifAuthorized {
             guard canManage else { return }
-            try? modelContext.save()
             isShowingSheet = true
         }
-    }
-}
-
-private struct NewGroupSheet: View {
-    @State private var draft: ModelContext
-
-    init(container: ModelContainer) {
-        _draft = State(initialValue: ModelContext(container, isAutosaveEnabled: false))
-    }
-
-    var body: some View {
-        GroupFormSheet()
-            .modelContext(draft)
     }
 }

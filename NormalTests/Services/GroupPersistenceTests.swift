@@ -81,14 +81,12 @@ struct GroupPersistenceTests {
         let h = BlockingHarness()
         let groupID = UUID()
         let office = CLLocation(latitude: 41.88, longitude: -87.63)
-        let draft = ModelContext(container, isAutosaveEnabled: false)
         let keys = [
             Key(name: "Desk", type: .qr, rawValue: "CODE", scanKind: .barcode, groupID: groupID),
             Key(
                 name: "Office", latitude: office.coordinate.latitude, longitude: office.coordinate.longitude, radiusMeters: 50,
                 radiusKind: .block, sortIndex: 1, groupID: groupID),
         ]
-        for key in keys { draft.insert(key) }
 
         try database.reject(.insert, on: "ZAPPGROUP")
         #expect(!h.createGroup("Work", id: groupID, keys: keys, in: container))

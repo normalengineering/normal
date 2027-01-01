@@ -232,7 +232,7 @@ enum BlockActions {
         return true
     }
 
-    private static func playHaptic() {
+    static func playHaptic() {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 

@@ -1,6 +1,5 @@
 import CoreLocation
 import MapKit
-import SwiftData
 import SwiftUI
 
 struct LocationPickerSheet: View {
@@ -9,7 +8,7 @@ struct LocationPickerSheet: View {
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let kind: LocationRadiusKind
     var groupID: UUID?

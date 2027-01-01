@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct CapturedLocation: Equatable {
@@ -14,7 +13,7 @@ struct KeyFormSheet: View {
     @EditAccess private var editState: EditProtectionState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
-    @Query private var keys: [Key]
+    @EditableKeys private var keys
 
     let existing: Key?
     var groupID: UUID?
