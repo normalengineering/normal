@@ -128,15 +128,17 @@ struct GroupOwnershipTests {
         #expect(h.blocked == (alsoBlockedElsewhere ? h.apps(1, 2, 3) : h.apps(3)))
     }
 
-    @Test func aNewMemberFollowsTheGroupOnceTheScheduleThatReleasedItIsTurnedOff() throws {
+    @Test(arguments: [false, true])
+    func aNewMemberFollowsTheGroupOnceTheScheduleThatReleasedItIsOutOfSync(switchedOffBeforeTheEdit: Bool) throws {
         let h = BlockingHarness()
         let group = h.group([1])
         h.passTime(to: h.at(8, 10))
         h.blockGroup(group)
-        try h.addSchedule([2, 3], from: (8, 30), minutes: 15, block: false, timed: false)
+        let schedule = try h.addSchedule([2, 3], from: (8, 30), minutes: 15, block: false, timed: false)
         h.wake(at: h.at(8, 30))
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
+        if switchedOffBeforeTheEdit { try h.toggle(schedule) }
         h.passTime(to: h.at(9, 5))
         try h.editGroup(group, apps: [1, 2])
         h.passTime(to: h.at(9, 10))

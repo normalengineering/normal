@@ -16,6 +16,7 @@ struct GroupFormSheet: View {
 
     let existing: AppGroup?
 
+    @State private var draft: DraftKeys?
     @State private var groupID: UUID
     @State private var name: String
     @State private var selection: FamilyActivitySelection
@@ -28,7 +29,7 @@ struct GroupFormSheet: View {
     @State private var unblockAlert: UnblockAlert?
 
     private var groupKeys: [Key] {
-        allKeys.filter { $0.groupID == groupID }
+        draft?.keys ?? allKeys.filter { $0.groupID == groupID }
     }
 
     private var durations: [TimedUnblockDuration] {
@@ -36,7 +37,7 @@ struct GroupFormSheet: View {
     }
 
     private var groupKeyTypes: [KeyType] {
-        let keys = Key.scoped(allKeys, toGroup: groupID)
+        let keys = allKeys.filter(\.isGlobal) + groupKeys
         return KeyType.allCases.filter { type in keys.contains { $0.type == type } }
     }
 
@@ -79,6 +80,7 @@ struct GroupFormSheet: View {
 
     init(existing: AppGroup? = nil) {
         self.existing = existing
+        _draft = State(initialValue: existing == nil ? DraftKeys() : nil)
         _groupID = State(initialValue: existing?.id ?? UUID())
         _name = State(initialValue: existing?.name ?? "")
         _selection = State(initialValue: existing?.selection ?? FamilyActivitySelection())
@@ -174,6 +176,7 @@ struct GroupFormSheet: View {
         }
         .editUnblockHost()
         .unblockAlert($unblockAlert)
+        .environment(draft)
     }
 
     private var appsReadOnlyRow: some View {
@@ -188,8 +191,12 @@ struct GroupFormSheet: View {
         guard !editState.isBlocked else { return nil }
         return { offsets in
             guard !editState.isBlocked else { return }
-            for index in offsets {
-                modelContext.delete(groupKeys[index])
+            if let draft {
+                draft.keys.remove(atOffsets: offsets)
+            } else {
+                for index in offsets {
+                    modelContext.delete(groupKeys[index])
+                }
             }
         }
     }
