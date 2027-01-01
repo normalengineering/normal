@@ -34,7 +34,10 @@ struct KeyFormSheetSetupSection: View {
         .onChange(of: lockedKind, initial: true) { _, kind in
             if let kind { radiusKind = kind }
         }
-        .onChange(of: radiusKind) { _, _ in capturedLocation = nil }
+        .onChange(of: radiusKind) { _, _ in
+            capturedLocation = nil
+            showLocationPicker = false
+        }
 
         if keyType == .location {
             Section {
