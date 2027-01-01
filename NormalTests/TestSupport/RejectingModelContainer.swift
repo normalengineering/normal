@@ -31,7 +31,7 @@ struct RejectingModelContainer {
     }
 
     func waitForAutosave() async throws {
-        let context = ModelContext(container)
+        let context = ModelContext(container, isAutosaveEnabled: true)
         context.insert(Settings())
         while context.hasChanges { try await Task.sleep(for: .milliseconds(100)) }
     }

@@ -105,31 +105,31 @@ extension ManualBlockState {
                 !eligibility.unreleased($0, since: block.date).isEmpty
             }
             guard resumes else { return block.isEmpty ? nil : block }
-            added = unreleased(added, since: block.date)
+            added = unreleased(added, since: block.date, bySchedules: false)
             if let retained = block.added { added.formUnion(retained) }
             block.added = added.isEmpty ? nil : added
         }
         return block.isEmpty ? nil : block
     }
 
-    private func unreleased(_ items: GroupItems, since date: Date) -> GroupItems {
+    private func unreleased(_ items: GroupItems, since date: Date, bySchedules: Bool = true) -> GroupItems {
         var kept = items
-        kept.selection.applicationTokens = applications.unreleased(items.selection.applicationTokens, since: date)
-        kept.selection.webDomainTokens = webDomains.unreleased(items.selection.webDomainTokens, since: date)
-        kept.selection.categoryTokens = categories.unreleased(items.selection.categoryTokens, since: date)
-        kept.domains = customDomains.unreleased(items.domains, since: date)
+        kept.selection.applicationTokens = applications.unreleased(items.selection.applicationTokens, since: date, bySchedules: bySchedules)
+        kept.selection.webDomainTokens = webDomains.unreleased(items.selection.webDomainTokens, since: date, bySchedules: bySchedules)
+        kept.selection.categoryTokens = categories.unreleased(items.selection.categoryTokens, since: date, bySchedules: bySchedules)
+        kept.domains = customDomains.unreleased(items.domains, since: date, bySchedules: bySchedules)
         return kept
     }
 }
 
 extension ManualLayer {
-    fileprivate func unreleased(_ tokens: Set<Token>, since date: Date) -> Set<Token> {
+    fileprivate func unreleased(_ tokens: Set<Token>, since date: Date, bySchedules: Bool) -> Set<Token> {
         func released(_ entry: ManualEntry?) -> Bool {
             guard let entry else { return false }
             return !entry.isBlocked && entry.date > date
         }
         return tokens.filter { token in
-            !released(entries[token]) && !scheduleEntries.values.contains { released($0[token]) }
+            !released(entries[token]) && !(bySchedules && scheduleEntries.values.contains { released($0[token]) })
         }
     }
 }
