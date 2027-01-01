@@ -159,6 +159,22 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
 
+    func testNewGroupKeepsItsNameWhenABlockStarts() {
+        let request = "org.normalengineering.test.\(UUID().uuidString)"
+        let app = launch(["-uiTestPendingBlock", request], withKey: false)
+        app.mainTab("Groups").tap()
+        visible(app.buttons["Create Group"]).tap()
+        let name = visible(app.textFields["Group Name"])
+        name.tap()
+        name.typeText("Work")
+        queueBlock(request)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        visible(app.navigationBars["Group"])
+        visible(app.staticTexts["Work"])
+    }
+
     private func interruptedScheduleRepair() -> XCUIApplication {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
         let app = launch(
