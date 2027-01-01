@@ -57,7 +57,7 @@ struct GroupsView: View {
                         }
                         .disabled(!canAdd)
                         .sheet(isPresented: $isShowingSheet) {
-                            NewGroupSheet(container: modelContext.container)
+                            GroupFormSheet()
                         }
                     }
                 }
@@ -68,7 +68,6 @@ struct GroupsView: View {
     private var content: some View {
         if appGroups.isEmpty {
             emptyState
-                .unblockAlert($unblockAlert)
         } else {
             ReorderableListView(
                 items: appGroups,
@@ -146,25 +145,7 @@ struct GroupsView: View {
     private func openSheet() {
         screenTimeService.ifAuthorized {
             guard canManage else { return }
-            do {
-                try modelContext.save()
-                isShowingSheet = true
-            } catch {
-                unblockAlert = .updateFailed
-            }
+            isShowingSheet = true
         }
-    }
-}
-
-private struct NewGroupSheet: View {
-    @State private var draft: ModelContext
-
-    init(container: ModelContainer) {
-        _draft = State(initialValue: ModelContext(container, isAutosaveEnabled: false))
-    }
-
-    var body: some View {
-        GroupFormSheet()
-            .modelContext(draft)
     }
 }
