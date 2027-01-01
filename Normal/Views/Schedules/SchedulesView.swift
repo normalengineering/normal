@@ -14,6 +14,7 @@ struct SchedulesView: View {
 
     @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
+    @State private var editingScheduleID: UUID?
 
     private var hasItemsToBlock: Bool {
         selectedApps.first?.hasItemsToBlock(customDomainsEnabled: allSettings.unwrapped.enableCustomDomains) == true
@@ -63,9 +64,13 @@ struct SchedulesView: View {
             ReorderableListView(
                 items: schedules,
                 rowContent: { schedule in
-                    ScheduleCardView(schedule: schedule, failedRepair: $failedRepairs[schedule.id])
+                    ScheduleCardView(
+                        schedule: schedule, editingScheduleID: $editingScheduleID, failedRepair: $failedRepairs[schedule.id])
                 }, onMove: move
             )
+            .editSheet(for: $editingScheduleID, in: schedules) { schedule in
+                ScheduleFormSheet(existing: schedule)
+            }
         }
     }
 

@@ -8,11 +8,11 @@ struct KeyListCardView: View {
 
     @Query private var keys: [Key]
 
-    @State private var isEditing = false
     @State private var showDeleteConfirmation = false
     @State private var showLastKeyAlert = false
 
     let key: Key
+    @Binding var editingKeyID: UUID?
 
     private var isLastKey: Bool {
         !Key.canDelete(key, in: keys)
@@ -38,13 +38,10 @@ struct KeyListCardView: View {
             }
         }
         .accessibilityIdentifier("key.card")
-        .onTapGesture { isEditing = true }
-        .sheet(isPresented: $isEditing) {
-            KeyFormSheet(existing: key)
-        }
+        .onTapGesture { editingKeyID = key.id }
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
-            onEdit: { isEditing = true },
+            onEdit: { editingKeyID = key.id },
             onDelete: attemptDelete
         )
         .deleteConfirmation(

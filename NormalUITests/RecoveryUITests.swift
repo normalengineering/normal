@@ -369,6 +369,40 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test Key"].firstMatch.exists, "Key must still exist")
     }
 
+    func testAnAlertKeepsUnsavedKeyChanges() {
+        let app = launch([])
+
+        app.mainTab("Keys").tap()
+        app.staticTexts["Test Key"].tap()
+        let name = app.textFields["key.nameField"]
+        require(name, "The key form should open")
+        name.tap()
+        name.typeText(" 2")
+        app.buttons["key.deleteButton"].tap()
+        app.alerts["Can't Delete Key"].buttons["OK"].tap()
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Test Key 2"], "The new name should survive the alert")
+    }
+
+    func testAnAlertKeepsUnsavedScheduleChanges() {
+        let app = launch(["-uiTestSeedSchedule"])
+
+        app.mainTab("Schedules").tap()
+        app.staticTexts["Test Schedule"].tap()
+        let saturday = app.buttons["Saturday"]
+        let delete = app.buttons["Delete Schedule"]
+        require(app.navigationBars["Edit Schedule"], "The schedule form should open")
+        for _ in 0..<4 where !delete.exists || !delete.isHittable { app.swipeUp() }
+        saturday.tap()
+        XCTAssertTrue(saturday.isSelected, "Saturday should turn on")
+        delete.tap()
+        app.alerts["Delete Schedule?"].buttons["Cancel"].tap()
+
+        require(saturday, "The form should stay open")
+        XCTAssertTrue(saturday.isSelected, "Saturday should stay on after the alert")
+    }
+
     func testFirstGlobalKeyCanBeAddedWhileBlocked() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey", "-uiTestStartBlocked"])
 
