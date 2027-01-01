@@ -195,7 +195,7 @@ struct ScheduleCardView: View {
 
     @ViewBuilder
     private var confirmingToggle: some View {
-        let toggle = Toggle("", isOn: enabledBinding)
+        let toggle = Toggle(schedule.name, isOn: enabledBinding)
             .labelsHidden()
             .tint(.accentColor)
         if #available(iOS 18.0, *) {

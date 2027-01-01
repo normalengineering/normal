@@ -109,6 +109,7 @@ struct KeyFormSheet: View {
                                 Image(systemName: "checkmark.seal.fill")
                                     .foregroundStyle(.green)
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(isReadOnly)
