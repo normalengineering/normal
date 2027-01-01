@@ -246,7 +246,7 @@ final class ScheduleService {
                 if !invalid {
                     try pendingEdits?.schedule.stage(.init(id: id, manual: manual))
                 }
-                let writer = ModelContext(context.container)
+                let writer = ModelContext(context.container, isAutosaveEnabled: false)
                 writer.delete(writer.model(for: schedule.persistentModelID))
                 try save(writer) { pendingEdits?.schedule.clear() }
             }
