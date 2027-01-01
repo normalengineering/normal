@@ -25,6 +25,9 @@ struct UsageSummaryView: View {
     @ViewBuilder
     private func status(_ summary: UsageSummary) -> some View {
         switch summary.status {
+        case .off:
+            Text("Off")
+                .foregroundStyle(.red)
         case .paused:
             Text("Paused")
                 .foregroundStyle(.secondary)
@@ -47,7 +50,8 @@ extension UsageLimitService {
         let states = states(for: limits)
         return UsageSummary(
             states: limits.map { states[$0.id] ?? .under },
-            isPaused: isDayOverridden()
+            isPaused: isDayOverridden(),
+            isOff: registrationFailure != nil
         )
     }
 }

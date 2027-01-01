@@ -554,6 +554,19 @@ struct UsageLimitServiceTests {
         #expect(h.center.monitoredActivityNames.contains(usageActivity.rawValue))
     }
 
+    @Test func theSummarySaysOffWhileLimitsAreNotTracked() {
+        let h = makeService()
+        let limit = UsageLimit(selection: TokenFixtures.selection(apps: [1]), minutesPerDay: 60)
+        h.center.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
+
+        h.service.registerAll([limit], config: config, on: day)
+        #expect(h.service.summary(for: [limit]).status == .off)
+
+        h.center.startError = nil
+        h.service.registerAll([limit], config: config, on: day)
+        #expect(h.service.summary(for: [limit]).status == .available)
+    }
+
     @Test func aLimitAddedWhenSchedulesFillEverySlotIsReportedUntilOneIsFreed() {
         let center = FakeDeviceActivityCenter()
         center.activityLimit = 20

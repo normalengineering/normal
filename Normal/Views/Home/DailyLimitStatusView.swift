@@ -22,6 +22,7 @@ struct DailyLimitStatusView: View {
 
     private func icon(for summary: UsageSummary) -> String {
         switch summary.status {
+        case .off: "exclamationmark.triangle.fill"
         case .paused: "pause.circle.fill"
         case .reached: UsageLimitState.reached.icon
         case .warning: UsageLimitState.warning.icon
@@ -31,6 +32,7 @@ struct DailyLimitStatusView: View {
 
     private func tint(for summary: UsageSummary) -> Color {
         switch summary.status {
+        case .off: .red
         case .paused: .orange
         case .reached: UsageLimitState.reached.color
         case .warning: UsageLimitState.warning.color
@@ -40,6 +42,7 @@ struct DailyLimitStatusView: View {
 
     private func subtitle(for summary: UsageSummary) -> Text {
         switch summary.status {
+        case .off: Text("Off")
         case .paused: Text("Paused")
         case .reached(let reachedCount): Text("\(reachedCount) of \(summary.limitCount) Reached")
         case .warning: Text(UsageLimitState.warning.label)
