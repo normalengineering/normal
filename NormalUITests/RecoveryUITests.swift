@@ -407,6 +407,23 @@ final class RecoveryUITests: XCTestCase {
         XCTAssertTrue(saturday.isSelected, "Saturday should stay on after the alert")
     }
 
+    func testLeavingTheAppKeepsUnsavedKeyChanges() {
+        let app = launch([])
+
+        app.mainTab("Keys").tap()
+        app.staticTexts["Test Key"].tap()
+        let name = app.textFields["key.nameField"]
+        require(name, "The key form should open")
+        name.tap()
+        name.typeText(" 2")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: timeout), "The app should go to the background")
+        app.activate()
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Test Key 2"], "The new name should survive leaving the app")
+    }
+
     func testFirstGlobalKeyCanBeAddedWhileBlocked() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey", "-uiTestStartBlocked"])
 
