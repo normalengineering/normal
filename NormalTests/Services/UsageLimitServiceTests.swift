@@ -767,6 +767,27 @@ struct UsageLimitServiceTests {
         #expect(h.service.state(for: limit, on: day) == .reached)
     }
 
+    @Test(.timeLimit(.minutes(5)))
+    func anOpenScreenIsToldWhenTheMonitorReachesALimit() async throws {
+        let h = makeService()
+        let limit = UsageLimit(minutesPerDay: 30)
+        let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+        withObservationTracking {
+            #expect(h.service.state(for: limit, on: day) == .under)
+        } onChange: {
+            observer.yield(())
+        }
+
+        h.store.recordUsageState(.reached, for: limit.id, on: day)
+        _ = try #require(
+            ShieldReconciler.reconcile(
+                notifyApp: true, sharedStore: h.store, shields: InMemoryShieldStore(), monitoredActivities: [], at: day
+            ))
+
+        var updates = changes.makeAsyncIterator()
+        _ = try #require(await updates.next())
+    }
+
     @Test func statesForAListMatchTheSingleLookups() {
         let h = makeService()
         let spent = UsageLimit(minutesPerDay: 30)

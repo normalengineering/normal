@@ -11,6 +11,7 @@ final class UsageLimitService {
     private let sharedStore: any SharedStoreProviding
     private let ledger: any UsageLimitLedger
     private let limitShield: any DailyLimitShielding
+    @ObservationIgnored private var monitorObserver: MonitorObserver?
 
     /// Bumped whenever shared-extension state may have changed, so views that
     /// read through `sharedStore` re-evaluate. Mirrors `ScreenTimeService`.
@@ -35,6 +36,7 @@ final class UsageLimitService {
             limitShield
             ?? (UITestSupport.isActive ? InMemoryDailyLimitShield() : ManagedSettingsDailyLimitShield())
         resetAnchor = ledger.loadLastLoosened()
+        monitorObserver = MonitorObserver { [weak self] in self?.notifyUpdate() }
     }
 
     func notifyUpdate() {
