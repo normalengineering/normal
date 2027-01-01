@@ -36,11 +36,16 @@ final class UsageLimitService {
             limitShield
             ?? (UITestSupport.isActive ? InMemoryDailyLimitShield() : ManagedSettingsDailyLimitShield())
         resetAnchor = ledger.loadLastLoosened()
-        monitorObserver = MonitorObserver { [weak self] in self?.notifyUpdate() }
+        monitorObserver = MonitorObserver { [weak self] in self?.monitorDidUpdate() }
     }
 
     func notifyUpdate() {
         lastUpdate = .now
+    }
+
+    private func monitorDidUpdate() {
+        if sharedStore.loadUsageRegistration() != nil { registrationFailure = nil }
+        notifyUpdate()
     }
 
     // MARK: - Registration
