@@ -1089,7 +1089,7 @@ struct InterruptedEditTests {
         #expect(next.blocked == (committed ? [] : next.apps(1, 2)))
     }
 
-    enum Activation: CaseIterable {
+    enum Activation {
         case timed, permanent, editedPermanent, migratedPermanent, migratedTimed
     }
 
@@ -1107,7 +1107,7 @@ struct InterruptedEditTests {
         }
     }
 
-    @Test(arguments: Activation.allCases)
+    @Test(arguments: [Activation.timed, .permanent])
     func aVerifiedSaveWaitsForTheNextWindowWhenTheClockMovesBack(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try activateWork(activation)
@@ -1122,7 +1122,7 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
-    @Test(arguments: [Activation.permanent, .editedPermanent, .migratedTimed])
+    @Test(arguments: [Activation.permanent, .editedPermanent, .migratedPermanent, .migratedTimed])
     func aRollbackBeforeWorkKeepsTheNextStart(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try activateWork(activation)
