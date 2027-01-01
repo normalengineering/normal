@@ -6,6 +6,45 @@ import Testing
 
 @MainActor
 struct ModelEditsTests {
+    @Test func changesAreSavedWhileNothingIsBlocked() throws {
+        let h = BlockingHarness(mainApps: [1])
+        let group = h.group([1])
+        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: group.id)
+        let door = Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: group.id)
+        let work = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)
+        let container = try InMemoryModelContainer.make(storing: group, desk, door, work)
+        let context = container.mainContext
+        let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) { h.screenTime.activeShieldCount() == 0 }
+
+        #expect(edits.insert(Key(name: "Spare", type: .qr, rawValue: "SPARE", groupID: group.id)))
+        #expect(edits.rename(desk, to: "Office"))
+        #expect(edits.delete([door]))
+        #expect(edits.rename(group, to: "Friends"))
+        #expect(edits.duplicate(work, among: h.schedules))
+        try context.save()
+
+        let reader = ModelContext(container)
+        #expect(Set(try reader.fetch(FetchDescriptor<Key>()).map(\.name)) == ["Office", "Spare"])
+        #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.name) == ["Friends"])
+        #expect(try reader.fetchCount(FetchDescriptor<BlockSchedule>()) == 2)
+    }
+
+    @Test func aNewGroupsKeysStayOutOfTheDatabase() throws {
+        let h = BlockingHarness()
+        let context = try InMemoryModelContainer.make().mainContext
+        let draft = DraftKeys()
+        let edits = ModelEdits(context: context, draft: draft, screenTime: h.screenTime, timers: h.timedUnblock) { true }
+        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: UUID())
+        let door = Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: desk.groupID)
+
+        #expect(edits.insert(desk))
+        #expect(edits.insert(door))
+        #expect(edits.delete([desk]))
+
+        #expect(draft.keys.map(\.name) == ["Door"])
+        #expect(!context.hasChanges)
+    }
+
     @Test func deletingTheLastGroupKeyAsABreakEndsKeepsIt() throws {
         let h = BlockingHarness(mainApps: [1])
         let group = h.group([1])
