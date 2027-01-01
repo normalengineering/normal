@@ -424,6 +424,32 @@ final class RecoveryUITests: XCTestCase {
         require(app.staticTexts["Test Key 2"], "The new name should survive leaving the app")
     }
 
+    func testLeavingTheAppKeepsUnsavedGroupAndKeyChanges() {
+        let app = launch(["-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        app.staticTexts["Test Group"].tap()
+        let groupName = app.textFields["Group Name"]
+        require(groupName, "The group form should open")
+        groupName.tap()
+        groupName.typeText(" 2\n")
+        let key = app.staticTexts["Group Key"]
+        for _ in 0..<5 where !(key.exists && key.isHittable) { app.swipeUp() }
+        key.tap()
+        let keyName = app.textFields["key.nameField"]
+        require(keyName, "The key form should open")
+        keyName.tap()
+        keyName.typeText(" 2")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: timeout), "The app should go to the background")
+        app.activate()
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Group Key 2"], "The key's new name should survive leaving the app")
+        app.buttons["Update"].tap()
+        require(app.staticTexts["Test Group 2"], "The group's new name should survive leaving the app")
+    }
+
     func testFirstGlobalKeyCanBeAddedWhileBlocked() {
         let app = launch(["-uiTestNoKeys", "-uiTestSeedGroupKey", "-uiTestStartBlocked"])
 
