@@ -205,6 +205,28 @@ final class NormalUITests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyTapsOnTheMapItselfDropAPin() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedLocationKey"])
+        app.mainTab("Keys").tap()
+        app.buttons["keys.addButton"].tap()
+        let locationSegment = app.buttons["Location"]
+        require(locationSegment, "Location key type should be selectable")
+        locationSegment.tap()
+        app.buttons["key.locationButton"].tap()
+
+        let locationButton = app.buttons["Tracking"]
+        require(locationButton, "The map should have a location button")
+        sleep(2)
+        locationButton.tap()
+
+        let save = app.buttons["locationPicker.saveButton"]
+        XCTAssertFalse(save.isEnabled, "The location button should not drop a pin")
+
+        locationButton.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -1)).tap()
+        requireEnabled(save, "A tap on the map should drop a pin")
+    }
+
+    @MainActor
     func testUpdatingSelectionWarnsThatSchedulesMayBeAffected() {
         let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedSchedule"])
 
