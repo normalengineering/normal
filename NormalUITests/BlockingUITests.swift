@@ -715,6 +715,17 @@ final class BlockingUITests: XCTestCase {
         XCTAssertEqual(selected.count, 2, "VoiceOver should say that the tapped app is selected too")
     }
 
+    func testWebsiteIconsOnCardsTellVoiceOverTheWebsite() {
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestCrowdedSelections", "-uiTestCustomDomains"])
+
+        app.mainTab("Groups").tap()
+        let icons = app.descendants(matching: .any)["selectionIcons.row"].firstMatch
+        require(icons, "The group card should show its icons")
+        XCTAssertTrue(
+            icons.descendants(matching: .any)["apple.com"].exists, "VoiceOver should read the website, not its first letter"
+        )
+    }
+
     func testDuplicateScheduleAddsDisabledCopy() {
         let app = launch(["-uiTestSeedSchedule"])
 
