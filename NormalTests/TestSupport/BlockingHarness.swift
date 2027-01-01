@@ -18,6 +18,7 @@ final class BlockingHarness {
 
     let day: Date
     let clock: Clock
+    let notifications = NotificationCenter()
     let store = FakeSharedStore()
     let activity = FakeDeviceActivityCenter()
     let shields: InMemoryShieldStore
@@ -48,6 +49,7 @@ final class BlockingHarness {
             activityCenter: activity,
             sharedStore: store,
             clock: { clock.now },
+            notificationCenter: notifications,
             screenTime: screenTime,
             scheduleService: scheduleService
         )

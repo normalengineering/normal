@@ -13,6 +13,8 @@ final class TimedUnblockService {
     private let expirationRetryDelay: Duration
     let pendingEdits: PendingEdits?
     private let prepareSchedules: (TimedUnblockService) -> Bool
+    private let notificationCenter: NotificationCenter
+    @ObservationIgnored private var clockObserver: (any NSObjectProtocol)?
 
     private(set) var activeUnblocks: [String: Date] = [:]
     private var expirationTasks: [String: Task<Void, Never>] = [:]
@@ -25,6 +27,7 @@ final class TimedUnblockService {
         clock: @escaping () -> Date = { .now },
         expirationRetryDelay: Duration = .seconds(5),
         pendingEdits: PendingEdits? = nil,
+        notificationCenter: NotificationCenter = .default,
         prepareSchedules: @escaping (TimedUnblockService) -> Bool = { _ in true },
         onExpirationAt: @escaping @MainActor @Sendable (Date) -> Bool
     ) {
@@ -33,15 +36,18 @@ final class TimedUnblockService {
         self.clock = clock
         self.expirationRetryDelay = expirationRetryDelay
         self.pendingEdits = pendingEdits
+        self.notificationCenter = notificationCenter
         self.prepareSchedules = prepareSchedules
         onExpiration = onExpirationAt
         restoreState()
+        observeClockChanges()
     }
 
     convenience init(
         activityCenter: any DeviceActivityProviding = DeviceActivityCenter(),
         sharedStore: any SharedStoreProviding = SharedStore(),
         clock: @escaping () -> Date = { .now },
+        notificationCenter: NotificationCenter = .default,
         screenTime: ScreenTimeService,
         scheduleService: ScheduleService
     ) {
@@ -50,12 +56,19 @@ final class TimedUnblockService {
             sharedStore: sharedStore,
             clock: clock,
             pendingEdits: scheduleService.pendingEdits,
+            notificationCenter: notificationCenter,
             prepareSchedules: { timers in
                 MainSelectionEditor.recoverPendingEdits(screenTime: screenTime, timers: timers, scheduleService: scheduleService)
                     && scheduleService.repairStaleSchedules(screenTimeService: screenTime)
             },
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
+    }
+
+    isolated deinit {
+        if let clockObserver {
+            notificationCenter.removeObserver(clockObserver)
+        }
     }
 
     var isMainUnblockActive: Bool {
@@ -321,6 +334,20 @@ final class TimedUnblockService {
                         ?? SharedConstants.mainTimedUnblockActivityName
                 }
         )
+    }
+
+    private func observeClockChanges() {
+        clockObserver = notificationCenter.addObserver(forName: .NSSystemClockDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.restartExpirations()
+            }
+        }
+    }
+
+    private func restartExpirations() {
+        for (id, endDate) in activeUnblocks {
+            scheduleExpiration(id: id, at: endDate)
+        }
     }
 
     private func scheduleExpiration(id: String, at date: Date) {
