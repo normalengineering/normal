@@ -192,12 +192,10 @@ struct GroupFormSheet: View {
     private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
         guard !editState.isBlocked else { return nil }
         return { offsets in
-            if let draft {
-                draft.keys.remove(atOffsets: offsets)
-            } else {
-                let keys = groupKeys
-                keyUpdateFailed = !$editState.delete(offsets.map { keys[$0] })
-            }
+            let keys = groupKeys
+            var edits = $editState
+            edits.draft = draft
+            keyUpdateFailed = !edits.delete(offsets.map { keys[$0] })
         }
     }
 
