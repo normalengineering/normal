@@ -629,6 +629,27 @@ final class BlockingUITests: XCTestCase {
         XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
     }
 
+    func testDeletingAWebsiteAsksFirstWhileAScheduleUsesIt() {
+        let app = launch(["-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestCrowdedSelections"])
+        app.mainTab("App Select").tap()
+        app.buttons["appSelect.customDomainsLink"].tap()
+
+        let website = app.buttons["customDomains.delete.apple.com"]
+        require(website, "The seeded website should be listed")
+        website.tap()
+        require(app.alerts["Delete Website?"], "Normal should ask, because the schedule turns off")
+        app.alerts.buttons["Cancel"].tap()
+
+        website.tap()
+        require(app.alerts["Delete Website?"], "Cancel should keep the website")
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(website.waitForNonExistence(timeout: timeout), "Delete should remove the website")
+
+        let other = app.buttons["customDomains.delete.bbc.com"]
+        other.tap()
+        XCTAssertTrue(other.waitForNonExistence(timeout: timeout), "The schedule is off now, so Normal should not ask")
+    }
+
     func testBlockLinkOpensTheStaleGroupWithoutOfferingABlock() throws {
         let app = launch(["-uiTestSeedGroupKey", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
         app.open(try XCTUnwrap(URL(string: "normal://block?group=6E0A1C9B-2D4F-4B7A-9C3E-5F8D1A2B3C4D")))
