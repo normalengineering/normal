@@ -23,9 +23,9 @@ struct ScheduleCardView: View {
         settings.enableCustomDomains ? schedule.customDomains : []
     }
 
+    @Binding var editingScheduleID: UUID?
     @Binding var failedRepair: FailedSelectionRepair?
 
-    @State private var isEditing = false
     @State private var repair: SelectionDraft?
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
@@ -76,9 +76,6 @@ struct ScheduleCardView: View {
             onDuplicate: duplicateSchedule,
             onDelete: { showDeleteConfirmation = true }
         )
-        .sheet(isPresented: $isEditing) {
-            ScheduleFormSheet(existing: schedule)
-        }
         .sheet(
             item: $repair,
             onDismiss: {
@@ -278,7 +275,7 @@ struct ScheduleCardView: View {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
-            isEditing = true
+            editingScheduleID = schedule.id
         }
     }
 

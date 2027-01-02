@@ -3,13 +3,13 @@ import SwiftUI
 struct GroupKeyRow: View {
     @EditAccess private var editState
     let key: Key
+    @Binding var editingKeyID: UUID?
 
-    @State private var isEditing = false
     @State private var keyUpdateFailed = false
 
     var body: some View {
         Button {
-            isEditing = true
+            editingKeyID = key.id
         } label: {
             HStack {
                 Label {
@@ -29,12 +29,9 @@ struct GroupKeyRow: View {
         .buttonStyle(.plain)
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
-            onEdit: { isEditing = true },
+            onEdit: { editingKeyID = key.id },
             onDelete: { keyUpdateFailed = !$editState.delete([key]) }
         )
         .keyUpdateAlert($keyUpdateFailed)
-        .sheet(isPresented: $isEditing) {
-            KeyFormSheet(existing: key)
-        }
     }
 }
