@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "path": "AGENTS.md",
+      "description": "Repository rules for code, tests, commits and PRs"
+    },
+    {
+      "path": "docs/blocking-rules.md",
+      "description": "Expected behavior of blocking, keys, schedules, timed unblocks, daily limits, intents and extensions"
+    },
+    {
+      "path": "docs/design-rules.md",
+      "description": "Expected behavior of screens, flows, components and user-facing copy"
+    }
+  ]
+}
