@@ -45,36 +45,28 @@ struct CustomDomainsTests {
     // MARK: - evaluateAdd
 
     @Test func evaluateAddRejectsInvalidInput() {
-        #expect(CustomDomains.evaluateAdd("not a domain", existing: [], otherItemCount: 0) == .invalid)
+        #expect(CustomDomains.evaluateAdd("not a domain", existing: []) == .invalid)
     }
 
     @Test func evaluateAddNormalizesBeforeChecking() {
-        let result = CustomDomains.evaluateAdd("https://www.Example.com/path", existing: [], otherItemCount: 0)
-        #expect(result == .added("example.com", overLimit: false))
+        let result = CustomDomains.evaluateAdd("https://www.Example.com/path", existing: [])
+        #expect(result == .added("example.com"))
     }
 
     @Test(arguments: ["example.com", "www.www.example.com"])
     func evaluateAddDetectsDuplicateAfterNormalizing(existing: String) {
-        let result = CustomDomains.evaluateAdd("WWW.example.com", existing: [existing], otherItemCount: 0)
+        let result = CustomDomains.evaluateAdd("WWW.example.com", existing: [existing])
         #expect(result == .duplicate("example.com"))
     }
 
-    @Test func evaluateAddIsNotOverLimitWellUnderCap() {
-        let result = CustomDomains.evaluateAdd("a.com", existing: [], otherItemCount: 10)
-        #expect(result == .added("a.com", overLimit: false))
+    @Test func fiftyDomainsNeedNoWarning() {
+        #expect(CustomDomains.limitWarning(count: 50) == nil)
     }
 
-    @Test func evaluateAddFlagsOverLimitAtTheCap() {
-        // 40 other items + 9 existing + this one = 50 → at the cap.
-        let existing = (0..<9).map { "d\($0).com" }
-        let result = CustomDomains.evaluateAdd("new.com", existing: existing, otherItemCount: 40)
-        #expect(result == .added("new.com", overLimit: true))
-    }
-
-    @Test func evaluateAddNotOverLimitOneBelowTheCap() {
-        // 40 other + 8 existing + this one = 49 → under the cap.
-        let existing = (0..<8).map { "d\($0).com" }
-        let result = CustomDomains.evaluateAdd("new.com", existing: existing, otherItemCount: 40)
-        #expect(result == .added("new.com", overLimit: false))
+    @Test func addingAnotherDomainAboveFiftyOnlyWarns() {
+        let existing = (0..<50).map { "d\($0).com" }
+        let result = CustomDomains.evaluateAdd("new.com", existing: existing)
+        #expect(result == .added("new.com"))
+        #expect(CustomDomains.limitWarning(count: existing.count + 1) != nil)
     }
 }

@@ -26,13 +26,17 @@ enum CustomDomains {
     enum AddResult: Equatable {
         case invalid
         case duplicate(String)
-        case added(String, overLimit: Bool)
+        case added(String)
     }
 
-    static func evaluateAdd(_ raw: String, existing: [String], otherItemCount: Int) -> AddResult {
+    static func limitWarning(count: Int) -> String? {
+        guard count > ScreenTimeLimits.maxBlockedItems else { return nil }
+        return String(localized: "iOS can block up to \(ScreenTimeLimits.maxBlockedItems) custom domains at once. Blocking all \(count) may fail.")
+    }
+
+    static func evaluateAdd(_ raw: String, existing: [String]) -> AddResult {
         guard let domain = DomainNormalizer.normalize(raw) else { return .invalid }
         guard !existing.contains(where: matching(domain)) else { return .duplicate(domain) }
-        let totalAfterAdd = otherItemCount + existing.count + 1
-        return .added(domain, overLimit: totalAfterAdd >= ScreenTimeLimits.maxBlockedItems)
+        return .added(domain)
     }
 }

@@ -5,6 +5,39 @@ import Testing
 @testable import Normal
 
 struct FamilyControlsUtilTests {
+    @Test func sharedAppsCountOnceAndOtherTypesHaveTheirOwnLimits() {
+        let main = TokenFixtures.selection(apps: Array(1...30), categories: [1], webDomains: [1])
+        let limits = TokenFixtures.selection(apps: Array(21...50))
+        #expect(SelectionLimitWarning(selection: main, dailyLimits: limits) == nil)
+    }
+
+    @Test func warningListsOnlyTheTypesOverFifty() throws {
+        let main = TokenFixtures.selection(apps: [1], categories: Array(1...51), webDomains: Array(1...52))
+        let limits = TokenFixtures.selection(apps: [2], categories: [1])
+        let warning = try #require(SelectionLimitWarning(selection: main, dailyLimits: limits))
+        #expect(warning.counts == "52 Websites, 51 Categories")
+        #expect(warning.source == .appSelect)
+    }
+
+    @Test func dailyLimitAloneDoesNotSuggestOverlap() throws {
+        let limits = TokenFixtures.selection(apps: Array(1...51))
+        let warning = try #require(SelectionLimitWarning(selection: FamilyActivitySelection(), dailyLimits: limits))
+        #expect(warning.source == .includingDailyLimits)
+    }
+
+    @Test func overlapCannotFixAnOversizedAppSelection() throws {
+        let main = TokenFixtures.selection(apps: Array(1...51))
+        let limits = TokenFixtures.selection(apps: [52])
+        let warning = try #require(SelectionLimitWarning(selection: main, dailyLimits: limits))
+        #expect(warning.source == .includingDailyLimits)
+    }
+
+    @Test func identicalOversizedListsStillWarnAboutDailyLimits() throws {
+        let apps = TokenFixtures.selection(apps: Array(1...51))
+        let warning = try #require(SelectionLimitWarning(selection: apps, dailyLimits: apps))
+        #expect(warning.source == .includingDailyLimits)
+    }
+
     @Test func emptySelectionIsEmpty() {
         #expect(FamilyActivitySelection().isEmpty)
     }

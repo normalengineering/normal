@@ -154,9 +154,11 @@ Extensions use the App Group `group.com.normalengineering.block` without opening
 
 ## Apple Screen Time constraints
 
+In the [iPhone 16e test for #178](https://github.com/normalengineering/normal/issues/178), 25 apps blocked by Normal plus 26 different apps blocked by reached daily limits let an app from each list open. The stores still reported 25 and 26 apps. Two lists of 30 with ten shared apps worked. The test did not establish whether those apps had different IDs in each list. The test also found failures at 51 hidden apps and 51 custom domains. It did not test 51 picker websites or 51 categories.
+
 | Constraint | Value | How Normal handles it |
 |---|---|---|
-| `ManagedSettings` items | 50 per property (app-wide union across stores) | Apps, picker websites, categories, custom domains, and hidden apps each cap at 50 across the deduplicated union of the main and `.dailyLimits` stores (51 silently fails both stores open; single-store writes of 51 fail silently). Currently warns at 50+ combined items: App Select counts main selection + enabled custom domains; daily-limit editor counts main selection + all daily limits |
+| `ManagedSettings` items | 50 per property (app-wide union across stores) | Count apps, picker websites, categories, custom domains and hidden apps separately. App Select and the daily limit editor warn above 50 in any list and still allow saving. Count matching tokens once across App Select and all configured Max Daily Limits. Custom domains have their own warning when enabled. |
 | `DeviceActivityCenter` monitors | 20 active (app-wide) | `reblockHeartbeat` uses 1 shared slot (registered ahead of schedules) and all daily limits share 1 `usageLimits_daily` slot (not pre-reserved); timed unblocks/schedules fall back to the 30m heartbeat with a warning (timed unblocks fail closed without heartbeat); daily limits cannot fall back to the heartbeat and turn off with an error banner if all 20 slots are full |
 | `DeviceActivitySchedule` minimum | 15 minutes | Floors timed unblocks (`15m + 1s` registered window) and schedules (exact `15m` registered window) to 15m |
 | Repeating daily schedule span | 24 hours max | Caps the registered `DeviceActivitySchedule` window for 24h schedules at `23h 59m 59s` (`86,399 s`); resolver uses the full 24h |

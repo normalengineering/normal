@@ -18,17 +18,19 @@ struct MessageView: View {
             .font(.subheadline)
             .foregroundStyle(.primary)
             .padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(color.quaternary)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(color.tertiary, lineWidth: 1)
-            )
+            .messageBackground(color)
     }
 }
 
 extension View {
+    func messageBackground(_ color: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.md)
+        return frame(maxWidth: .infinity, alignment: .leading)
+            .background(color.quaternary)
+            .clipShape(shape)
+            .overlay(shape.stroke(color.tertiary, lineWidth: 1))
+    }
+
     func standaloneListRow() -> some View {
         listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)

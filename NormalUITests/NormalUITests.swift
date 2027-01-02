@@ -227,6 +227,22 @@ final class NormalUITests: XCTestCase {
     }
 
     @MainActor
+    func testAppSelectWarnsWhenDailyLimitsTakeTheSelectionOverFifty() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestLargeSelection", "-uiTestSeedUsageLimit"])
+        app.mainTab("App Select").tap()
+
+        require(app.staticTexts["51 Apps"], "The warning should count 25 selected apps and 26 more in Max Daily Limits")
+        let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Max Daily Limits' AND label CONTAINS 'both lists'"))
+            .firstMatch
+        require(explanation, "Explain that blocking may still work when the lists overlap")
+
+        let example = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '30 apps on each list'")).firstMatch
+        XCTAssertFalse(example.exists)
+        app.staticTexts["Learn more"].tap()
+        require(example, "Show how shared apps affect the limit")
+    }
+
+    @MainActor
     func testUpdatingSelectionWarnsThatSchedulesMayBeAffected() {
         let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedSchedule"])
 
