@@ -134,7 +134,7 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     func block(groupID: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         let items = GroupItems(selection, customDomains: customDomains)
-        return reconcile { $0.blockGroup(groupID, items: items, at: clock()) }
+        return reconcile(refreshHiding: !selection.applicationTokens.isEmpty) { $0.blockGroup(groupID, items: items, at: clock()) }
     }
 
     func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {

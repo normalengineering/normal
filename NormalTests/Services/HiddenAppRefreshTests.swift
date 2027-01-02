@@ -113,6 +113,15 @@ struct HiddenAppRefreshTests {
         #expect(store.hidingWrites.isEmpty)
     }
 
+    @Test func repeatedGroupAutomationRefreshesHidingOnlyForTheBlockedSelection() {
+        let id = UUID()
+        #expect(service.block(groupID: id, selection: selection))
+        #expect(service.block(groupID: id, selection: selection))
+        #expect(store.fullWrites == 1)
+        #expect(store.hidingWrites == [selection.applicationTokens])
+        #expect(store.plan.applications == selection.applicationTokens)
+    }
+
     @Test func noRefreshForCategoriesOrWhenHidingIsOff() {
         let category = TokenFixtures.selection(apps: [], categories: [1])
         for _ in 0..<2 {
