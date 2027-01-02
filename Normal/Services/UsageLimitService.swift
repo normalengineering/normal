@@ -86,6 +86,15 @@ final class UsageLimitService {
         return sharedStore.usageStates(for: limits.map(\.id), on: date)
     }
 
+    func summary(for limits: [UsageLimit], on date: Date = .now) -> UsageSummary {
+        let states = states(for: limits, on: date)
+        return UsageSummary(
+            states: Array(states.values),
+            isPaused: isDayOverridden(on: date),
+            isOff: registrationFailure != nil
+        )
+    }
+
     func countsTimeUsedEarlierToday(by limit: UsageLimit?, on date: Date = .now) -> Bool {
         guard let limit else { return false }
         return sharedStore.usagePeriod.countsPastActivity(createdAt: limit.createdAt, on: date)

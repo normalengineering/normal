@@ -11,6 +11,7 @@ struct HomeView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var keys: [Key]
     @Query private var allSettings: [Settings]
+    @Query(sort: [SortDescriptor(\UsageLimit.sortIndex)]) private var usageLimits: [UsageLimit]
 
     @State private var authAction: ProtectedAction?
     @State private var durationGrant: UnblockGrant?
@@ -48,23 +49,13 @@ struct HomeView: View {
                         onBlock: { blockMain(mainSelection) },
                         onUnblock: { unblockMain(mainSelection, proof: $0) }
                     )
-                    if !screenTimeService.isCheckingBlocks {
-                        BlockStatusView(mainSelection: mainSelection)
-                    }
                 } else if !hasSelection {
                     Section {
                         Text("Please select apps to block in the selection tab.")
                             .foregroundStyle(.secondary)
                     }
                 }
-                if screenTimeService.isCheckingBlocks {
-                    Section("Status") {
-                        HStack {
-                            ProgressView()
-                            Text(BlockedMessage.checking)
-                        }
-                    }
-                }
+                statusSection
                 if hasOrphanedShields {
                     Section {
                         MainBlockButtonView.unblockAllRow {
@@ -86,6 +77,26 @@ struct HomeView: View {
             }
             .navigationTitle("Home")
             .settingsToolbar()
+        }
+    }
+
+    @ViewBuilder
+    private var statusSection: some View {
+        let showsBlockStatus = hasSelection && !hasOrphanedShields
+        if screenTimeService.isCheckingBlocks || showsBlockStatus || !usageLimits.isEmpty {
+            Section("Status") {
+                if screenTimeService.isCheckingBlocks {
+                    HStack {
+                        ProgressView()
+                        Text(BlockedMessage.checking)
+                    }
+                } else if showsBlockStatus, let mainSelection {
+                    BlockStatusView(mainSelection: mainSelection)
+                }
+                if !usageLimits.isEmpty {
+                    DailyLimitStatusView(limits: usageLimits)
+                }
+            }
         }
     }
 
