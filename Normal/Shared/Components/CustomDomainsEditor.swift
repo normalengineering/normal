@@ -61,10 +61,12 @@ struct CustomDomainsEditor: View {
                     .accessibilityIdentifier("customDomains.addButton")
             }
         } footer: {
-            if let error {
-                Text(error).foregroundStyle(.red)
-            } else if let warning = CustomDomains.limitWarning(count: domains.count) {
-                Text(warning).foregroundStyle(.orange)
+            let warning = CustomDomains.limitWarning(count: domains.count)
+            if error != nil || warning != nil {
+                VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                    if let error { Text(error).foregroundStyle(.red) }
+                    if let warning { Text(warning).foregroundStyle(.orange) }
+                }
             }
         }
     }

@@ -154,7 +154,7 @@ Extensions use the App Group `group.com.normalengineering.block` without opening
 
 ## Apple Screen Time constraints
 
-In the [iPhone test for #178](https://github.com/normalengineering/normal/issues/178), 25 apps blocked by Normal plus 26 different apps blocked by reached daily limits let apps from both lists open. Two lists of 30 with ten shared apps worked. The test also found failures at 51 hidden apps and 51 custom domains. It did not test 51 picker websites or 51 categories.
+In the [iPhone 16e test for #178](https://github.com/normalengineering/normal/issues/178), 25 apps blocked by Normal plus 26 different apps blocked by reached daily limits let an app from each list open. The stores still reported 25 and 26 apps. Two lists of 30 with ten shared apps worked. The test did not establish whether those apps had different IDs in each list. The test also found failures at 51 hidden apps and 51 custom domains. It did not test 51 picker websites or 51 categories.
 
 | Constraint | Value | How Normal handles it |
 |---|---|---|
