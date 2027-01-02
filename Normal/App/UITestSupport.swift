@@ -68,14 +68,15 @@ enum UITestSupport {
 
     static let stubScanValue = "UITEST-SCAN-VALUE"
 
-    static let mainSelection = selection(apps: websitesOnly ? [] : [1, 2, 3])
+    private static let largeSelection = arguments.contains("-uiTestLargeSelection")
+    static let mainSelection = selection(apps: largeSelection ? Array(1...25) : websitesOnly ? [] : [1, 2, 3])
     static let savedSelection = arguments.contains("-uiTestReplacedSelection") ? selection(apps: [4]) : mainSelection
 
     static let savedDomains = hiddenWebsite ? ["news.com"] : (crowdedSelections ? crowdedDomains : [])
 
     static let mainCustomDomains = websitesOnly ? ["example.com"] : (crowdedSelections ? crowdedDomains : [])
 
-    static let usageLimitSelection = selection(apps: [1, 2, 3, 4, 5, 6, 7, 8])
+    static let usageLimitSelection = selection(apps: largeSelection ? Array(26...51) : Array(1...8))
 
     static let groupSelection = selection(apps: [1])
 

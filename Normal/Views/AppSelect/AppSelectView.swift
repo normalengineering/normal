@@ -51,10 +51,6 @@ struct AppSelectView: View {
         allSettings.first?.enableCustomDomains ?? false
     }
 
-    private var effectiveCustomDomains: [String] {
-        customDomainsEnabled ? customDomains : []
-    }
-
     private var isAuthorized: Bool {
         screenTimeService.authorizationState == .authorized
     }
@@ -85,8 +81,7 @@ struct AppSelectView: View {
             List {
                 AppSelectLimitBannerView(
                     selection: selection,
-                    customDomains: effectiveCustomDomains,
-                    customDomainsEnabled: customDomainsEnabled
+                    dailyLimits: usageLimits.reduce(FamilyActivitySelection()) { $0.union($1.selection) }
                 )
                 Section(header: Text("Selection"), footer: footerText) {
                     Button(buttonTitle, action: onUpdateSelectionButton)
@@ -97,16 +92,21 @@ struct AppSelectView: View {
                         .foregroundStyle(.secondary)
                 }
                 if customDomainsEnabled {
-                    Section(footer: Text("Select websites to block in web browsers and apps that show web content.")) {
+                    Section {
                         NavigationLink {
                             CustomDomainsEditor(
-                                domains: Binding(get: { customDomains }, set: { save(selection, domains: $0) }),
-                                otherItemCount: selection.count
+                                domains: Binding(get: { customDomains }, set: { save(selection, domains: $0) })
                             )
                         } label: {
                             CountRow(title: "Custom Domains", count: customDomains.count)
                         }
                         .accessibilityIdentifier("appSelect.customDomainsLink")
+                    } footer: {
+                        if let warning = CustomDomains.limitWarning(count: customDomains.count) {
+                            Text(warning).foregroundStyle(.orange)
+                        } else {
+                            Text("Select websites to block in web browsers and apps that show web content.")
+                        }
                     }
                 }
                 SelectionListView(selection: selection)

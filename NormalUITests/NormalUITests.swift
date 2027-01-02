@@ -227,6 +227,17 @@ final class NormalUITests: XCTestCase {
     }
 
     @MainActor
+    func testAppSelectWarnsWhenDailyLimitsTakeTheSelectionOverFifty() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestLargeSelection", "-uiTestSeedUsageLimit"])
+        app.mainTab("App Select").tap()
+
+        require(app.staticTexts["51 Apps"], "The warning should count 25 selected apps and 26 more in Max Daily Limits")
+        let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Max Daily Limits' AND label CONTAINS 'count once'"))
+            .firstMatch
+        require(explanation, "Explain how items shared with Max Daily Limits count")
+    }
+
+    @MainActor
     func testUpdatingSelectionWarnsThatSchedulesMayBeAffected() {
         let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedSchedule"])
 

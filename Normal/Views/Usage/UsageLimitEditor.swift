@@ -88,24 +88,19 @@ struct UsageLimitEditor: View {
         return existing.decide(.delete(minutes: existing.minutesPerDay), now: now)
     }
 
-    private var duplicates: FamilyActivitySelection {
-        let others =
-            limits
+    private var otherLimits: FamilyActivitySelection {
+        limits
             .filter { $0.id != existing?.id }
             .reduce(FamilyActivitySelection()) { $0.union($1.selection) }
+    }
+
+    private var duplicates: FamilyActivitySelection {
         let added = existing.map { selection.subtracting($0.selection) } ?? selection
-        return added.intersection(others)
+        return added.intersection(otherLimits)
     }
 
     private func canSave(at now: Date) -> Bool {
         hasChange && !isTooShort && hasApps && duplicates.isEmpty && decision(at: now).isAllowed
-    }
-
-    private var combinedSelection: FamilyActivitySelection {
-        limits
-            .filter { $0.id != existing?.id }
-            .reduce(selectedApps.first?.selection ?? FamilyActivitySelection()) { $0.union($1.selection) }
-            .union(selection)
     }
 
     var body: some View {
@@ -130,7 +125,10 @@ struct UsageLimitEditor: View {
             if let notice = lockNotice(at: now) {
                 lockSection(notice)
             }
-            AppSelectLimitBannerView(selection: combinedSelection)
+            AppSelectLimitBannerView(
+                selection: selectedApps.first?.selection ?? FamilyActivitySelection(),
+                dailyLimits: otherLimits.union(selection)
+            )
             appsSection
             timeSection
             if existing != nil {

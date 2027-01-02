@@ -4,7 +4,6 @@ import SwiftUI
 struct CustomDomainsEditor: View {
     @Binding var domains: [String]
 
-    var otherItemCount: Int = 0
     @EditAccess private var editState
     @Query private var schedules: [BlockSchedule]
 
@@ -12,20 +11,8 @@ struct CustomDomainsEditor: View {
 
     @State private var pendingDeletion: String?
     @State private var input = ""
-    @State private var message: FieldMessage?
+    @State private var error: String?
     @State private var messageVersion = 0
-
-    private struct FieldMessage: Equatable {
-        var text: String
-        var isError: Bool
-        static func error(_ text: String) -> Self {
-            .init(text: text, isError: true)
-        }
-
-        static func warning(_ text: String) -> Self {
-            .init(text: text, isError: false)
-        }
-    }
 
     var body: some View {
         Form {
@@ -49,13 +36,13 @@ struct CustomDomainsEditor: View {
             Text("Schedules that use \(domain) turn off immediately. Apps may block again.")
         }
         .sensoryFeedback(trigger: messageVersion) { _, _ in
-            message == nil ? .impact(weight: .medium) : .warning
+            error == nil ? .impact(weight: .medium) : .warning
         }
         .task(id: messageVersion) {
-            guard message != nil else { return }
+            guard error != nil else { return }
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
-            message = nil
+            error = nil
         }
     }
 
@@ -74,9 +61,10 @@ struct CustomDomainsEditor: View {
                     .accessibilityIdentifier("customDomains.addButton")
             }
         } footer: {
-            if let message {
-                Text(message.text)
-                    .foregroundStyle(message.isError ? Color.red : .secondary)
+            if let error {
+                Text(error).foregroundStyle(.red)
+            } else if let warning = CustomDomains.limitWarning(count: domains.count) {
+                Text(warning).foregroundStyle(.orange)
             }
         }
     }
@@ -114,26 +102,23 @@ struct CustomDomainsEditor: View {
         .accessibilityIdentifier("customDomains.delete.\(domain)")
     }
 
-    private func show(_ newMessage: FieldMessage?) {
-        message = newMessage
+    private func show(_ message: String?) {
+        error = message
         messageVersion += 1
     }
 
     private func add() {
         guard editState != .checkingBlocks else { return }
-        switch CustomDomains.evaluateAdd(input, existing: domains, otherItemCount: otherItemCount) {
+        switch CustomDomains.evaluateAdd(input, existing: domains) {
         case .invalid:
-            show(.error("Enter a valid domain like example.com."))
+            show("Enter a valid domain like example.com.")
         case .duplicate(let domain):
-            show(.error("\(domain) already added"))
+            show("\(domain) already added")
             input = ""
-        case .added(let domain, let overLimit):
+        case .added(let domain):
             withAnimation(.snappy(duration: 0.2)) { domains.append(domain) }
             input = ""
-            show(
-                overLimit
-                    ? .warning("\(ScreenTimeLimits.maxBlockedItems)+ items can't be blocked at once and may cause issues")
-                    : nil)
+            show(nil)
         }
     }
 
