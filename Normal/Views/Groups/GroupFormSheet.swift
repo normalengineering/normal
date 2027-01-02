@@ -194,16 +194,6 @@ struct GroupFormSheet: View {
         }
     }
 
-    private var groupKeyDeleteAction: ((IndexSet) -> Void)? {
-        guard !editState.isBlocked else { return nil }
-        return { offsets in
-            let keys = groupKeys
-            var edits = $editState
-            edits.draft = draft
-            unblockAlert = edits.delete(offsets.map { keys[$0] }).map(UnblockAlert.deleteFailed)
-        }
-    }
-
     private var unblockingSection: some View {
         UnblockingDefaultsSection(
             durationOverride: $durationOverride,
@@ -222,7 +212,6 @@ struct GroupFormSheet: View {
             ForEach(groupKeys) { key in
                 GroupKeyRow(key: key, editingKeyID: $editingKeyID)
             }
-            .onDelete(perform: groupKeyDeleteAction)
             if !isReadOnly {
                 Button {
                     showAddKey = true
