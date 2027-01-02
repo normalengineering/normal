@@ -44,7 +44,6 @@ struct ExpandableSection<Content: View>: View {
                 .frame(height: isExpanded ? contentHeight : 0, alignment: .top)
                 .clipped()
                 .opacity(isExpanded ? 1 : 0)
-                .accessibilityHidden(!isExpanded)
         }
     }
 }

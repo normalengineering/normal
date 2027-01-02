@@ -32,7 +32,8 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 
 ## Visual system and SwiftUI
 
-- **Native first:** Use standard `List`, `Form`, `NavigationStack`, `Section`, SF Symbols, and semantic styles. Exception: screens built around `ExpandableSection` (FAQ, Emergency Unblock) use a `ScrollView` of `GroupedSection` cards, because `List` resizes rows without animating them and the expansion jumps.
+- **Native first:** Use standard `List`, `Form`, `NavigationStack`, `Section`, SF Symbols, and semantic styles. FAQ and Emergency Unblock use a `ScrollView` with `GroupedSection` cards so expanding an answer moves the rows below it smoothly.
+- **Expandable answers.** Skip the animation when Reduce Motion is on. Announce whether each question is expanded or collapsed. Only expose the instructions for open methods, even when the parent answer is open. Remember each method’s state while the FAQ stays on screen.
 - **Tokens & shared components:** Use `DS` (`DesignTokens.swift`) instead of hardcoded spacing/radii/opacities. Reuse `GlassCard`, `PrimaryActionButton`, `SecondaryTextButton`, `AdaptiveStack`, `AdaptivePickerStyle`, `CloseButton`, `FooterMessage`, `MessageView`, `SummaryRow`, `CountRow`, `CountChevronRow`, `KeyProtectedToggle`, `ReorderableListView`, `SelectionIconRow`, `ExpandableSection`, `GroupedSection`, `UnblockingDefaultsSection`, `editProtectionBar`, `activeEditSessionBar`, and `editUnblockHost`.
 - **Semantic colors:** `.tint`/`.blue` (primary actions, Block All, info), `.red` (destructive, Unblock All, errors, Block Radius, reached limits), `.orange` (warnings, pauses, cooldowns), `.green` (verified states, Unblock Radius).
 - **iOS 17.4–26 & iPad:** Minimum target is iOS/iPadOS 17.4. Gate iOS 18+ (`Tab`, Control Center) and iOS 26+ (`.glassEffect`, `Button(role: .close)`, `.buttonStyle(.glass)`, `app.shadow`) with `#available` fallbacks. Check hardware capabilities for iPad (e.g., hide NFC when unavailable).

@@ -427,9 +427,13 @@ final class NormalUITests: XCTestCase {
         let faqTab = app.tabBars.buttons["FAQ"]
         require(faqTab, "Settings should have an FAQ tab")
         faqTab.tap()
-        let question = app.buttons["Is Normal really free?"]
-        let answer = app.staticTexts["Yes, it shouldn't cost anything to use your phone less."]
-        require(question, "The FAQ should list the question")
+        let guide = app.buttons["Can I prevent disabling Normal via Settings? I want to make it impossible to access blocked apps."]
+        require(guide, "The FAQ should list the Settings guide")
+        guide.tap()
+
+        let question = app.buttons["Method 1: Shortcuts automation"]
+        let answer = app.staticTexts["Step 1: Create the automation"]
+        require(question, "The guide should show its nested questions")
         XCTAssertEqual(question.value as? String, "Collapsed")
         XCTAssertFalse(answer.exists, "VoiceOver should not reach a hidden answer")
 
