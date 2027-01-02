@@ -1,0 +1,5 @@
+{
+  "autoReview": ["open"],
+  "effort": "base",
+  "commentTypes": ["logic", "syntax"]
+}
