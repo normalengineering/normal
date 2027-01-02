@@ -62,13 +62,9 @@ struct ScheduleFormSheet: View {
         return availableDomains
     }
 
-    private var effectiveCustomDomains: [String] {
-        customDomainsEnabled ? storedCustomDomains : []
-    }
-
     private var canSave: Bool {
         !name.trimmingCharacters(in: .whitespaces).isEmpty
-            && (selection.count > 0 || !effectiveCustomDomains.isEmpty)
+            && (selection.count > 0 || !storedCustomDomains.isEmpty)
             && !selectedWeekdays.isEmpty
             && !isDurationTooShort
     }

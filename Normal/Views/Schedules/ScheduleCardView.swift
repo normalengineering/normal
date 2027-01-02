@@ -42,6 +42,10 @@ struct ScheduleCardView: View {
 
     private var needsSync: Bool { mainSelection.needsSync(schedule) }
 
+    private var hasOnlyHiddenWebsites: Bool {
+        !settings.enableCustomDomains && schedule.selection.isEmpty && !schedule.customDomains.isEmpty
+    }
+
     private var blockedMessage: LocalizedStringKey? {
         BlockedMessage.managingSchedules(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey)
     }
@@ -60,8 +64,8 @@ struct ScheduleCardView: View {
             timingRow
             weekdayChips
             tokenStrip
-            if needsSync {
-                syncWarningText
+            if needsSync || hasOnlyHiddenWebsites {
+                warningText
             }
             if hasRetry {
                 InterruptedSelectionMessage(editState: editState, hasGlobalKey: hasGlobalKey, hasSelection: !mainSelection.isEmpty)
@@ -250,9 +254,11 @@ struct ScheduleCardView: View {
         }
     }
 
-    private var syncWarningText: some View {
+    private var warningText: some View {
         Group {
-            if schedule.isEnabled {
+            if hasOnlyHiddenWebsites {
+                Text("Turn on Custom Websites in Settings to use this schedule.")
+            } else if schedule.isEnabled {
                 Text("Some items are missing from App Select. Choose apps or websites again.")
             } else {
                 Text("Schedule off. Choose apps or websites again, then turn the schedule on.")
