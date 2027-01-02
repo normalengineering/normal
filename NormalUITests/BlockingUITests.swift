@@ -798,6 +798,7 @@ final class BlockingUITests: XCTestCase {
         let website = app.buttons["customDomains.row.apple.com"]
         require(website, "The schedule should still show a saved website removed from App Select")
         XCTAssertFalse(website.isEnabled, "The saved website must be read-only while blocked")
+        require(app.staticTexts["Unblock all apps to change websites."], "Explain how to enable editing")
     }
 
     func testScheduleAndItsWebsitesAreReadOnlyWithoutAGlobalKey() {
