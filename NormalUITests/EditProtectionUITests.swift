@@ -165,6 +165,7 @@ final class EditProtectionUITests: XCTestCase {
         unblockEditing(app)
         visible(app.buttons["keys.addButton"]).tap()
         visible(app.buttons["Location"]).tap()
+        app.swipeUp()
         visible(app.buttons["key.locationButton"]).tap()
         visible(app.otherElements["locationPicker.map"].firstMatch).tap()
         let delete = visible(app.buttons["Delete Key"])
