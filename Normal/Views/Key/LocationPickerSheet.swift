@@ -22,14 +22,6 @@ struct LocationPickerSheet: View {
     @State private var inspectedKey: Key?
     @State private var unblockAlert: UnblockAlert?
 
-    private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
-        if editState == .checkingBlocks { return BlockedMessage.checking }
-        if editState.isBlocked {
-            return editState == .requiresKey ? "Unblock editing to delete keys." : BlockedMessage.deleteKeys
-        }
-        return deletionRestriction(for: key)
-    }
-
     private func deletionRestriction(for key: Key) -> LocalizedStringKey? {
         if groupID != nil, key.groupID != groupID {
             return "Global keys can be deleted in the Keys tab."
@@ -85,10 +77,11 @@ struct LocationPickerSheet: View {
                 LocationKeyInfoSheet(
                     key: key,
                     currentLocation: currentLocation,
-                    deleteDisabledReason: deleteDisabledReason(for: key),
+                    deleteDisabledReason: deletionRestriction(for: key),
                     onDelete: { delete(key) }
                 )
                 .unblockAlert($unblockAlert)
+                .editUnblockHost()
             }
             .task(initialResolve)
         }

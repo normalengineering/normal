@@ -2,6 +2,7 @@ import CoreLocation
 import SwiftUI
 
 struct LocationKeyInfoSheet: View {
+    @EditAccess private var editState
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -13,7 +14,7 @@ struct LocationKeyInfoSheet: View {
     @State private var showDeleteConfirmation = false
 
     private var canDelete: Bool {
-        deleteDisabledReason == nil
+        !editState.isBlocked && deleteDisabledReason == nil
     }
 
     private var tint: Color {
@@ -61,7 +62,7 @@ struct LocationKeyInfoSheet: View {
                 .controlSize(.large)
                 .disabled(!canDelete)
 
-                if let deleteDisabledReason {
+                if !editState.isBlocked, let deleteDisabledReason {
                     Text(deleteDisabledReason)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -71,6 +72,7 @@ struct LocationKeyInfoSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
+        .editProtectionBar(editState, unblockAllMessage: BlockedMessage.deleteKeys)
         .presentationDetents(detents)
         .presentationDragIndicator(.visible)
         .deleteConfirmation(
@@ -82,7 +84,8 @@ struct LocationKeyInfoSheet: View {
     }
 
     private var detents: Set<PresentationDetent> {
-        dynamicTypeSize.isAccessibilitySize ? [.medium, .large] : [.height(canDelete ? 260 : 300)]
+        if dynamicTypeSize.isAccessibilitySize || editState != .open { return [.medium, .large] }
+        return [.height(canDelete ? 260 : 300)]
     }
 
     private func infoPill(title: String, value: String) -> some View {

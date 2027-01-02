@@ -159,6 +159,23 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
 
+    func testLocationKeyDetailsAllowVerificationWithoutClosingTheMap() {
+        let app = launch(["-uiTestSeedLocationKey"])
+        app.mainTab("Keys").tap()
+        unblockEditing(app)
+        visible(app.buttons["keys.addButton"]).tap()
+        visible(app.buttons["Location"]).tap()
+        visible(app.buttons["key.locationButton"]).tap()
+        visible(app.otherElements["locationPicker.map"].firstMatch).tap()
+        let delete = visible(app.buttons["Delete Key"])
+
+        editButton("blockButton", in: app).tap()
+        XCTAssertFalse(delete.isEnabled)
+        unblockEditing(app)
+
+        XCTAssertTrue(visible(delete).isEnabled)
+    }
+
     func testNewGroupKeepsTheUnsavedKeyWhenABlockStartsAtSave() {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
         let app = launch(["-uiTestPendingBlock", request])
