@@ -20,6 +20,7 @@ struct DonationView: View {
                     Image(systemName: "heart.fill")
                         .font(.largeTitle)
                         .foregroundStyle(.pink)
+                        .accessibilityHidden(true)
                     Text("Support Normal")
                         .font(.title2.bold())
                     Text(

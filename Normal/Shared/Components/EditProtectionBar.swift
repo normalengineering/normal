@@ -3,24 +3,34 @@ import SwiftUI
 
 @propertyWrapper
 struct EditAccess: DynamicProperty {
+    @Environment(\.modelContext) private var modelContext
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(EditSessionService.self) private var editSessionService
+    @Environment(TimedUnblockService.self) private var timedUnblockService
+    @Environment(DraftKeys.self) private var draft: DraftKeys?
     @Query private var allSettings: [Settings]
     @Query private var keys: [Key]
 
-    private let addingGlobalKey: Bool
+    private let purpose: EditAccessPurpose
 
-    init(addingGlobalKey: Bool = false) {
-        self.addingGlobalKey = addingGlobalKey
+    init(purpose: EditAccessPurpose = .standard) {
+        self.purpose = purpose
     }
 
     var wrappedValue: EditProtectionState {
-        if screenTimeService.isCheckingBlocks, !addingGlobalKey || Key.hasUsableGlobalKey(in: keys) { return .checkingBlocks }
+        if screenTimeService.isCheckingBlocks, purpose != .addingGlobalKey || Key.hasUsableGlobalKey(in: keys) { return .checkingBlocks }
         return editSessionService.access(
             mode: allSettings.unwrapped.editProtectionMode,
             keys: keys,
             activeShieldCount: screenTimeService.activeShieldCount(),
-            addingGlobalKey: addingGlobalKey
+            purpose: purpose
+        )
+    }
+
+    var projectedValue: ModelEdits {
+        ModelEdits(
+            context: modelContext, draft: draft, screenTime: screenTimeService, timers: timedUnblockService,
+            editState: { wrappedValue }
         )
     }
 }

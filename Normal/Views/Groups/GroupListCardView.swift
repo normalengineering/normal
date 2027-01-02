@@ -19,9 +19,9 @@ struct GroupListCardView: View {
     @Binding var pendingGroupID: UUID?
     @Binding var durationGrant: UnblockGrant?
     @Binding var unblockAlert: UnblockAlert?
+    @Binding var editingGroupID: UUID?
     @Binding var failedRepair: FailedSelectionRepair?
 
-    @State private var isEditing = false
     @State private var repair: SelectionDraft?
     @State private var showDeleteConfirmation = false
 
@@ -93,9 +93,6 @@ struct GroupListCardView: View {
             onEdit: openCard,
             onDelete: { showDeleteConfirmation = true }
         )
-        .sheet(isPresented: $isEditing) {
-            GroupFormSheet(existing: appGroup)
-        }
         .sheet(item: $repair) { request in
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
@@ -111,19 +108,17 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard canManage else {
-                    screenTimeService.notifyUpdate()
-                    return
+                guard hasGlobalKey else { return }
+                let failure = $editState.checkedEdit { hasAccess in
+                    BlockActions.deleteGroup(
+                        appGroup,
+                        from: modelContext,
+                        timedUnblockService: timedUnblockService,
+                        screenTimeService: screenTimeService,
+                        hasEditAccess: { hasAccess() && hasGlobalKey }
+                    )
                 }
-                if !BlockActions.deleteGroup(
-                    appGroup,
-                    from: modelContext,
-                    timedUnblockService: timedUnblockService,
-                    screenTimeService: screenTimeService,
-                    hasEditAccess: { canManage }
-                ) {
-                    unblockAlert = .deleteFailed
-                }
+                if let failure { unblockAlert = .deleteFailed(failure) }
             }
         )
     }
@@ -134,7 +129,7 @@ struct GroupListCardView: View {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
-            isEditing = true
+            editingGroupID = appGroup.id
         }
     }
 
@@ -208,7 +203,9 @@ struct GroupListCardView: View {
     private func timedUnblockRow(endDate: Date) -> some View {
         AdaptiveStack(spacing: DS.Spacing.sm) {
             HStack(spacing: DS.Spacing.sm) {
-                Image(systemName: "timer").foregroundStyle(.orange)
+                Image(systemName: "timer")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
                 Text(timerInterval: .now...endDate, countsDown: true)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)

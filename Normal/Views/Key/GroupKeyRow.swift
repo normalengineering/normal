@@ -1,16 +1,15 @@
 import SwiftUI
 
 struct GroupKeyRow: View {
-    @EditableKeys private var keys
     @EditAccess private var editState
-    @Environment(ScreenTimeService.self) private var screenTimeService
     let key: Key
+    @Binding var editingKeyID: UUID?
 
-    @State private var isEditing = false
+    @State private var unblockAlert: UnblockAlert?
 
     var body: some View {
         Button {
-            isEditing = true
+            editingKeyID = key.id
         } label: {
             HStack {
                 Label {
@@ -30,17 +29,9 @@ struct GroupKeyRow: View {
         .buttonStyle(.plain)
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
-            onEdit: { isEditing = true },
-            onDelete: {
-                guard !editState.isBlocked else {
-                    screenTimeService.notifyUpdate()
-                    return
-                }
-                $keys.delete(key)
-            }
+            onEdit: { editingKeyID = key.id },
+            onDelete: { unblockAlert = $editState.delete([key]).map(UnblockAlert.deleteFailed) }
         )
-        .sheet(isPresented: $isEditing) {
-            KeyFormSheet(existing: key)
-        }
+        .unblockAlert($unblockAlert)
     }
 }

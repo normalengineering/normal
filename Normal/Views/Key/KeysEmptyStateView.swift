@@ -25,6 +25,7 @@ struct KeysEmptyStateView: View {
             Image(systemName: "key.viewfinder")
                 .font(.largeTitle)
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text("No Keys Yet").font(.title2.bold())
             Text(noKeysDescription)
                 .font(.subheadline)

@@ -14,9 +14,12 @@ struct SelectAppForGroupRowView<T: Hashable>: View {
                 Spacer()
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                     .foregroundStyle(isSelected ? .blue : .secondary)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("selectApps.row")
     }
 
     @ViewBuilder

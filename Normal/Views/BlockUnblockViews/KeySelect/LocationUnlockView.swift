@@ -138,6 +138,7 @@ struct LocationUnlockView: View {
                 .font(.title2)
                 .foregroundStyle(tint)
                 .frame(width: DS.Size.iconWell)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DS.Spacing.xs - 2) {
                 Text(title).font(.headline)
                 if let subtitle {

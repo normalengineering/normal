@@ -14,6 +14,7 @@ struct TimedUnblockBannerView: View {
                         Image(systemName: "timer")
                             .font(.title2)
                             .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: DS.Spacing.xs - 2) {
                             Text("Timed Unblock Active").font(.headline)
                             Text(timerInterval: .now...endDate, countsDown: true)

@@ -3,7 +3,6 @@ import SwiftData
 import SwiftUI
 
 struct ScheduleCardView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(ScheduleService.self) private var scheduleService
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
@@ -24,9 +23,9 @@ struct ScheduleCardView: View {
         settings.enableCustomDomains ? schedule.customDomains : []
     }
 
+    @Binding var editingScheduleID: UUID?
     @Binding var failedRepair: FailedSelectionRepair?
 
-    @State private var isEditing = false
     @State private var repair: SelectionDraft?
     @State private var showDeleteConfirmation = false
     @State private var showToggleConfirmation = false
@@ -77,9 +76,6 @@ struct ScheduleCardView: View {
             onDuplicate: duplicateSchedule,
             onDelete: { showDeleteConfirmation = true }
         )
-        .sheet(isPresented: $isEditing) {
-            ScheduleFormSheet(existing: schedule)
-        }
         .sheet(
             item: $repair,
             onDismiss: {
@@ -195,7 +191,7 @@ struct ScheduleCardView: View {
 
     @ViewBuilder
     private var confirmingToggle: some View {
-        let toggle = Toggle("", isOn: enabledBinding)
+        let toggle = Toggle(schedule.name, isOn: enabledBinding)
             .labelsHidden()
             .tint(.accentColor)
         if #available(iOS 18.0, *) {
@@ -279,7 +275,7 @@ struct ScheduleCardView: View {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
-            isEditing = true
+            editingScheduleID = schedule.id
         }
     }
 
@@ -322,16 +318,11 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
-        guard !isLocked else {
+        guard hasGlobalKey, !needsSync else {
             screenTimeService.notifyUpdate()
             return
         }
-        let ordered = allSchedules.sorted { $0.sortIndex < $1.sortIndex }
-        let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: allSchedules.map(\.name)))
-        withAnimation {
-            modelContext.insert(copy)
-            _ = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-        }
+        error = withAnimation { $editState.duplicate(schedule, among: allSchedules) }
     }
 
     private func deleteSchedule() {
