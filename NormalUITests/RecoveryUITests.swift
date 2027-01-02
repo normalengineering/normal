@@ -270,6 +270,16 @@ final class RecoveryUITests: XCTestCase {
         require(app.navigationBars["New Group"], "The form should stay open")
     }
 
+    func testSwipingAwayANewGroupsKeyDoesNotAsk() {
+        let app = openNewGroup(addingKey: "Desk")
+
+        app.cells.containing(.staticText, identifier: "Desk").firstMatch.swipeLeft()
+        app.buttons["Delete"].tap()
+
+        XCTAssertTrue(app.staticTexts["Desk"].waitForNonExistence(timeout: timeout), "The form should no longer list the key")
+        require(app.navigationBars["New Group"], "The form should stay open")
+    }
+
     func testCancellingANewGroupDiscardsItsDraftKey() {
         let app = openNewGroup(addingKey: "Desk")
 

@@ -19,7 +19,7 @@ struct LocationPickerSheet: View {
     @State private var currentLocation: CLLocation?
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var permissionDenied = false
-    @State private var inspectedKey: Key?
+    @State private var inspectedKeyID: UUID?
     @State private var unblockAlert: UnblockAlert?
 
     private func deletionRestriction(for key: Key) -> LocalizedStringKey? {
@@ -50,7 +50,7 @@ struct LocationPickerSheet: View {
                     pin: $pin,
                     position: $position,
                     radiusMeters: radiusMeters,
-                    onInspect: { inspectedKey = $0 }
+                    onInspect: { inspectedKeyID = $0.id }
                 )
 
                 if dynamicTypeSize.isAccessibilitySize {
@@ -73,7 +73,7 @@ struct LocationPickerSheet: View {
                         .accessibilityIdentifier("locationPicker.saveButton")
                 }
             }
-            .sheet(item: $inspectedKey) { key in
+            .editSheet(for: $inspectedKeyID, in: existingZones) { key in
                 LocationKeyInfoSheet(
                     key: key,
                     currentLocation: currentLocation,
@@ -146,7 +146,7 @@ struct LocationPickerSheet: View {
             unblockAlert = .deleteFailed(failure)
             return
         }
-        inspectedKey = nil
+        inspectedKeyID = nil
     }
 
     private func save() {

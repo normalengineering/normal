@@ -5,6 +5,7 @@ struct GroupKeyRow: View {
     let key: Key
     @Binding var editingKeyID: UUID?
 
+    @State private var showDeleteConfirmation = false
     @State private var unblockAlert: UnblockAlert?
 
     var body: some View {
@@ -27,11 +28,35 @@ struct GroupKeyRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .swipeActions {
+            if !editState.isBlocked {
+                Button("Delete", systemImage: "trash", action: attemptDelete)
+                    .tint(.red)
+            }
+        }
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
             onEdit: { editingKeyID = key.id },
-            onDelete: { unblockAlert = $editState.delete([key]).map(UnblockAlert.deleteFailed) }
+            onDelete: attemptDelete
+        )
+        .deleteConfirmation(
+            title: "Delete Key?",
+            itemName: key.name,
+            isPresented: $showDeleteConfirmation,
+            onDelete: delete
         )
         .unblockAlert($unblockAlert)
+    }
+
+    private func attemptDelete() {
+        if $editState.draft == nil {
+            showDeleteConfirmation = true
+        } else {
+            delete()
+        }
+    }
+
+    private func delete() {
+        unblockAlert = $editState.delete([key]).map(UnblockAlert.deleteFailed)
     }
 }
