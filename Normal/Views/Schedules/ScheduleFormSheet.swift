@@ -133,7 +133,7 @@ struct ScheduleFormSheet: View {
             .onChange(of: existing?.isEnabled) { _, enabled in
                 if enabled == false { isEnabled = false }
             }
-            .navigationTitle(isReadOnly ? "Schedule" : (isNew ? "New Schedule" : "Edit Schedule"))
+            .navigationTitle(isNew ? "New Schedule" : (isReadOnly ? "Schedule" : "Edit Schedule"))
             .navigationBarTitleDisplayMode(.inline)
             .editProtectionBar(editState, unblockAllMessage: BlockedMessage.schedules) {
                 if let message = blockedMessage {
@@ -141,7 +141,7 @@ struct ScheduleFormSheet: View {
                 }
             }
             .toolbar {
-                if isReadOnly {
+                if isReadOnly, !isNew {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done") { dismiss() }.fontWeight(.semibold)
                     }
