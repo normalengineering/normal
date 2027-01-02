@@ -10,6 +10,7 @@ struct InlineIconText: View {
         HStack(spacing: DS.Spacing.xs - 1) {
             Image(systemName: systemImage)
                 .font(.caption2)
+                .accessibilityHidden(true)
             Text(text)
                 .font(size)
         }

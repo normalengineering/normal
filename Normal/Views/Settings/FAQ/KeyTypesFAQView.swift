@@ -27,6 +27,7 @@ struct KeyTypesFAQView: View {
         HStack(alignment: .top, spacing: DS.Spacing.sm) {
             Image(systemName: "ipad")
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: DS.Spacing.xs) {
                 Text("Using an iPad?").fontWeight(.semibold).foregroundStyle(.primary)
                 Text("This device can't scan NFC, so NFC tags won't work here. Use a QR code, barcode, or location instead.")

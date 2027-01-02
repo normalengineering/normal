@@ -41,6 +41,7 @@ jobs:
         run: xcrun simctl bootstatus "$SIMULATOR" -b || true
 
       - name: Run UI tests
+        id: tests
         run: |
           set -o pipefail
           xcodebuild test \
@@ -57,6 +58,8 @@ jobs:
 
       - name: Summarize results
         if: ${{ !cancelled() }}
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
         run: python3 .github/scripts/junit-summary.py build/reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
 
       - name: Coverage summary

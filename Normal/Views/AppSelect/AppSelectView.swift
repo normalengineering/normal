@@ -3,7 +3,8 @@ import SwiftData
 import SwiftUI
 
 struct AppSelectView: View {
-    @EditAccess private var editState
+    @EditAccess private var standardAccess
+    @EditAccess(purpose: .appPicker) private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
     @Environment(ScheduleService.self) private var scheduleService
     @Environment(TimedUnblockService.self) private var timedUnblockService
@@ -12,14 +13,27 @@ struct AppSelectView: View {
     @Query private var selectedApps: [SelectedApps]
     @Query private var appGroups: [AppGroup]
     @Query private var schedules: [BlockSchedule]
+    @Query private var usageLimits: [UsageLimit]
     @Query private var allSettings: [Settings]
 
-    @State private var showSelectionChangeAlert = false
-    @State private var isFamilyActivityPickerPresented = false
+    @State private var warning: SelectionChangeWarning?
+    @State private var picker: PickerRequest?
+
+    private struct PickerRequest: Identifiable {
+        let id = UUID()
+        let unblockOnSave: Bool
+    }
+
+    private var verified: Bool {
+        if case .sessionActive = editState { return true }
+        return false
+    }
+
     private var editor: MainSelectionEditor {
         MainSelectionEditor(
             screenTime: screenTimeService, timers: timedUnblockService, scheduleService: scheduleService, schedules: schedules,
-            hasEditAccess: { !editState.isBlocked })
+            hasEditAccess: { !standardAccess.isBlocked },
+            verifiedPickerAccess: { verified })
     }
 
     private var selection: FamilyActivitySelection {
@@ -56,7 +70,10 @@ struct AppSelectView: View {
     }
 
     private var selectionChangeWarning: SelectionChangeWarning? {
-        SelectionChangeWarning(hasGroups: !appGroups.isEmpty, hasSchedules: !schedules.isEmpty)
+        if verified {
+            return .unblockOnSave(hasGroups: !appGroups.isEmpty, hasSchedules: !schedules.isEmpty, hasLimits: !usageLimits.isEmpty)
+        }
+        return SelectionChangeWarning(hasGroups: !appGroups.isEmpty, hasSchedules: !schedules.isEmpty)
     }
 
     private var buttonTitle: LocalizedStringKey {
@@ -94,7 +111,7 @@ struct AppSelectView: View {
                 }
                 SelectionListView(selection: selection)
             }
-            .editProtectionBar(editState, unblockAllMessage: "Unblock all apps to edit selection.")
+            .editProtectionBar(editState == .open ? standardAccess : editState, unblockAllMessage: "Unblock all apps to edit selection.")
             .navigationTitle("App Select")
             .settingsToolbar()
             .onAppear {
@@ -102,24 +119,28 @@ struct AppSelectView: View {
                     _ = editor.canOpenPicker()
                 }
             }
-            .alert(selectionChangeWarning?.title ?? "", isPresented: $showSelectionChangeAlert) {
+            .alert(
+                warning?.title ?? "",
+                isPresented: Binding(get: { warning != nil }, set: { if !$0 { warning = nil } }),
+                presenting: warning
+            ) { notice in
                 Button("Cancel", role: .cancel) {}
                 Button("Continue", role: .destructive) {
-                    presentPicker()
+                    presentPicker(unblockOnSave: notice.unblocksOnSave)
                 }
-            } message: {
-                if let selectionChangeWarning {
-                    Text(selectionChangeWarning.message)
+            } message: { notice in
+                Text(notice.message)
+            }
+            .sheet(item: $picker) { request in
+                AppSelectionPicker(selection: selection) { next in
+                    picker = nil
+                    save(next, domains: customDomains, unblockOnSave: request.unblockOnSave)
                 }
             }
-            .familyActivityPicker(
-                isPresented: $isFamilyActivityPickerPresented,
-                selection: Binding(get: { selection }, set: { save($0, domains: customDomains) })
-            )
-            .onChange(of: editState.isBlocked) { _, blocked in
-                if blocked {
-                    showSelectionChangeAlert = false
-                    isFamilyActivityPickerPresented = false
+            .onChange(of: editState) { _, state in
+                if state.isBlocked || picker?.unblockOnSave != verified {
+                    picker = nil
+                    warning = nil
                 }
             }
         }
@@ -129,27 +150,29 @@ struct AppSelectView: View {
     private func onUpdateSelectionButton() {
         guard !editState.isBlocked else { return }
         screenTimeService.ifAuthorized {
-            guard selectionChangeWarning != nil else {
-                presentPicker()
+            guard let notice = selectionChangeWarning else {
+                presentPicker(unblockOnSave: false)
                 return
             }
-            guard editor.canOpenPicker() else {
+            guard editor.canOpenPicker(unblockOnSave: notice.unblocksOnSave) else {
                 unblockAlert = .updateFailed
                 return
             }
-            showSelectionChangeAlert = true
+            warning = notice
         }
     }
 
-    private func presentPicker() {
-        guard screenTimeService.isAuthorizedNow, editor.canOpenPicker() else {
+    private func presentPicker(unblockOnSave: Bool) {
+        guard screenTimeService.isAuthorizedNow, verified == unblockOnSave,
+            editor.canOpenPicker(unblockOnSave: unblockOnSave)
+        else {
             unblockAlert = .updateFailed
             return
         }
-        isFamilyActivityPickerPresented = true
+        picker = PickerRequest(unblockOnSave: unblockOnSave)
     }
 
-    private func save(_ next: FamilyActivitySelection, domains: [String]) {
+    private func save(_ next: FamilyActivitySelection, domains: [String], unblockOnSave: Bool = false) {
         guard next != selection || domains != customDomains else { return }
         guard next == selection || screenTimeService.isAuthorizedNow else {
             unblockAlert = .updateFailed
@@ -158,17 +181,49 @@ struct AppSelectView: View {
         let main = mainSelection ?? SelectedApps(selection: selection)
         let inserting = main.modelContext == nil
         if inserting { modelContext.insert(main) }
-        guard editor.save(main, selection: next, domains: domains, settings: allSettings.unwrapped) else {
+        guard editor.save(main, selection: next, domains: domains, settings: allSettings.unwrapped, unblockOnSave: unblockOnSave) else {
             if inserting, modelContext.insertedModelsArray.contains(where: { $0 === main }) {
                 modelContext.delete(main)
             }
             unblockAlert = .updateFailed
             return
         }
+        if unblockOnSave { BlockActions.playHaptic() }
+    }
+}
+
+private struct AppSelectionPicker: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: FamilyActivitySelection
+    let selection: FamilyActivitySelection
+    let onSave: (FamilyActivitySelection) -> Void
+
+    init(selection: FamilyActivitySelection, onSave: @escaping (FamilyActivitySelection) -> Void) {
+        self.selection = selection
+        self.onSave = onSave
+        _draft = State(initialValue: selection)
+    }
+
+    var body: some View {
+        NavigationStack {
+            FamilyActivityPicker(selection: $draft)
+                .navigationTitle("App Select")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { onSave(draft) }
+                            .disabled(draft.hasSameTokens(as: selection))
+                    }
+                }
+        }
     }
 }
 
 enum SelectionChangeWarning: Equatable {
+    case unblockOnSave(hasGroups: Bool, hasSchedules: Bool, hasLimits: Bool)
     case groups
     case schedules
     case groupsAndSchedules
@@ -182,22 +237,47 @@ enum SelectionChangeWarning: Equatable {
         }
     }
 
+    var unblocksOnSave: Bool {
+        if case .unblockOnSave = self { return true }
+        return false
+    }
+
     var title: LocalizedStringKey {
         switch self {
+        case .unblockOnSave: "Update selected apps?"
         case .groups: "Selection may affect existing groups"
         case .schedules: "Selection may affect existing schedules"
         case .groupsAndSchedules: "Selection may affect existing groups and schedules"
         }
     }
 
-    var message: LocalizedStringKey {
+    var message: String {
         switch self {
+        case .unblockOnSave(let hasGroups, let hasSchedules, let hasLimits):
+            var sentences = [String(localized: "Saving changes will unblock all apps and websites and end all breaks.")]
+            switch (hasGroups, hasSchedules) {
+            case (true, true): sentences.append(String(localized: "Groups and schedules may need updating."))
+            case (true, false): sentences.append(String(localized: "Groups may need updating."))
+            case (false, true): sentences.append(String(localized: "Schedules may need updating."))
+            case (false, false): break
+            }
+            if hasLimits { sentences.append(String(localized: "Max Daily Limits still apply.")) }
+            return sentences.joined(separator: " ")
         case .groups:
-            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
+            )
         case .schedules:
-            "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Affected schedules turn off immediately, even during a break. Apps may block again."
+            )
         case .groupsAndSchedules:
-            "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
+            return String(
+                localized:
+                    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Affected schedules turn off immediately. Apps may block again."
+            )
         }
     }
 }

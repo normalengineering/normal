@@ -688,9 +688,20 @@ struct BlockingMigrationTests {
         let mail = try legacyMailUnblock(h)
         let container = try InMemoryModelContainer.make(storing: h.main, mail)
 
-        try h.scheduleService.remove(
-            mail, remaining: [], screenTimeService: h.screenTime, hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
-        )
+        func deleteMail() throws {
+            try h.scheduleService.remove(
+                mail, remaining: [], screenTimeService: h.screenTime, hasEditAccess: { h.screenTime.activeShieldCount() == 0 }
+            )
+        }
+
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) { try deleteMail() }
+        #expect(h.blocked.isEmpty)
+        try #require(h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock))
+        try #require(h.blocked == h.apps(4))
+        try h.unblockAllTimed(.thirtyMinutes)
+        try deleteMail()
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(13, 30))
 
         #expect(try ModelContext(container).fetchCount(FetchDescriptor<BlockSchedule>()) == 0)
         #expect(h.blocked == h.apps(4))

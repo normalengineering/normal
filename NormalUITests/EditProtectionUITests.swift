@@ -159,6 +159,66 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
 
+    func testLocationKeyDetailsAllowVerificationWithoutClosingTheMap() {
+        let app = launch(["-uiTestSeedLocationKey"])
+        app.mainTab("Keys").tap()
+        unblockEditing(app)
+        visible(app.buttons["keys.addButton"]).tap()
+        visible(app.buttons["Location"]).tap()
+        visible(app.buttons["key.locationButton"]).tap()
+        visible(app.otherElements["locationPicker.map"].firstMatch).tap()
+        let delete = visible(app.buttons["Delete Key"])
+
+        editButton("blockButton", in: app).tap()
+        XCTAssertFalse(delete.isEnabled)
+        unblockEditing(app)
+
+        XCTAssertTrue(visible(delete).isEnabled)
+    }
+
+    func testNewGroupKeepsTheUnsavedKeyWhenABlockStartsAtSave() {
+        let request = "org.normalengineering.test.\(UUID().uuidString)"
+        let app = launch(["-uiTestPendingBlock", request])
+        app.mainTab("Groups").tap()
+        unblockEditing(app)
+        visible(app.buttons["Create Group"]).tap()
+        visible(app.textFields["Group Name"])
+        let add = app.buttons["Add Key"]
+        if !add.exists || !add.isHittable { app.swipeUp() }
+        add.tap()
+        let name = visible(app.textFields["key.nameField"])
+        name.tap()
+        name.typeText("Desk")
+        app.buttons["key.scanButton"].tap()
+        visible(app.staticTexts["Key Linked"])
+
+        queueBlock(request)
+        app.buttons["key.saveButton"].tap()
+
+        let alert = visible(app.alerts["Couldn't Save Key"])
+        XCTAssertTrue(alert.staticTexts["Unblock all apps and websites before editing."].exists)
+        alert.buttons["OK"].tap()
+        XCTAssertEqual(visible(name).value as? String, "Desk")
+        visible(app.staticTexts["Key Linked"])
+        XCTAssertFalse(app.buttons["key.saveButton"].isEnabled)
+    }
+
+    func testNewGroupKeepsItsNameWhenABlockStarts() {
+        let request = "org.normalengineering.test.\(UUID().uuidString)"
+        let app = launch(["-uiTestPendingBlock", request], withKey: false)
+        app.mainTab("Groups").tap()
+        visible(app.buttons["Create Group"]).tap()
+        let name = visible(app.textFields["Group Name"])
+        name.tap()
+        name.typeText("Work")
+        queueBlock(request)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        visible(app.navigationBars["Group"])
+        visible(app.staticTexts["Work"])
+    }
+
     private func interruptedScheduleRepair() -> XCUIApplication {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
         let app = launch(
@@ -216,15 +276,37 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertFalse(visible(done).isEnabled)
     }
 
-    func testStartingABlockDuringATimedEditSessionClosesAccess() {
-        let app = launch(["-uiTestSeedSchedule"])
+    func testKeyVerificationWhileBlockedDoesNotUnblockOnCancel() {
+        let app = launch(["-uiTestStartBlocked", "-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+        app.mainTab("App Select").tap()
+        let update = visible(app.buttons["Select Apps"])
+        XCTAssertFalse(update.isEnabled)
+        unblockEditing(app)
+        update.tap()
+        let warning = visible(app.alerts["Update selected apps?"])
+        visible(warning.staticTexts["Saving changes will unblock all apps and websites and end all breaks."])
+        warning.buttons["Continue"].tap()
+        let picker = app.navigationBars["App Select"]
+        XCTAssertFalse(visible(picker.buttons["Save"]).isEnabled)
+        visible(picker.buttons["Cancel"]).tap()
+        app.mainTab("Home").tap()
+        visible(app.buttons["home.unblockAll"])
+    }
+
+    func testStartingABlockDuringATimedEditSessionOnlyAllowsTheMainPicker() {
+        let app = launch(["-uiTestSeedSchedule", "-uiTestSeedUsageLimit"])
         app.mainTab("Keys").tap()
         XCTAssertFalse(visible(app.buttons["keys.addButton"]).isEnabled)
         unblockEditing(app)
         XCTAssertTrue(app.buttons["keys.addButton"].isEnabled)
         blockAll(app)
         app.mainTab("App Select").tap()
-        XCTAssertFalse(visible(app.buttons["Update Selected Apps"]).isEnabled)
+        visible(app.buttons["Update Selected Apps"]).tap()
+        let warning = visible(app.alerts["Update selected apps?"])
+        let message = warning.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " ")
+        XCTAssertTrue(message.contains("Schedules may need updating."))
+        XCTAssertTrue(message.contains("Max Daily Limits still apply."))
+        warning.buttons["Cancel"].tap()
         app.mainTab("Schedules").tap()
         XCTAssertFalse(visible(app.switches["schedule.enabledToggle"]).isEnabled)
         app.mainTab("Home").tap()
@@ -252,6 +334,8 @@ final class EditProtectionUITests: XCTestCase {
     func testEmergencyUnblockAllowsReplacementKeyButDoesNotOverrideLaterBlocks() {
         let app = launch(["-uiTestStartBlocked", "-uiTestSeedSchedule"])
         emergencyUnblock(app)
+        visible(app.buttons["editProtection.blockButton"])
+        app.mainTab("App Select").tap()
         visible(app.buttons["editProtection.blockButton"])
         app.mainTab("Keys").tap()
         XCTAssertTrue(visible(app.buttons["keys.addButton"]).isEnabled)
@@ -335,8 +419,11 @@ final class EditProtectionUITests: XCTestCase {
         closeSettings(app)
         app.mainTab("Keys").tap()
         app.buttons["editProtection.unblockButton"].tap()
-        visible(app.buttons["timedUnblock.confirm"])
-        app.navigationBars.buttons["Cancel"].tap()
+        let confirm = visible(app.buttons["timedUnblock.confirm"])
+        let cancel = app.navigationBars.buttons["Cancel"]
+        cancel.tap()
+        if !confirm.waitForNonExistence(timeout: 2) { cancel.tap() }
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: timeout))
         openSettings(app)
         keyPicker.tap()
         app.buttons["None"].tap()

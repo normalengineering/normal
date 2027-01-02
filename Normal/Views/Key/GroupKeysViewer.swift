@@ -2,14 +2,14 @@ import SwiftData
 import SwiftUI
 
 struct GroupKeysViewer: View {
-    @Environment(\.modelContext) private var modelContext
     @EditAccess private var editState
-    @Environment(ScreenTimeService.self) private var screenTimeService
+    @State private var unblockAlert: UnblockAlert?
 
     @Query(filter: #Predicate<Key> { $0.groupID != nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var groupKeys: [Key]
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var groups: [AppGroup]
+    @State private var editingKeyID: UUID?
 
     private var sections: [(group: AppGroup, keys: [Key])] {
         groups.compactMap { group in
@@ -23,11 +23,15 @@ struct GroupKeysViewer: View {
             ForEach(sections, id: \.group.id) { section in
                 Section(section.group.name) {
                     ForEach(section.keys) { key in
-                        GroupKeyRow(key: key)
+                        GroupKeyRow(key: key, editingKeyID: $editingKeyID)
                     }
                     .onDelete(perform: editState.isBlocked ? nil : { offsets in delete(offsets, in: section.keys) })
                 }
             }
+        }
+        .unblockAlert($unblockAlert)
+        .editSheet(for: $editingKeyID, in: groupKeys) { key in
+            KeyFormSheet(existing: key)
         }
         .navigationTitle("Group Keys")
         .navigationBarTitleDisplayMode(.inline)
@@ -44,12 +48,6 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
-            return
-        }
-        for index in offsets {
-            modelContext.delete(keys[index])
-        }
+        unblockAlert = $editState.delete(offsets.map { keys[$0] }).map(UnblockAlert.deleteFailed)
     }
 }

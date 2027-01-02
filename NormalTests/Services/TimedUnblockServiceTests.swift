@@ -51,6 +51,19 @@ struct TimedUnblockServiceTests {
         #expect(h.activity.monitoredActivityNames.contains(SharedConstants.reblockHeartbeatActivityName))
     }
 
+    @Test func aBreakEndsWhenTheClockMovesPastItsDeadline() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        try h.unblockAllTimed(.thirtyMinutes)
+
+        h.passTime(to: h.at(9, 31))
+        h.notifications.post(name: .NSSystemClockDidChange, object: nil)
+
+        #expect(h.blocked == h.apps(1, 2))
+        #expect(!h.timedUnblock.isMainUnblockActive)
+    }
+
     @Test func failedMigrationKeepsTheExistingBreakAndMonitor() throws {
         let (service, activity, store) = makeService()
         let screenTime = FakeScreenTimeService()

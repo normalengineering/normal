@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct KeysView: View {
-    @EditAccess(addingGlobalKey: true) private var editState
+    @EditAccess(purpose: .addingGlobalKey) private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query(filter: #Predicate<Key> { $0.groupID == nil }, sort: [SortDescriptor(\Key.sortIndex)])
@@ -11,11 +11,13 @@ struct KeysView: View {
     private var groupKeys: [Key]
     @State private var isShowingSheet = false
     @State private var isShowingGroupKeys = false
+    @State private var editingKeyID: UUID?
 
     var body: some View {
         NavigationStack {
             content
                 .sheet(isPresented: $isShowingGroupKeys) { groupKeysSheet }
+                .sheet(isPresented: $isShowingSheet) { KeyFormSheet() }
                 .navigationTitle("Keys")
                 .settingsToolbar()
                 .toolbar {
@@ -31,9 +33,6 @@ struct KeysView: View {
                         }
                         .accessibilityIdentifier("keys.addButton")
                         .disabled(editState.isBlocked)
-                        .sheet(isPresented: $isShowingSheet) {
-                            KeyFormSheet()
-                        }
                     }
                 }
         }
@@ -47,8 +46,12 @@ struct KeysView: View {
                 ReorderableListView(
                     items: keys,
                     rowContent: { key in
-                        KeyListCardView(key: key)
-                    }, onMove: move, footer: { groupKeysRow })
+                        KeyListCardView(key: key, editingKeyID: $editingKeyID)
+                    }, onMove: move, footer: { groupKeysRow }
+                )
+                .editSheet(for: $editingKeyID, in: keys) { key in
+                    KeyFormSheet(existing: key)
+                }
             }
         }
         .editProtectionBar(editState, unblockAllMessage: BlockedMessage.keys) {

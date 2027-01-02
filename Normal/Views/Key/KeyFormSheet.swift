@@ -30,6 +30,7 @@ struct KeyFormSheet: View {
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
     @State private var didSave = false
+    @State private var unblockAlert: UnblockAlert?
 
     private var isNew: Bool {
         existing == nil
@@ -65,7 +66,7 @@ struct KeyFormSheet: View {
     }
 
     init(existing: Key? = nil, groupID: UUID? = nil) {
-        _editState = EditAccess(addingGlobalKey: existing == nil && groupID == nil)
+        _editState = EditAccess(purpose: existing == nil && groupID == nil ? .addingGlobalKey : .standard)
         self.existing = existing
         self.groupID = groupID
         _name = State(initialValue: existing?.name ?? "")
@@ -109,6 +110,7 @@ struct KeyFormSheet: View {
                                 Image(systemName: "checkmark.seal.fill")
                                     .foregroundStyle(.green)
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .disabled(isReadOnly)
@@ -185,6 +187,7 @@ struct KeyFormSheet: View {
                 isPresented: $showDeleteConfirmation,
                 onDelete: deleteKey
             )
+            .unblockAlert($unblockAlert)
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -213,55 +216,55 @@ struct KeyFormSheet: View {
 
     private func deleteKey() {
         guard let existing else { return }
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
+        guard Key.canDelete(existing, in: keys) else { return }
+        if let failure = $editState.delete([existing]) {
+            unblockAlert = .deleteFailed(failure)
             return
         }
-        guard Key.canDelete(existing, in: keys) else { return }
-        $keys.delete(existing)
         dismiss()
     }
 
     private func save() {
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
-            return
-        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        didSave = true
+        let failure: EditFailure?
         if let existing {
-            existing.name = trimmed
+            failure = $editState.rename(existing, to: trimmed)
         } else {
             let peers = keys.filter { $0.groupID == groupID }
             let nextIndex = SortIndexing.nextIndex(after: peers, sortIndex: \.sortIndex)
+            let key: Key
             switch keyType {
             case .nfc, .qr:
                 guard let rawValue = scannedKeyId else { return }
-                $keys.insert(
-                    Key(
-                        name: trimmed,
-                        type: keyType,
-                        rawValue: rawValue,
-                        scanKind: scannedKind,
-                        sortIndex: nextIndex,
-                        groupID: groupID
-                    ))
+                key = Key(
+                    name: trimmed,
+                    type: keyType,
+                    rawValue: rawValue,
+                    scanKind: scannedKind,
+                    sortIndex: nextIndex,
+                    groupID: groupID
+                )
             case .location:
                 guard let captured = capturedLocation else { return }
-                $keys.insert(
-                    Key(
-                        name: trimmed,
-                        latitude: captured.latitude,
-                        longitude: captured.longitude,
-                        radiusMeters: captured.radiusMeters,
-                        radiusKind: captured.kind,
-                        sortIndex: nextIndex,
-                        groupID: groupID
-                    ))
+                key = Key(
+                    name: trimmed,
+                    latitude: captured.latitude,
+                    longitude: captured.longitude,
+                    radiusMeters: captured.radiusMeters,
+                    radiusKind: captured.kind,
+                    sortIndex: nextIndex,
+                    groupID: groupID
+                )
             }
+            failure = $editState.insert(key)
         }
+        if let failure {
+            unblockAlert = .keySaveFailed(failure)
+            return
+        }
+        didSave = true
         dismiss()
     }
 }

@@ -767,6 +767,52 @@ struct UsageLimitServiceTests {
         #expect(h.service.state(for: limit, on: day) == .reached)
     }
 
+    private func waitForMonitorUpdate(_ h: Harness, observing read: () -> Void, change: () -> Void) async throws {
+        let (changes, observer) = AsyncStream.makeStream(of: Void.self)
+        withObservationTracking(read) { observer.yield(()) }
+
+        change()
+        _ = try #require(
+            ShieldReconciler.reconcile(
+                notifyApp: true, sharedStore: h.store, shields: InMemoryShieldStore(), monitoredActivities: [], at: day
+            ))
+
+        var updates = changes.makeAsyncIterator()
+        _ = try #require(await updates.next())
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func anOpenScreenIsToldWhenTheMonitorReachesALimit() async throws {
+        let h = makeService()
+        let limit = UsageLimit(minutesPerDay: 30)
+
+        try await waitForMonitorUpdate(h) {
+            #expect(h.service.states(for: [limit], on: day) == [limit.id: .under])
+        } change: {
+            h.store.recordUsageState(.reached, for: limit.id, on: day)
+        }
+
+        #expect(h.service.states(for: [limit], on: day) == [limit.id: .reached])
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func aRegistrationFailureClearsWhenTheHeartbeatStartsTheLimits() async throws {
+        let h = makeService()
+        let limit = UsageLimit(selection: TokenFixtures.selection(apps: [1]), minutesPerDay: 30, createdAt: day)
+        h.center.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
+        h.service.registerAll([limit], config: config, on: day)
+        h.center.startError = nil
+
+        try await waitForMonitorUpdate(h) {
+            #expect(h.service.registrationFailure == .tooManyActivities)
+        } change: {
+            let heartbeat = DeviceActivityName(SharedConstants.reblockHeartbeatActivityName)
+            DailyLimitMonitoring.repairOnHeartbeat(heartbeat, center: h.center, store: h.store, on: day)
+        }
+
+        #expect(h.service.registrationFailure == nil)
+    }
+
     @Test func statesForAListMatchTheSingleLookups() {
         let h = makeService()
         let spent = UsageLimit(minutesPerDay: 30)

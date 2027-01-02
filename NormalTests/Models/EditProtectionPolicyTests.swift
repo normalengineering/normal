@@ -15,22 +15,34 @@ struct EditProtectionPolicyTests {
         _ session: EditSessionState = .blocked,
         keys: [Key],
         shields: Int,
-        addingGlobalKey: Bool = false
+        purpose: EditAccessPurpose = .standard
     ) -> EditProtectionState {
         EditProtectionPolicy.state(
             mode: mode, session: session, keys: keys, activeShieldCount: shields,
-            addingGlobalKey: addingGlobalKey, now: now, availableKeyTypes: [.qr, .location]
+            purpose: purpose, now: now, availableKeyTypes: [.qr, .location]
         )
     }
 
-    @Test func anEditSessionOnlyAllowsSelectionWhenTheMainStoreIsClear() {
+    @Test func onlyTheAppPickerAcceptsAVerifiedSessionWhileBlocked() {
         let session = EditSessionState.permanent
         #expect(access(.requireKey, session, keys: [globalKey], shields: 1) == .requiresUnblockAll)
         #expect(access(.requireKey, session, keys: [globalKey], shields: 0) == .sessionActive(endDate: nil))
+        #expect(access(.requireKey, session, keys: [globalKey], shields: 1, purpose: .appPicker) == .sessionActive(endDate: nil))
+    }
+
+    @Test func theAppPickerCannotReleaseBlocksWithoutAUsableGlobalKey() {
+        #expect(access(.requireKey, keys: [groupKey], shields: 1, purpose: .appPicker) == .requiresUnblockAll)
+        #expect(access(.requireKey, .permanent, keys: [nfcKey], shields: 0, purpose: .appPicker) == .open)
+        #expect(access(.requireKey, .permanent, keys: [nfcKey], shields: 1, purpose: .appPicker) == .requiresUnblockAll)
+    }
+
+    @Test func theDefaultAppPickerAllowsEditsOnlyWhileTheMainStoreIsClear() {
+        #expect(access(.unblockAll, .permanent, keys: [globalKey], shields: 1, purpose: .appPicker) == .requiresUnblockAll)
+        #expect(access(.unblockAll, keys: [], shields: 0, purpose: .appPicker) == .open)
     }
 
     @Test func permanentEditingCannotAddAnotherKeyWhenANewBlockStarts() {
-        #expect(access(.requireKey, .permanent, keys: [globalKey], shields: 1, addingGlobalKey: true) == .requiresUnblockAll)
+        #expect(access(.requireKey, .permanent, keys: [globalKey], shields: 1, purpose: .addingGlobalKey) == .requiresUnblockAll)
     }
 
     @Test func aUsableGlobalKeyProtectsEditsEvenWithNoShields() {
@@ -57,19 +69,19 @@ struct EditProtectionPolicyTests {
     @Test func aGroupKeyDoesNotCountAsTheFirstGlobalKey() {
         #expect(access(.requireKey, keys: [groupKey], shields: 0) == .open)
         #expect(access(.requireKey, keys: [groupKey], shields: 1) == .requiresUnblockAll)
-        #expect(access(.requireKey, keys: [groupKey], shields: 1, addingGlobalKey: true) == .open)
+        #expect(access(.requireKey, keys: [groupKey], shields: 1, purpose: .addingGlobalKey) == .open)
     }
 
     @Test func anUnsupportedGlobalKeyAllowsAddingAUsableReplacement() {
         #expect(access(.requireKey, keys: [nfcKey], shields: 0) == .open)
-        #expect(access(.requireKey, keys: [nfcKey], shields: 1, addingGlobalKey: true) == .open)
+        #expect(access(.requireKey, keys: [nfcKey], shields: 1, purpose: .addingGlobalKey) == .open)
     }
 
     @Test func defaultModeIgnoresSessionsAndExceptsOnlyTheFirstGlobalKey() {
         #expect(access(.unblockAll, keys: [globalKey], shields: 0) == .open)
-        #expect(access(.unblockAll, .permanent, keys: [globalKey], shields: 1, addingGlobalKey: true) == .requiresUnblockAll)
+        #expect(access(.unblockAll, .permanent, keys: [globalKey], shields: 1, purpose: .addingGlobalKey) == .requiresUnblockAll)
         #expect(access(.unblockAll, keys: [], shields: 1) == .requiresUnblockAll)
-        #expect(access(.unblockAll, keys: [], shields: 1, addingGlobalKey: true) == .open)
+        #expect(access(.unblockAll, keys: [], shields: 1, purpose: .addingGlobalKey) == .open)
     }
 
     @Test func onlyWeakeningProtectionRequiresAccess() {

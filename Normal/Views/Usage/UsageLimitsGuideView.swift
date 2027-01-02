@@ -48,6 +48,7 @@ struct UsageLimitsGuideView: View {
             Image(systemName: "hourglass")
                 .font(.largeTitle)
                 .foregroundStyle(.tint)
+                .accessibilityHidden(true)
             Text("No Max Daily Limits").font(.title2.bold())
             Text(
                 "Cap how long you can use apps each day. Once a limit runs out, those apps stay blocked until the day is over, even if you unblock with a key."

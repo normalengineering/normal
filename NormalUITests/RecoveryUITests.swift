@@ -29,6 +29,12 @@ final class RecoveryUITests: XCTestCase {
         app.buttons["key.saveButton"].tap()
     }
 
+    private func leaveAndReturn(to app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: timeout), "The app should go to the background")
+        app.activate()
+    }
+
     private func openEmergencyTab(_ app: XCUIApplication) {
         let settings = app.buttons["nav.settings"]
         require(settings, "Settings button should exist")
@@ -353,6 +359,20 @@ final class RecoveryUITests: XCTestCase {
         )
     }
 
+    func testTappingBesideTheKeyTypeExplainsWhyItCannotChange() {
+        let app = launch([])
+
+        app.mainTab("Keys").tap()
+        let card = app.staticTexts["Test Key"].firstMatch
+        require(card, "Seeded key card should be visible")
+        card.tap()
+        let keyType = app.buttons["QR Code / Barcode"]
+        require(keyType, "The key form should show the key's type")
+        keyType.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+
+        require(app.alerts["Can't Change Key Type"], "Tapping the empty part of the row should show the explanation")
+    }
+
     func testCannotDeleteLastKey() {
         let app = launch([])
 
@@ -371,6 +391,60 @@ final class RecoveryUITests: XCTestCase {
         )
         app.alerts.buttons["OK"].tap()
         XCTAssertTrue(app.staticTexts["Test Key"].firstMatch.exists, "Key must still exist")
+    }
+
+    func testLeavingTheAppKeepsUnsavedKeyChanges() {
+        let app = launch([])
+
+        app.mainTab("Keys").tap()
+        app.staticTexts["Test Key"].tap()
+        let name = app.textFields["key.nameField"]
+        require(name, "The key form should open")
+        name.tap()
+        name.typeText(" 2")
+        leaveAndReturn(to: app)
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Test Key 2"], "The new name should survive leaving the app")
+    }
+
+    func testLeavingTheAppKeepsUnsavedScheduleChanges() {
+        let app = launch(["-uiTestSeedSchedule"])
+
+        app.mainTab("Schedules").tap()
+        app.staticTexts["Test Schedule"].tap()
+        let name = app.textFields["schedule.nameField"]
+        require(name, "The schedule form should open")
+        name.tap()
+        name.typeText(" 2")
+        leaveAndReturn(to: app)
+
+        require(name, "The form should stay open")
+        XCTAssertEqual(name.value as? String, "Test Schedule 2", "The new name should survive leaving the app")
+    }
+
+    func testLeavingTheAppKeepsUnsavedGroupAndKeyChanges() {
+        let app = launch(["-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        app.staticTexts["Test Group"].tap()
+        let groupName = app.textFields["Group Name"]
+        require(groupName, "The group form should open")
+        groupName.tap()
+        groupName.typeText(" 2\n")
+        let key = app.staticTexts["Group Key"]
+        for _ in 0..<5 where !(key.exists && key.isHittable) { app.swipeUp() }
+        key.tap()
+        let keyName = app.textFields["key.nameField"]
+        require(keyName, "The key form should open")
+        keyName.tap()
+        keyName.typeText(" 2")
+        leaveAndReturn(to: app)
+        app.buttons["key.saveButton"].tap()
+
+        require(app.staticTexts["Group Key 2"], "The key's new name should survive leaving the app")
+        app.buttons["Update"].tap()
+        require(app.staticTexts["Test Group 2"], "The group's new name should survive leaving the app")
     }
 
     func testFirstGlobalKeyCanBeAddedWhileBlocked() {

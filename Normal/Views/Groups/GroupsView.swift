@@ -13,6 +13,7 @@ struct GroupsView: View {
     @Query private var allSettings: [Settings]
     @State private var failedRepairs: [UUID: FailedSelectionRepair] = [:]
     @State private var isShowingSheet = false
+    @State private var editingGroupID: UUID?
 
     @State private var authAction: ProtectedAction?
     @State private var pendingGroupID: UUID?
@@ -47,6 +48,7 @@ struct GroupsView: View {
                         FooterMessage(text: message)
                     }
                 }
+                .sheet(isPresented: $isShowingSheet) { GroupFormSheet() }
                 .navigationTitle("App Groups")
                 .settingsToolbar()
                 .toolbar {
@@ -55,9 +57,6 @@ struct GroupsView: View {
                             Label("Add Group", systemImage: "plus")
                         }
                         .disabled(!canAdd)
-                        .sheet(isPresented: $isShowingSheet) {
-                            GroupFormSheet()
-                        }
                     }
                 }
         }
@@ -77,6 +76,7 @@ struct GroupsView: View {
                         pendingGroupID: $pendingGroupID,
                         durationGrant: $durationGrant,
                         unblockAlert: $unblockAlert,
+                        editingGroupID: $editingGroupID,
                         failedRepair: $failedRepairs[group.id]
                     )
                 }, onMove: move
@@ -93,6 +93,9 @@ struct GroupsView: View {
             )
             .sheet(item: $durationGrant) { grant in
                 UnblockDurationSheet(grant: grant) { unblockAlert = UnblockAlert($0) }
+            }
+            .editSheet(for: $editingGroupID, in: appGroups) { group in
+                GroupFormSheet(existing: group)
             }
         }
     }
