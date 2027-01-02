@@ -14,6 +14,7 @@ ManagedSettings and DeviceActivity. It has no third-party dependencies.
 - Read `docs/blocking-rules.md` before changing blocking, keys, schedules, timed unblocks,
   daily limits, intents, or extensions.
 - Read `docs/design-rules.md` before changing screens, flows, components, or user-facing copy.
+- Read "Apple bugs" in `.github/CONTRIBUTING.md` before adding a workaround for iOS.
 - Never silently change behavior or rules. If a request conflicts with a rule in these
   docs, call it out explicitly and confirm with the user before changing behavior.
 - Any PR that adds or changes behavior or rules must call it out explicitly in the PR's

@@ -29,6 +29,17 @@ Expected blocking behavior and UI/UX rules live in
 - If a PR has no behavior or rule changes, write "None" in the PR template's
   "Behavior or rule changes" section.
 
+## Apple bugs
+We prefer not to add workarounds for Apple bugs, especially in small features. A
+workaround can break when iOS changes.
+- Report the bug to Apple with [Feedback Assistant](https://feedbackassistant.apple.com).
+  Add the feedback number or an Apple forum link to our issue.
+- We add the [`Apple Issue`](https://github.com/normalengineering/normal/labels/Apple%20Issue)
+  label and keep the issue open until Apple fixes the bug.
+- If Apple confirms that iOS does this on purpose, we can consider a workaround. For
+  example, [App Select warns people](../docs/blocking-rules.md#apple-screen-time-constraints)
+  that iOS can change app tokens.
+
 ## AI tools
 AI tools are accepted, but review everything they produce yourself before opening a PR.
 You're responsible for the result.
