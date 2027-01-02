@@ -17,6 +17,7 @@ struct MessageView: View {
         text
             .font(.subheadline)
             .foregroundStyle(.primary)
+            .padding()
             .messageBackground(color)
     }
 }
@@ -24,8 +25,7 @@ struct MessageView: View {
 extension View {
     func messageBackground(_ color: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: DS.Radius.md)
-        return padding()
-            .frame(maxWidth: .infinity, alignment: .leading)
+        return frame(maxWidth: .infinity, alignment: .leading)
             .background(color.quaternary)
             .clipShape(shape)
             .overlay(shape.stroke(color.tertiary, lineWidth: 1))

@@ -39,6 +39,7 @@ struct AppSelectLimitBannerView: View {
     let selection: FamilyActivitySelection
     let dailyLimits: FamilyActivitySelection
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.defaultMinListRowHeight) private var rowHeight
 
     var body: some View {
@@ -81,6 +82,7 @@ struct AppSelectLimitBannerView: View {
                 }
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.all, dynamicTypeSize.isAccessibilitySize ? DS.Spacing.sm : nil)
                 .messageBackground(.yellow)
                 .padding(DS.Spacing.sm)
                 .standaloneListRow()
