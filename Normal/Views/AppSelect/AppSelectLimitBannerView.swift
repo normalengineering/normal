@@ -3,31 +3,34 @@ import SwiftUI
 
 struct SelectionLimitWarning {
     enum Source {
-        case appSelect, dailyLimits, both
+        case appSelect, includingDailyLimits, combinedOnly
     }
 
     let counts: String
     let source: Source
 
     init?(selection: FamilyActivitySelection, dailyLimits: FamilyActivitySelection) {
-        var overLimit = selection.union(dailyLimits)
-        if overLimit.applicationTokens.count <= ScreenTimeLimits.maxBlockedItems { overLimit.applicationTokens = [] }
-        if overLimit.webDomainTokens.count <= ScreenTimeLimits.maxBlockedItems { overLimit.webDomainTokens = [] }
-        if overLimit.categoryTokens.count <= ScreenTimeLimits.maxBlockedItems { overLimit.categoryTokens = [] }
+        let overLimit = selection.union(dailyLimits).overLimit
         guard !overLimit.isEmpty else { return nil }
 
         counts = overLimit.selectedTokenCounts
-        let fromLimits = overLimit.intersection(dailyLimits)
-        if fromLimits.isEmpty {
+        if overLimit.isSubset(of: selection) {
             source = .appSelect
-        } else if !fromLimits.applicationTokens.isEmpty && !selection.applicationTokens.isEmpty
-            || !fromLimits.webDomainTokens.isEmpty && !selection.webDomainTokens.isEmpty
-            || !fromLimits.categoryTokens.isEmpty && !selection.categoryTokens.isEmpty
-        {
-            source = .both
+        } else if selection.overLimit.isEmpty && dailyLimits.overLimit.isEmpty {
+            source = .combinedOnly
         } else {
-            source = .dailyLimits
+            source = .includingDailyLimits
         }
+    }
+}
+
+extension FamilyActivitySelection {
+    fileprivate var overLimit: FamilyActivitySelection {
+        var result = self
+        if applicationTokens.count <= ScreenTimeLimits.maxBlockedItems { result.applicationTokens = [] }
+        if webDomainTokens.count <= ScreenTimeLimits.maxBlockedItems { result.webDomainTokens = [] }
+        if categoryTokens.count <= ScreenTimeLimits.maxBlockedItems { result.categoryTokens = [] }
+        return result
     }
 }
 
@@ -35,30 +38,87 @@ struct AppSelectLimitBannerView: View {
     let selection: FamilyActivitySelection
     let dailyLimits: FamilyActivitySelection
 
+    @Environment(\.defaultMinListRowHeight) private var rowHeight
+
     var body: some View {
         if let warning = SelectionLimitWarning(selection: selection, dailyLimits: dailyLimits) {
             Section {
                 VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-                    Label("Blocking may fail", systemImage: "exclamationmark.triangle.fill")
+                    AdaptiveStack(spacing: DS.Spacing.sm) {
+                        Label {
+                            Text("Blocking may fail")
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        }
                         .font(.headline)
-                        .foregroundStyle(.orange)
-                    Text(verbatim: warning.counts)
-                        .font(.subheadline.bold())
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(verbatim: warning.counts)
+                            .font(.subheadline.weight(.medium).monospacedDigit())
+                    }
                     switch warning.source {
-                    case .both:
+                    case .combinedOnly:
                         Text(
                             "App Select and Max Daily Limits share a limit of \(ScreenTimeLimits.maxBlockedItems) per type. Blocking may still work if some items appear on both lists."
                         )
-                    case .dailyLimits:
+                    case .includingDailyLimits:
                         Text("iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type at once, including items in Max Daily Limits.")
                     case .appSelect:
                         Text("In App Select, choose up to \(ScreenTimeLimits.maxBlockedItems) of each type so iOS can block them.")
                     }
+                    VStack(spacing: 0) {
+                        Divider()
+                        DisclosureGroup {
+                            examples(for: warning.source)
+                        } label: {
+                            Text("How the limit works")
+                                .frame(minHeight: rowHeight)
+                        }
+                        .tint(.primary)
+                    }
                 }
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.vertical, DS.Spacing.xs)
+                .messageBackground(.yellow)
+                .standaloneListRow()
             }
         }
+    }
+
+    private func examples(for source: SelectionLimitWarning.Source) -> some View {
+        VStack(alignment: .leading, spacing: DS.Spacing.md) {
+            example(
+                Text("20 apps + 40 websites + 2 categories"),
+                Text("Each type has its own limit of 50."),
+                icon: "checkmark.circle.fill", color: .green)
+            if source == .combinedOnly {
+                example(
+                    Text("30 apps on each list"),
+                    Text("If 10 are on both lists, that’s 50 different apps."),
+                    icon: "square.on.square", color: .secondary)
+            }
+            example(
+                Text("51 different apps"),
+                Text("iOS may leave all 51 unblocked."),
+                icon: "exclamationmark.triangle.fill", color: .orange)
+            if source != .appSelect {
+                Text("This count includes items in daily limits you haven’t reached yet.")
+                    .font(.footnote)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func example(_ title: Text, _ explanation: Text, icon: String, color: Color) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: DS.Spacing.xs) {
+                title.fontWeight(.semibold)
+                explanation
+            }
+        } icon: {
+            Image(systemName: icon)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

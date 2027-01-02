@@ -235,6 +235,11 @@ final class NormalUITests: XCTestCase {
         let explanation = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Max Daily Limits' AND label CONTAINS 'both lists'"))
             .firstMatch
         require(explanation, "Explain that blocking may still work when the lists overlap")
+
+        let example = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '30 apps on each list'")).firstMatch
+        XCTAssertFalse(example.exists)
+        app.staticTexts["How the limit works"].tap()
+        require(example, "Show how shared apps affect the limit")
     }
 
     @MainActor

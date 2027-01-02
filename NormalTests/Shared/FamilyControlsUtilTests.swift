@@ -22,7 +22,14 @@ struct FamilyControlsUtilTests {
     @Test func dailyLimitAloneDoesNotSuggestOverlap() throws {
         let limits = TokenFixtures.selection(apps: Array(1...51))
         let warning = try #require(SelectionLimitWarning(selection: FamilyActivitySelection(), dailyLimits: limits))
-        #expect(warning.source == .dailyLimits)
+        #expect(warning.source == .includingDailyLimits)
+    }
+
+    @Test func overlapCannotFixAnOversizedAppSelection() throws {
+        let main = TokenFixtures.selection(apps: Array(1...51))
+        let limits = TokenFixtures.selection(apps: [52])
+        let warning = try #require(SelectionLimitWarning(selection: main, dailyLimits: limits))
+        #expect(warning.source == .includingDailyLimits)
     }
 
     @Test func emptySelectionIsEmpty() {
