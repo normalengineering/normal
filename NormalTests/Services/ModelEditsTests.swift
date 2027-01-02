@@ -23,14 +23,68 @@ struct ModelEditsTests {
         #expect(edits.insert(Key(name: "Spare", type: .qr, rawValue: "SPARE", groupID: group.id)) == nil)
         #expect(edits.rename(desk, to: "Office") == nil)
         #expect(edits.delete([door]) == nil)
+        let reader = ModelContext(container)
+        #expect(Set(try reader.fetch(FetchDescriptor<Key>()).map(\.name)) == ["Office", "Spare"])
+
         #expect(edits.rename(group, to: "Friends") == nil)
         #expect(edits.duplicate(work, among: h.schedules) == nil)
         try context.save()
-
-        let reader = ModelContext(container)
-        #expect(Set(try reader.fetch(FetchDescriptor<Key>()).map(\.name)) == ["Office", "Spare"])
         #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.name) == ["Friends"])
         #expect(try reader.fetchCount(FetchDescriptor<BlockSchedule>()) == 2)
+    }
+
+    enum KeyChange: CaseIterable {
+        case addFirstGlobal, addToGroup, rename, delete
+    }
+
+    @Test(.timeLimit(.minutes(5)), arguments: KeyChange.allCases)
+    func aKeyChangeTheDatabaseRejectsIsReportedAndNotSavedLater(_ change: KeyChange) async throws {
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try RejectingModelContainer(in: directory)
+        let context = database.container.mainContext
+        let groupID = UUID()
+        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: groupID)
+        context.insert(desk)
+        try context.save()
+        let h = BlockingHarness()
+        let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) { .open }
+
+        let failure: EditFailure?
+        switch change {
+        case .addFirstGlobal:
+            try database.reject(.insert, on: "ZKEY")
+            failure = edits.insert(Key(name: "Door", type: .qr, rawValue: "DOOR"))
+        case .addToGroup:
+            try database.reject(.insert, on: "ZKEY")
+            failure = edits.insert(Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: groupID))
+        case .rename:
+            try database.reject(.update, on: "ZKEY")
+            failure = edits.rename(desk, to: "Office")
+        case .delete:
+            try database.reject(.delete, on: "ZKEY")
+            failure = edits.delete([desk])
+        }
+        #expect(failure == .unavailable)
+        #expect(try context.fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+
+        try database.stopRejecting()
+        try context.save()
+        try await database.waitForAutosave()
+        #expect(try ModelContext(database.container).fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+    }
+
+    @Test func deletingAKeyThatIsAlreadyGoneLeavesTheOthers() throws {
+        let h = BlockingHarness()
+        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK")
+        let door = Key(name: "Door", type: .qr, rawValue: "DOOR")
+        let container = try InMemoryModelContainer.make(storing: desk, door)
+        let edits = ModelEdits(context: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock) { .open }
+
+        for _ in 1...2 {
+            #expect(edits.delete([door]) == nil)
+            #expect(try ModelContext(container).fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+        }
     }
 
     @Test func aNewGroupsKeysStayOutOfTheDatabase() throws {

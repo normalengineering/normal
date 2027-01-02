@@ -9,6 +9,7 @@ import Testing
 struct RejectingModelContainer {
     enum Operation: String {
         case insert = "INSERT"
+        case update = "UPDATE"
         case delete = "DELETE"
     }
 
