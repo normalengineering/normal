@@ -159,6 +159,31 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertTrue(visible(app.buttons["Done"]).isEnabled)
     }
 
+    func testNewGroupKeepsTheUnsavedKeyWhenABlockStartsAtSave() {
+        let request = "org.normalengineering.test.\(UUID().uuidString)"
+        let app = launch(["-uiTestPendingBlock", request])
+        app.mainTab("Groups").tap()
+        unblockEditing(app)
+        visible(app.buttons["Create Group"]).tap()
+        visible(app.textFields["Group Name"])
+        let add = app.buttons["Add Key"]
+        if !add.exists || !add.isHittable { app.swipeUp() }
+        add.tap()
+        let name = visible(app.textFields["key.nameField"])
+        name.tap()
+        name.typeText("Desk")
+        app.buttons["key.scanButton"].tap()
+        visible(app.staticTexts["Key Linked"])
+
+        queueBlock(request)
+        app.buttons["key.saveButton"].tap()
+
+        visible(app.alerts["Couldn't Update Keys"]).buttons["OK"].tap()
+        XCTAssertEqual(visible(name).value as? String, "Desk")
+        visible(app.staticTexts["Key Linked"])
+        XCTAssertFalse(app.buttons["key.saveButton"].isEnabled)
+    }
+
     func testNewGroupKeepsItsNameWhenABlockStarts() {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
         let app = launch(["-uiTestPendingBlock", request], withKey: false)
