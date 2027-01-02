@@ -47,7 +47,7 @@ struct AppSelectLimitBannerView: View {
                     switch warning.source {
                     case .both:
                         Text(
-                            "App Select and Max Daily Limits share a limit of \(ScreenTimeLimits.maxBlockedItems) per type. Items on both lists count once. Normal may count them twice if iOS changes their IDs."
+                            "App Select and Max Daily Limits share a limit of \(ScreenTimeLimits.maxBlockedItems) per type. Blocking may still work if some items appear on both lists."
                         )
                     case .dailyLimits:
                         Text("iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type at once, including items in Max Daily Limits.")
