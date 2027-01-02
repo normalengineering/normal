@@ -3,7 +3,7 @@ import SwiftUI
 
 struct GroupKeysViewer: View {
     @EditAccess private var editState
-    @State private var keyUpdateFailed = false
+    @State private var unblockAlert: UnblockAlert?
 
     @Query(filter: #Predicate<Key> { $0.groupID != nil }, sort: [SortDescriptor(\Key.sortIndex)])
     private var groupKeys: [Key]
@@ -29,7 +29,7 @@ struct GroupKeysViewer: View {
                 }
             }
         }
-        .keyUpdateAlert($keyUpdateFailed)
+        .unblockAlert($unblockAlert)
         .editSheet(for: $editingKeyID, in: groupKeys) { key in
             KeyFormSheet(existing: key)
         }
@@ -48,6 +48,6 @@ struct GroupKeysViewer: View {
     }
 
     private func delete(_ offsets: IndexSet, in keys: [Key]) {
-        keyUpdateFailed = !$editState.delete(offsets.map { keys[$0] })
+        unblockAlert = $editState.delete(offsets.map { keys[$0] }).map(UnblockAlert.deleteFailed)
     }
 }

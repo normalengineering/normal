@@ -20,13 +20,17 @@ struct LocationPickerSheet: View {
     @State private var position: MapCameraPosition = .userLocation(fallback: .automatic)
     @State private var permissionDenied = false
     @State private var inspectedKey: Key?
-    @State private var keyUpdateFailed = false
+    @State private var unblockAlert: UnblockAlert?
 
     private func deleteDisabledReason(for key: Key) -> LocalizedStringKey? {
         if editState == .checkingBlocks { return BlockedMessage.checking }
         if editState.isBlocked {
             return editState == .requiresKey ? "Unblock editing to delete keys." : BlockedMessage.deleteKeys
         }
+        return deletionRestriction(for: key)
+    }
+
+    private func deletionRestriction(for key: Key) -> LocalizedStringKey? {
         if groupID != nil, key.groupID != groupID {
             return "Global keys can be deleted in the Keys tab."
         }
@@ -34,10 +38,6 @@ struct LocationPickerSheet: View {
             return "Keep a global key that works on this device. Add another key before deleting this one."
         }
         return nil
-    }
-
-    private func canDelete(_ key: Key) -> Bool {
-        deleteDisabledReason(for: key) == nil
     }
 
     private var existingZones: [Key] {
@@ -88,7 +88,7 @@ struct LocationPickerSheet: View {
                     deleteDisabledReason: deleteDisabledReason(for: key),
                     onDelete: { delete(key) }
                 )
-                .keyUpdateAlert($keyUpdateFailed)
+                .unblockAlert($unblockAlert)
             }
             .task(initialResolve)
         }
@@ -145,12 +145,12 @@ struct LocationPickerSheet: View {
     }
 
     private func delete(_ key: Key) {
-        guard canDelete(key) else {
+        guard deletionRestriction(for: key) == nil else {
             screenTimeService.notifyUpdate()
             return
         }
-        guard $editState.delete([key]) else {
-            keyUpdateFailed = true
+        if let failure = $editState.delete([key]) {
+            unblockAlert = .deleteFailed(failure)
             return
         }
         inspectedKey = nil

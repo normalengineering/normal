@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import SwiftData
 import Testing
 
 @testable import Normal
@@ -56,6 +57,21 @@ struct StorageLockPropagationTests {
             onExpirationAt: { screenTime.reconcile(at: $0) }
         )
         return (suiteName, defaults, store, activity, shields, screenTime, timedUnblock)
+    }
+
+    @Test func unavailableStorageCannotConfirmAKeyEditEvenWithVisibleBlocks() throws {
+        let h = BlockingHarness()
+        let key = Key(name: "Home", type: .qr, rawValue: "HOME")
+        let container = try InMemoryModelContainer.make(storing: key)
+        h.blockAll()
+        try #require(!h.blocked.isEmpty)
+        h.store.lockURL = makeMissingLockURL()
+        let edits = ModelEdits(context: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock) {
+            EditProtectionPolicy.state(mode: .unblockAll, session: .blocked, keys: [key], activeShieldCount: h.screenTime.activeShieldCount())
+        }
+
+        #expect(edits.rename(key, to: "Office") == .unavailable)
+        #expect(key.name == "Home")
     }
 
     @Test func blockActionsNeverHoldFileLockDuringDeviceActivityStopCalls() throws {

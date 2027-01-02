@@ -1,4 +1,27 @@
+import Foundation
 import SwiftData
+
+enum EditFailure: LocalizedError {
+    case unblockAll
+    case verifyKey
+    case unavailable
+
+    init(_ state: EditProtectionState) {
+        switch state {
+        case .requiresUnblockAll: self = .unblockAll
+        case .requiresKey: self = .verifyKey
+        case .checkingBlocks, .open, .sessionActive: self = .unavailable
+        }
+    }
+
+    var errorDescription: String? {
+        switch self {
+        case .unblockAll: String(localized: "Unblock all apps and websites before editing.")
+        case .verifyKey: String(localized: "Tap Unblock Editing and verify your key.")
+        case .unavailable: String(localized: "Try again in a moment.")
+        }
+    }
+}
 
 @MainActor
 struct ModelEdits {
@@ -6,24 +29,35 @@ struct ModelEdits {
     var draft: DraftKeys?
     let screenTime: any ScreenTimeProviding
     let timers: TimedUnblockService
-    let hasEditAccess: () -> Bool
+    let editState: () -> EditProtectionState
 
-    private func perform(_ change: () -> Void) -> Bool {
-        let saved = timers.withLock {
-            guard timers.canEdit(screenTime: screenTime, at: timers.now, hasEditAccess: hasEditAccess) else { return false }
-            change()
-            return true
+    func checkedEdit(_ save: (_ hasAccess: () -> Bool) -> Bool) -> EditFailure? {
+        var checkedState = EditProtectionState.checkingBlocks
+        let saved = save {
+            checkedState = editState()
+            return !checkedState.isBlocked
         }
-        if saved == nil { screenTime.notifyUpdate() }
-        return saved == true
+        return saved ? nil : EditFailure(checkedState)
     }
 
-    func insert(_ key: Key) -> Bool {
+    private func perform(_ change: () -> Void) -> EditFailure? {
+        checkedEdit { hasAccess in
+            let saved = timers.withLock {
+                guard timers.canEdit(screenTime: screenTime, at: timers.now, hasEditAccess: hasAccess) else { return false }
+                change()
+                return true
+            }
+            if saved == nil { screenTime.notifyUpdate() }
+            return saved == true
+        }
+    }
+
+    func insert(_ key: Key) -> EditFailure? {
         if key.isGlobal, let keys = try? context.fetch(FetchDescriptor<Key>()),
-            !Key.hasUsableGlobalKey(in: keys), hasEditAccess()
+            !Key.hasUsableGlobalKey(in: keys), !editState().isBlocked
         {
             context.insert(key)
-            return true
+            return nil
         }
         return perform {
             if let draft {
@@ -34,11 +68,11 @@ struct ModelEdits {
         }
     }
 
-    func rename(_ key: Key, to name: String) -> Bool {
+    func rename(_ key: Key, to name: String) -> EditFailure? {
         perform { key.name = name }
     }
 
-    func delete(_ keys: [Key]) -> Bool {
+    func delete(_ keys: [Key]) -> EditFailure? {
         perform {
             for key in keys {
                 if let draft {
@@ -50,14 +84,14 @@ struct ModelEdits {
         }
     }
 
-    func rename(_ group: AppGroup, to name: String) -> Bool {
+    func rename(_ group: AppGroup, to name: String) -> EditFailure? {
         perform {
             group.name = name
             group.lastUpdated = timers.now
         }
     }
 
-    func duplicate(_ schedule: BlockSchedule, among schedules: [BlockSchedule]) -> Bool {
+    func duplicate(_ schedule: BlockSchedule, among schedules: [BlockSchedule]) -> EditFailure? {
         perform {
             let ordered = schedules.sorted { $0.sortIndex < $1.sortIndex }
             let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: schedules.map(\.name)))

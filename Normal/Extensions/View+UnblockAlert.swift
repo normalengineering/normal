@@ -4,7 +4,9 @@ enum UnblockAlert {
     case failed(any Error)
     case blockFailed
     case updateFailed
-    case deleteFailed
+    case groupSaveFailed(EditFailure)
+    case keySaveFailed(EditFailure)
+    case deleteFailed(EditFailure)
     case emergencyUnblockFailed
     case mayEndLate
 
@@ -17,7 +19,8 @@ enum UnblockAlert {
         switch self {
         case .failed, .emergencyUnblockFailed: "Couldn't Unblock"
         case .blockFailed: "Couldn't Block"
-        case .updateFailed: "Couldn't Save"
+        case .updateFailed, .groupSaveFailed: "Couldn't Save"
+        case .keySaveFailed: "Couldn't Save Key"
         case .deleteFailed: "Couldn't Delete"
         case .mayEndLate: "Unblocked"
         }
@@ -29,8 +32,8 @@ enum UnblockAlert {
             Text(error.localizedDescription)
         case .blockFailed, .updateFailed:
             Text("Couldn't update your block. Try again.")
-        case .deleteFailed:
-            Text("Couldn't delete this group right now. Try again.")
+        case .groupSaveFailed(let failure), .keySaveFailed(let failure), .deleteFailed(let failure):
+            Text(failure.localizedDescription)
         case .emergencyUnblockFailed:
             Text("Couldn't remove your blocks right now. Try again.")
         case .mayEndLate:
@@ -40,12 +43,6 @@ enum UnblockAlert {
 }
 
 extension View {
-    func keyUpdateAlert(_ presented: Binding<Bool>) -> some View {
-        alert("Couldn't Update Keys", isPresented: presented) {
-            Button("OK", role: .cancel) {}
-        }
-    }
-
     func unblockAlert(_ alert: Binding<UnblockAlert?>) -> some View {
         self.alert(
             alert.wrappedValue?.title ?? "",

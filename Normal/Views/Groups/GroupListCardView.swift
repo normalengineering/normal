@@ -108,19 +108,17 @@ struct GroupListCardView: View {
             itemName: appGroup.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard canManage else {
-                    screenTimeService.notifyUpdate()
-                    return
+                guard hasGlobalKey else { return }
+                let failure = $editState.checkedEdit { hasAccess in
+                    BlockActions.deleteGroup(
+                        appGroup,
+                        from: modelContext,
+                        timedUnblockService: timedUnblockService,
+                        screenTimeService: screenTimeService,
+                        hasEditAccess: { hasAccess() && hasGlobalKey }
+                    )
                 }
-                if !BlockActions.deleteGroup(
-                    appGroup,
-                    from: modelContext,
-                    timedUnblockService: timedUnblockService,
-                    screenTimeService: screenTimeService,
-                    hasEditAccess: { canManage }
-                ) {
-                    unblockAlert = .deleteFailed
-                }
+                if let failure { unblockAlert = .deleteFailed(failure) }
             }
         )
     }

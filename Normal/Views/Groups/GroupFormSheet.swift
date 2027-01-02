@@ -28,7 +28,6 @@ struct GroupFormSheet: View {
     @State private var editingKeyID: UUID?
     @State private var showDeleteConfirmation = false
     @State private var unblockAlert: UnblockAlert?
-    @State private var keyUpdateFailed = false
 
     private var groupKeys: [Key] {
         draft?.keys ?? allKeys.filter { $0.groupID == groupID }
@@ -184,7 +183,6 @@ struct GroupFormSheet: View {
         }
         .editUnblockHost()
         .unblockAlert($unblockAlert)
-        .keyUpdateAlert($keyUpdateFailed)
         .environment(draft)
     }
 
@@ -202,7 +200,7 @@ struct GroupFormSheet: View {
             let keys = groupKeys
             var edits = $editState
             edits.draft = draft
-            keyUpdateFailed = !edits.delete(offsets.map { keys[$0] })
+            unblockAlert = edits.delete(offsets.map { keys[$0] }).map(UnblockAlert.deleteFailed)
         }
     }
 
@@ -241,21 +239,18 @@ struct GroupFormSheet: View {
     }
 
     private func deleteGroup() {
-        guard let existing else { return }
-        guard canManage else {
-            screenTimeService.notifyUpdate()
-            return
-        }
-        guard
+        guard let existing, hasGlobalKey else { return }
+        let failure = $editState.checkedEdit { hasAccess in
             BlockActions.deleteGroup(
                 existing,
                 from: modelContext,
                 timedUnblockService: timedUnblockService,
                 screenTimeService: screenTimeService,
-                hasEditAccess: { canManage }
+                hasEditAccess: { hasAccess() && hasGlobalKey }
             )
-        else {
-            unblockAlert = .deleteFailed
+        }
+        if let failure {
+            unblockAlert = .deleteFailed(failure)
             return
         }
         dismiss()
@@ -283,7 +278,7 @@ struct GroupFormSheet: View {
     }
 
     private func save() {
-        guard canManage else { return }
+        guard hasGlobalKey else { return }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
@@ -295,25 +290,27 @@ struct GroupFormSheet: View {
             let items = SelectionConstraint(
                 selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
             )
-            guard
+            let failure = $editState.checkedEdit { hasAccess in
                 BlockActions.saveGroupSelection(
                     items,
                     for: existing,
                     name: trimmed,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
-                    hasEditAccess: { canManage }
+                    hasEditAccess: { hasAccess() && hasGlobalKey }
                 )
-            else {
-                unblockAlert = .updateFailed
+            }
+            if let failure {
+                unblockAlert = .groupSaveFailed(failure)
                 return
             }
         } else if existing.name != trimmed {
-            guard $editState.rename(existing, to: trimmed) else {
-                unblockAlert = .updateFailed
+            if let failure = $editState.rename(existing, to: trimmed) {
+                unblockAlert = .groupSaveFailed(failure)
                 return
             }
         } else {
+            guard canManage else { return }
             existing.lastUpdated = .now
         }
         applyDefaults(to: existing)
@@ -329,7 +326,7 @@ struct GroupFormSheet: View {
             customDomains: storedCustomDomains
         )
         applyDefaults(to: group)
-        guard
+        let failure = $editState.checkedEdit { hasAccess in
             BlockActions.createGroup(
                 group,
                 keys: groupKeys,
@@ -337,10 +334,11 @@ struct GroupFormSheet: View {
                 customDomainsEnabled: customDomainsEnabled,
                 timedUnblockService: timedUnblockService,
                 screenTimeService: screenTimeService,
-                hasEditAccess: { canManage }
+                hasEditAccess: { hasAccess() && hasGlobalKey }
             )
-        else {
-            unblockAlert = .updateFailed
+        }
+        if let failure {
+            unblockAlert = .groupSaveFailed(failure)
             return
         }
         dismiss()

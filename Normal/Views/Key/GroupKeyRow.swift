@@ -5,7 +5,7 @@ struct GroupKeyRow: View {
     let key: Key
     @Binding var editingKeyID: UUID?
 
-    @State private var keyUpdateFailed = false
+    @State private var unblockAlert: UnblockAlert?
 
     var body: some View {
         Button {
@@ -30,8 +30,8 @@ struct GroupKeyRow: View {
         .editDeleteContextMenu(
             isDisabled: editState.isBlocked,
             onEdit: { editingKeyID = key.id },
-            onDelete: { keyUpdateFailed = !$editState.delete([key]) }
+            onDelete: { unblockAlert = $editState.delete([key]).map(UnblockAlert.deleteFailed) }
         )
-        .keyUpdateAlert($keyUpdateFailed)
+        .unblockAlert($unblockAlert)
     }
 }

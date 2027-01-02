@@ -178,7 +178,9 @@ final class EditProtectionUITests: XCTestCase {
         queueBlock(request)
         app.buttons["key.saveButton"].tap()
 
-        visible(app.alerts["Couldn't Update Keys"]).buttons["OK"].tap()
+        let alert = visible(app.alerts["Couldn't Save Key"])
+        XCTAssertTrue(alert.staticTexts["Unblock all apps and websites before editing."].exists)
+        alert.buttons["OK"].tap()
         XCTAssertEqual(visible(name).value as? String, "Desk")
         visible(app.staticTexts["Key Linked"])
         XCTAssertFalse(app.buttons["key.saveButton"].isEnabled)

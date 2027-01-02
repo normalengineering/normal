@@ -318,14 +318,11 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
-        guard !isLocked else {
+        guard hasGlobalKey, !needsSync else {
             screenTimeService.notifyUpdate()
             return
         }
-        let saved = withAnimation { $editState.duplicate(schedule, among: allSchedules) }
-        if !saved {
-            error = ScheduleRegistrationError.editingBlocked
-        }
+        error = withAnimation { $editState.duplicate(schedule, among: allSchedules) }
     }
 
     private func deleteSchedule() {

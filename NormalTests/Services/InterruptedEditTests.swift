@@ -1558,12 +1558,12 @@ struct InterruptedEditTests {
         let context = container.mainContext
         let edits = ModelEdits(
             context: context, screenTime: next.screenTime, timers: next.timedUnblock,
-            hasEditAccess: { true }
+            editState: { .open }
         )
 
-        try #require(edits.insert(Key(name: "Desk", type: .qr, rawValue: "FIRST")))
+        try #require(edits.insert(Key(name: "Desk", type: .qr, rawValue: "FIRST")) == nil)
         try context.save()
-        #expect(!edits.insert(Key(name: "Home", type: .qr, rawValue: "SECOND")))
+        #expect(edits.insert(Key(name: "Home", type: .qr, rawValue: "SECOND")) == .unavailable)
         try context.save()
         #expect(next.blocked.isEmpty)
         try #require(refresh(next))
@@ -1599,8 +1599,10 @@ struct InterruptedEditTests {
 
         switch action {
         case .addGroupKey, .keyAfterDisable:
-            let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) { h.blocked.isEmpty }
-            #expect(!edits.insert(Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: group.id)))
+            let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) {
+                EditProtectionPolicy.state(mode: .unblockAll, session: .blocked, keys: [key], activeShieldCount: h.screenTime.activeShieldCount())
+            }
+            #expect(edits.insert(Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: group.id)) == .unavailable)
         case .deleteGroup:
             #expect(
                 !BlockActions.deleteGroup(

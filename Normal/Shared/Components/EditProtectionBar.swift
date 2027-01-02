@@ -30,7 +30,7 @@ struct EditAccess: DynamicProperty {
     var projectedValue: ModelEdits {
         ModelEdits(
             context: modelContext, draft: draft, screenTime: screenTimeService, timers: timedUnblockService,
-            hasEditAccess: { !wrappedValue.isBlocked }
+            editState: { wrappedValue }
         )
     }
 }

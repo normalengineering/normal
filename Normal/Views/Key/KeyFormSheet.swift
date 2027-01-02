@@ -30,7 +30,7 @@ struct KeyFormSheet: View {
     @State private var showLastKeyAlert = false
     @State private var showKeyTypeLockedAlert = false
     @State private var didSave = false
-    @State private var keyUpdateFailed = false
+    @State private var unblockAlert: UnblockAlert?
 
     private var isNew: Bool {
         existing == nil
@@ -187,7 +187,7 @@ struct KeyFormSheet: View {
                 isPresented: $showDeleteConfirmation,
                 onDelete: deleteKey
             )
-            .keyUpdateAlert($keyUpdateFailed)
+            .unblockAlert($unblockAlert)
             .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -217,24 +217,20 @@ struct KeyFormSheet: View {
     private func deleteKey() {
         guard let existing else { return }
         guard Key.canDelete(existing, in: keys) else { return }
-        guard $editState.delete([existing]) else {
-            keyUpdateFailed = true
+        if let failure = $editState.delete([existing]) {
+            unblockAlert = .deleteFailed(failure)
             return
         }
         dismiss()
     }
 
     private func save() {
-        guard !editState.isBlocked else {
-            screenTimeService.notifyUpdate()
-            return
-        }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return }
 
-        let saved: Bool
+        let failure: EditFailure?
         if let existing {
-            saved = $editState.rename(existing, to: trimmed)
+            failure = $editState.rename(existing, to: trimmed)
         } else {
             let peers = keys.filter { $0.groupID == groupID }
             let nextIndex = SortIndexing.nextIndex(after: peers, sortIndex: \.sortIndex)
@@ -262,10 +258,10 @@ struct KeyFormSheet: View {
                     groupID: groupID
                 )
             }
-            saved = $editState.insert(key)
+            failure = $editState.insert(key)
         }
-        guard saved else {
-            keyUpdateFailed = true
+        if let failure {
+            unblockAlert = .keySaveFailed(failure)
             return
         }
         didSave = true
