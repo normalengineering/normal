@@ -19,9 +19,9 @@ struct GroupListCardView: View {
     @Binding var pendingGroupID: UUID?
     @Binding var durationGrant: UnblockGrant?
     @Binding var unblockAlert: UnblockAlert?
+    @Binding var editingGroupID: UUID?
     @Binding var failedRepair: FailedSelectionRepair?
 
-    @State private var isEditing = false
     @State private var repair: SelectionDraft?
     @State private var showDeleteConfirmation = false
 
@@ -93,9 +93,6 @@ struct GroupListCardView: View {
             onEdit: openCard,
             onDelete: { showDeleteConfirmation = true }
         )
-        .sheet(isPresented: $isEditing) {
-            GroupFormSheet(existing: appGroup)
-        }
         .sheet(item: $repair) { request in
             SelectAppsForGroupSheet(
                 selection: .constant(appGroup.selection),
@@ -134,7 +131,7 @@ struct GroupListCardView: View {
             repair = SelectionDraft(retry: failedRepair)
             failedRepair = nil
         } else {
-            isEditing = true
+            editingGroupID = appGroup.id
         }
     }
 

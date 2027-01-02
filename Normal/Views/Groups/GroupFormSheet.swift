@@ -25,6 +25,7 @@ struct GroupFormSheet: View {
     @State private var keyOverride: DefaultOverride<KeyType>
     @State private var isShowingAppSelectSheet = false
     @State private var showAddKey = false
+    @State private var editingKeyID: UUID?
     @State private var showDeleteConfirmation = false
     @State private var unblockAlert: UnblockAlert?
 
@@ -167,6 +168,9 @@ struct GroupFormSheet: View {
             .sheet(isPresented: $showAddKey) {
                 KeyFormSheet(groupID: groupID)
             }
+            .editSheet(for: $editingKeyID, in: groupKeys) { key in
+                KeyFormSheet(existing: key)
+            }
             .deleteConfirmation(
                 title: "Delete Group?",
                 itemName: existing?.name ?? name,
@@ -220,7 +224,7 @@ struct GroupFormSheet: View {
     private var groupKeysSection: some View {
         Section {
             ForEach(groupKeys) { key in
-                GroupKeyRow(key: key)
+                GroupKeyRow(key: key, editingKeyID: $editingKeyID)
             }
             .onDelete(perform: groupKeyDeleteAction)
             if !isReadOnly {

@@ -10,6 +10,7 @@ struct GroupKeysViewer: View {
     private var groupKeys: [Key]
     @Query(sort: [SortDescriptor(\AppGroup.sortIndex)])
     private var groups: [AppGroup]
+    @State private var editingKeyID: UUID?
 
     private var sections: [(group: AppGroup, keys: [Key])] {
         groups.compactMap { group in
@@ -23,11 +24,14 @@ struct GroupKeysViewer: View {
             ForEach(sections, id: \.group.id) { section in
                 Section(section.group.name) {
                     ForEach(section.keys) { key in
-                        GroupKeyRow(key: key)
+                        GroupKeyRow(key: key, editingKeyID: $editingKeyID)
                     }
                     .onDelete(perform: editState.isBlocked ? nil : { offsets in delete(offsets, in: section.keys) })
                 }
             }
+        }
+        .editSheet(for: $editingKeyID, in: groupKeys) { key in
+            KeyFormSheet(existing: key)
         }
         .navigationTitle("Group Keys")
         .navigationBarTitleDisplayMode(.inline)
