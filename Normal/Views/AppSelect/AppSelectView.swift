@@ -266,7 +266,7 @@ enum SelectionChangeWarning: Equatable {
         case .groups:
             return String(
                 localized:
-                    "iOS may change how it identifies all your apps. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
+                    "iOS may change how it identifies all your apps. Apps may block again. Group blocks can end for apps that iOS no longer recognizes. Choose those apps again in your groups."
             )
         case .schedules:
             return String(
