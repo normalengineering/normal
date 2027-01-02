@@ -27,6 +27,7 @@ final class WidgetBackgroundSyncTests {
         final class UnchangedShields: ShieldApplying {
             func currentShields() -> ShieldPlan { ShieldPlan() }
             func apply(_ plan: ShieldPlan) {}
+            func applyAppRestrictions(_ next: ShieldPlan) {}
         }
 
         let id = UUID()

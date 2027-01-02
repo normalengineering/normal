@@ -58,6 +58,10 @@ final class ManagedSettingsShieldStore: ShieldStoring {
         store.apply(plan)
     }
 
+    func applyAppRestrictions(_ next: ShieldPlan) {
+        store.applyAppRestrictions(next)
+    }
+
     func clearAllSettings() {
         store.clearAllSettings()
     }
@@ -80,6 +84,10 @@ final class InMemoryShieldStore: ShieldStoring {
         let denyAppRemoval = plan.denyAppRemoval ?? self.plan.denyAppRemoval
         self.plan = plan
         self.plan.denyAppRemoval = denyAppRemoval
+    }
+
+    func applyAppRestrictions(_ next: ShieldPlan) {
+        plan.hiddenApplications = next.hiddenApplications
     }
 
     func clearAllSettings() {

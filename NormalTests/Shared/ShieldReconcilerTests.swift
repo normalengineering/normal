@@ -39,6 +39,10 @@ struct ShieldReconcilerTests {
             }
         }
 
+        func applyAppRestrictions(_ next: ShieldPlan) {
+            lock.withLock { plan.hiddenApplications = next.hiddenApplications }
+        }
+
         var current: ShieldPlan {
             lock.withLock { plan }
         }

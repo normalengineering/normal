@@ -113,7 +113,7 @@ final class ScreenTimeService: ScreenTimeProviding {
         customDomains: [String] = [],
         blockAllPreventsAppDelete: Bool
     ) -> Bool {
-        reconcile { state in
+        reconcile(refreshHiding: true) { state in
             let now = clock()
             state.blockAll(selection, customDomains: customDomains, at: now)
             if blockAllPreventsAppDelete {
@@ -134,7 +134,7 @@ final class ScreenTimeService: ScreenTimeProviding {
 
     func block(groupID: UUID, selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
         let items = GroupItems(selection, customDomains: customDomains)
-        return reconcile { $0.blockGroup(groupID, items: items, at: clock()) }
+        return reconcile(refreshHiding: !selection.applicationTokens.isEmpty) { $0.blockGroup(groupID, items: items, at: clock()) }
     }
 
     func unblock(selection: FamilyActivitySelection, customDomains: [String] = []) -> Bool {
@@ -255,12 +255,13 @@ final class ScreenTimeService: ScreenTimeProviding {
     }
 
     @discardableResult
-    private func reconcile(at date: Date? = nil, _ update: (inout ManualBlockState) -> Void) -> Bool {
+    private func reconcile(at date: Date? = nil, refreshHiding: Bool = false, _ update: (inout ManualBlockState) -> Void) -> Bool {
         let needsFreshStart = defaults.bool(forKey: Self.pendingStartFreshKey)
         let plan = ShieldReconciler.reconcile(
             sharedStore: sharedStore,
             shields: shield,
             monitoredActivities: activityCenter.monitoredActivityNames,
+            refreshHiding: refreshHiding,
             at: date ?? clock()
         ) { state in
             if needsFreshStart {

@@ -50,6 +50,15 @@ You can also use **Max Daily Limits** in **Settings** without a key.
 
 If you lose your key, **Emergency Unblock** in **Settings** clears all blocks and turns off your schedules. You get three uses. Each use returns after 180 days.
 
+## Hide an app again when you leave it
+
+1. In Normal, add a key, select the individual app in **App Select** and turn on **Hide Blocked Apps**. If you have several apps selected, create a group containing just this app.
+2. While the app is visible, open **Shortcuts → Automation** and create an **App** automation. Choose the same app, select only **Is Closed** and choose **Run Immediately**.
+3. Add Normal’s **Block Group** action and choose the single-app group. If the app is your only selection, you can use **Block All Apps** instead. Block All ends all active breaks.
+4. Save the automation. Open the app and return to the Home Screen to test it. Use your normal key to unblock it again.
+
+[Is Closed](https://support.apple.com/guide/shortcuts/setting-triggers-apde31e9638b/ios) also fires when you switch to another app. To stop automatic blocking, disable this automation in Shortcuts. The trigger depends on iOS and cannot guarantee that the icon disappears immediately.
+
 ## Privacy
 
 Normal works offline. Your keys, groups, and schedules stay on your device. There are no accounts, analytics, or trackers. All features are free, with no subscription required.

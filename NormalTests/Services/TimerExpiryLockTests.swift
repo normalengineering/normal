@@ -21,6 +21,10 @@ struct TimerExpiryLockTests {
             plan
         }
 
+        func applyAppRestrictions(_ next: ShieldPlan) {
+            plan.hiddenApplications = next.hiddenApplications
+        }
+
         func apply(_ plan: ShieldPlan) {
             onApply()
             self.plan = plan
