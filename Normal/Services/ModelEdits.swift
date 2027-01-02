@@ -99,19 +99,16 @@ struct ModelEdits {
         }
     }
 
-    func rename(_ group: AppGroup, to name: String) -> EditFailure? {
-        perform {
-            group.name = name
-            group.lastUpdated = timers.now
-        }
+    func save(_ group: AppGroup, _ edit: (AppGroup) -> Void) -> EditFailure? {
+        perform { try group.save(edit) }
     }
 
     func duplicate(_ schedule: BlockSchedule, among schedules: [BlockSchedule]) -> EditFailure? {
         perform {
             let ordered = schedules.sorted { $0.sortIndex < $1.sortIndex }
             let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: schedules.map(\.name)))
-            context.insert(copy)
             _ = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
+            try context.saveInSeparateContext { $0.insert(copy) }
         }
     }
 }

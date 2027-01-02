@@ -18,7 +18,7 @@ struct GroupPersistenceTests {
         let database = try InMemoryModelContainer.make(storing: group)
 
         let saved = BlockActions.saveGroupSelection(
-            h.mainConstraint, for: group, name: "Work", timedUnblockService: h.timedUnblock,
+            h.mainConstraint, for: group, edit: { $0.name = "Work" }, timedUnblockService: h.timedUnblock,
             screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty })
 
         try #require(saved)
@@ -56,7 +56,7 @@ struct GroupPersistenceTests {
         case .edit:
             let items = SelectionConstraint(selection: TokenFixtures.selection(apps: [1, 3]), customDomains: [], customDomainsEnabled: false)
             accepted = BlockActions.saveGroupSelection(
-                items, for: group, name: "Work", timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
+                items, for: group, edit: { $0.name = "Work" }, timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
                 hasEditAccess: { h.blocked.isEmpty })
         case .create:
             accepted = h.createGroup("Work", in: database, hasEditAccess: { h.blocked.isEmpty })
