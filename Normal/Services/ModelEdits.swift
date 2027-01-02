@@ -40,12 +40,11 @@ struct ModelEdits {
         return saved ? nil : EditFailure(checkedState)
     }
 
-    private func perform(_ change: () -> Void) -> EditFailure? {
+    private func perform(_ change: () throws -> Void) -> EditFailure? {
         checkedEdit { hasAccess in
             let saved = timers.withLock {
                 guard timers.canEdit(screenTime: screenTime, at: timers.now, hasEditAccess: hasAccess) else { return false }
-                change()
-                return true
+                return (try? change()) != nil
             }
             if saved == nil { screenTime.notifyUpdate() }
             return saved == true
@@ -56,29 +55,45 @@ struct ModelEdits {
         if key.isGlobal, let keys = try? context.fetch(FetchDescriptor<Key>()),
             !Key.hasUsableGlobalKey(in: keys), !editState().isBlocked
         {
-            context.insert(key)
-            return nil
+            do {
+                try context.saveInSeparateContext { $0.insert(key) }
+                return nil
+            } catch {
+                return .unavailable
+            }
         }
         return perform {
             if let draft {
                 draft.keys.append(key)
             } else {
-                context.insert(key)
+                try context.saveInSeparateContext { $0.insert(key) }
             }
         }
     }
 
     func rename(_ key: Key, to name: String) -> EditFailure? {
-        perform { key.name = name }
+        let original = key.name
+        return perform {
+            key.name = name
+            do {
+                try key.modelContext?.save()
+            } catch {
+                key.name = original
+                throw error
+            }
+        }
     }
 
     func delete(_ keys: [Key]) -> EditFailure? {
         perform {
-            for key in keys {
-                if let draft {
-                    draft.keys.removeAll { $0.id == key.id }
-                } else {
-                    context.delete(key)
+            if let draft {
+                draft.keys.removeAll { key in keys.contains { $0.id == key.id } }
+            } else {
+                try context.saveInSeparateContext { writer in
+                    let ids = Set(keys.map(\.persistentModelID))
+                    for key in try writer.fetch(FetchDescriptor<Key>()) where ids.contains(key.persistentModelID) {
+                        writer.delete(key)
+                    }
                 }
             }
         }

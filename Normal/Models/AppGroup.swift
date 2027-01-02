@@ -48,14 +48,13 @@ final class AppGroup: Identifiable {
     }
 
     func deleteCascading(from context: ModelContext) throws {
-        if context.hasChanges { try context.save() }
-        let writer = ModelContext(context.container, isAutosaveEnabled: false)
         let groupID = id
-        let keys = FetchDescriptor<Key>(predicate: #Predicate { $0.groupID == groupID })
-        for key in try writer.fetch(keys) {
-            writer.delete(key)
+        try context.saveInSeparateContext { writer in
+            let keys = FetchDescriptor<Key>(predicate: #Predicate { $0.groupID == groupID })
+            for key in try writer.fetch(keys) {
+                writer.delete(key)
+            }
+            writer.delete(writer.model(for: persistentModelID))
         }
-        writer.delete(writer.model(for: persistentModelID))
-        try writer.save()
     }
 }
