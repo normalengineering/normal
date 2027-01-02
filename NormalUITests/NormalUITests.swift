@@ -351,6 +351,30 @@ final class NormalUITests: XCTestCase {
         require(app.staticTexts["Test Group"], "Viewer should show the linked group name")
     }
 
+    func testDeletingAGroupKeyAsksFirst() {
+        let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedGroupKey"])
+        let keysTab = app.mainTab("Keys")
+        require(keysTab, "Keys tab should be reachable")
+        keysTab.tap()
+        let groupKeysLink = app.buttons["keys.groupKeysLink"]
+        require(groupKeysLink, "Group Keys row should appear when group keys exist")
+        groupKeysLink.tap()
+        let key = app.cells.containing(.staticText, identifier: "Group Key").firstMatch
+        require(key, "Group key should appear in the Group Keys viewer")
+
+        key.swipeLeft()
+        app.buttons["Delete"].tap()
+        let question = app.alerts["Delete Key?"]
+        require(question, "Deleting should ask first")
+        question.buttons["Cancel"].tap()
+        require(key, "Cancel should keep the key")
+
+        key.swipeLeft()
+        app.buttons["Delete"].tap()
+        question.buttons["Delete"].tap()
+        require(app.staticTexts["No Group Keys"], "Confirming should delete the key")
+    }
+
     func testHomeShowsMaxDailyLimitsNextToBlockStatus() {
         let app = launch(["-uiTestMode", "-uiTestSkipOnboarding", "-uiTestSeedUsageLimit"])
 
