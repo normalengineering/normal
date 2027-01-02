@@ -27,12 +27,12 @@ struct HiddenAppRefreshTests {
             if rejectShields { plan.applications = saved.applications }
         }
 
-        func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
-            hidingWrites.append(tokens)
+        func applyAppRestrictions(_ next: ShieldPlan) {
+            hidingWrites.append(next.hiddenApplications)
             if rejectedWrites > 0 {
                 rejectedWrites -= 1
             } else {
-                plan.hiddenApplications = tokens
+                plan.hiddenApplications = next.hiddenApplications
             }
         }
 
@@ -123,5 +123,82 @@ struct HiddenAppRefreshTests {
         #expect(block())
         #expect(store.hidingWrites.isEmpty)
         #expect(store.plan.hiddenApplications.isEmpty)
+    }
+}
+
+@MainActor
+struct AppRestrictionsTests {
+    private nonisolated final class Store: AppRestrictions {
+        var shieldedTokens: Set<ApplicationToken> = [] {
+            didSet { events.append("shield") }
+        }
+        var accepted: Set<ApplicationToken>?
+        var events: [String] = []
+        private var hidden: Set<ApplicationToken> = []
+        var hiddenTokens: Set<ApplicationToken> {
+            get { hidden }
+            set {
+                events.append("hide")
+                hidden = accepted.map { newValue.intersection($0) } ?? newValue
+            }
+        }
+    }
+
+    private let selection = TokenFixtures.selection(apps: [1, 2])
+
+    @Test func hiddenAppsStayCountedAndEligibleForUnblockWithoutAnAppShield() {
+        let store = Store()
+        let apps = selection.applicationTokens
+        store.applyAppRestrictions(ShieldPlan(applications: apps, hiddenApplications: apps))
+        #expect(store.events == ["hide"])
+        #expect(store.shieldedTokens.isEmpty)
+        var current = ShieldPlan()
+        store.readAppRestrictions(into: &current)
+        #expect(current.shieldedCount == 2)
+        #expect(current.status(for: selection, customDomains: []) == .all)
+        #expect(current.widgetBlockStatus(for: selection, customDomains: []) == .blocked)
+        store.applyAppRestrictions(ShieldPlan())
+        #expect(store.hiddenTokens.isEmpty)
+        #expect(store.shieldedTokens.isEmpty)
+    }
+
+    @Test func shieldOnlyMissingAppsAndDropFallbackWhenHidingRecovers() {
+        let store = Store()
+        let apps = selection.applicationTokens
+        let plan = ShieldPlan(applications: apps, hiddenApplications: apps)
+        store.accepted = [TokenFixtures.app(1)]
+        store.applyAppRestrictions(plan)
+        #expect(store.shieldedTokens == [TokenFixtures.app(2)])
+        var current = ShieldPlan()
+        store.readAppRestrictions(into: &current)
+        #expect(current.applications == apps)
+        store.accepted = nil
+        store.applyAppRestrictions(plan)
+        #expect(store.hiddenTokens == apps)
+        #expect(store.shieldedTokens.isEmpty)
+    }
+
+    @Test func turningHidingOffReplacesProtectionBeforeClearingIt() {
+        let store = Store()
+        let apps = selection.applicationTokens
+        store.hiddenTokens = apps
+        store.events = []
+        store.applyAppRestrictions(ShieldPlan(applications: apps))
+        #expect(store.events == ["shield", "hide"])
+        #expect(store.shieldedTokens == apps)
+        #expect(store.hiddenTokens.isEmpty)
+    }
+
+    @Test func anExistingDoubleBlockCountsOnceAndCanMoveToHideOnly() {
+        let store = Store()
+        let apps = selection.applicationTokens
+        store.shieldedTokens = apps
+        store.hiddenTokens = apps
+        var current = ShieldPlan()
+        store.readAppRestrictions(into: &current)
+        #expect(current.shieldedCount == 2)
+        store.applyAppRestrictions(current)
+        #expect(store.hiddenTokens == apps)
+        #expect(store.shieldedTokens.isEmpty)
     }
 }
