@@ -178,7 +178,8 @@ final class EditSessionService {
         guard let checkID = screenTime.blockCheckID else { return nil }
         func ifStoreClear(_ action: () -> Void) {
             guard screenTime.blockCheckID == checkID else { return }
-            let result: Void? = timers.withLock {
+            let result: Void? = try? timers.withLock {
+                try timers.checkSavedSelection(screenTime: screenTime)
                 if screenTime.reconcileForEditing(at: timers.now, onFailure: onSaveFailure) {
                     action()
                 }

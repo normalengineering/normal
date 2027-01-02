@@ -431,27 +431,6 @@ final class ScheduleService {
         }
     }
 
-    func selectionForEdit(
-        in container: ModelContainer?, editing id: UUID? = nil, screenTime: any ScreenTimeProviding
-    ) throws -> SelectionConstraint? {
-        guard !screenTime.isCheckingBlocks else { throw ScheduleRegistrationError.storageUnavailable }
-        do {
-            guard try pendingEdits?.hasPendingChanges != true else { throw ScheduleRegistrationError.storageUnavailable }
-            guard let container else { return nil }
-            let reader = ModelContext(container)
-            let main = try SelectionConstraint(in: reader)
-            let enabled = try reader.fetch(FetchDescriptor<BlockSchedule>(predicate: #Predicate { $0.isEnabled }))
-            let stale = enabled.filter { main.needsSync($0) }
-            guard stale.allSatisfy({ $0.id == id }),
-                !sharedStore.loadSchedules().contains(where: { $0.isEnabled != false && $0.id != stale.first?.id && main.needsSync($0) })
-            else { throw ScheduleRegistrationError.storageUnavailable }
-            return main
-        } catch {
-            screenTime.isCheckingBlocks = true
-            throw ScheduleRegistrationError.storageUnavailable
-        }
-    }
-
     private func commitEdit(
         _ screenTimeService: any ScreenTimeProviding,
         editing schedule: BlockSchedule,
@@ -459,7 +438,8 @@ final class ScheduleService {
         changes: (Date, SelectionConstraint?) throws -> Void
     ) throws -> Date {
         try commit(screenTimeService) { now in
-            let main = try selectionForEdit(in: schedule.modelContext?.container, editing: schedule.id, screenTime: screenTimeService)
+            let main = try sharedStore.selectionForEdit(
+                in: schedule.modelContext?.container, pendingEdits: pendingEdits, screenTime: screenTimeService)
             guard screenTimeService.reconcile(at: now) else { throw ScheduleRegistrationError.storageUnavailable }
             guard hasEditAccess() else { throw ScheduleRegistrationError.editingBlocked }
             try changes(now, main)

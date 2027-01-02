@@ -221,7 +221,13 @@ struct OutOfSyncScheduleTests {
         container.mainContext.insert(work)
         try container.mainContext.save()
 
-        try h.update(work) { $0.selection = TokenFixtures.selection(apps: [1]) }
+        func repair() throws {
+            try h.update(work) { $0.selection = TokenFixtures.selection(apps: [1]) }
+        }
+
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) { try repair() }
+        try #require(h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock))
+        try repair()
 
         let reader = ModelContext(container)
         let saved = try #require(reader.fetch(FetchDescriptor<BlockSchedule>()).first)
@@ -232,10 +238,10 @@ struct OutOfSyncScheduleTests {
     }
 
     @Test(arguments: [true, false])
-    func deletingAStalePermanentUnblockBeforeRepairRestoresTheOtherBlock(alreadyOff: Bool) throws {
+    func deletingAStalePermanentUnblockKeepsTheOtherBlock(alreadyOff: Bool) throws {
         let container = try InMemoryModelContainer.make()
         let h = BlockingHarness(mainApps: [1, 2])
-        try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
+        let work = try h.addSchedule([1], from: (9, 0), minutes: 480, block: true)
         let lunch = try h.addSchedule([1, 2], from: (12, 0), minutes: 60, block: false)
         h.wake(at: h.at(12, 15))
         try h.update(lunch) { $0.isTimed = false }
@@ -243,10 +249,18 @@ struct OutOfSyncScheduleTests {
         h.main.selection = TokenFixtures.selection(apps: [1])
         container.mainContext.insert(h.main)
         container.mainContext.insert(lunch)
+        container.mainContext.insert(work)
         try container.mainContext.save()
         #expect(h.blocked.isEmpty)
 
+        #expect(throws: ScheduleRegistrationError.storageUnavailable) { try h.delete(lunch) }
+        #expect(h.blocked.isEmpty)
+        try #require(h.scheduleService.refreshBlocks(in: container.mainContext, screenTime: h.screenTime, timers: h.timedUnblock))
+        try #require(h.blocked == h.apps(1))
+        try h.unblockAllTimed(.thirtyMinutes)
         try h.delete(lunch)
+        #expect(h.blocked.isEmpty)
+        h.wake(at: h.at(12, 45))
 
         #expect(h.blocked == h.apps(1))
     }

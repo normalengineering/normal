@@ -3,7 +3,6 @@ import SwiftData
 import SwiftUI
 
 struct ScheduleCardView: View {
-    @Environment(\.modelContext) private var modelContext
     @Environment(ScheduleService.self) private var scheduleService
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
@@ -319,16 +318,11 @@ struct ScheduleCardView: View {
     }
 
     private func duplicateSchedule() {
-        guard !isLocked else {
+        guard hasGlobalKey, !needsSync else {
             screenTimeService.notifyUpdate()
             return
         }
-        let ordered = allSchedules.sorted { $0.sortIndex < $1.sortIndex }
-        let copy = schedule.duplicate(named: CopyNaming.name(for: schedule.name, existing: allSchedules.map(\.name)))
-        withAnimation {
-            modelContext.insert(copy)
-            _ = SortIndexing.insert(copy, after: schedule, in: ordered, sortIndex: \.sortIndex)
-        }
+        error = withAnimation { $editState.duplicate(schedule, among: allSchedules) }
     }
 
     private func deleteSchedule() {

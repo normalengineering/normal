@@ -1552,6 +1552,89 @@ struct InterruptedEditTests {
         #expect(saved.first { $0.id == evening.id }?.name == "Dinner")
     }
 
+    @Test func onlyTheFirstGlobalKeyCanBeAddedWhileRecoveryIsPending() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let next = try pendingWorkAfterFailedLaunch()
+        let context = container.mainContext
+        let edits = ModelEdits(
+            context: context, screenTime: next.screenTime, timers: next.timedUnblock,
+            editState: { .open }
+        )
+
+        try #require(edits.insert(Key(name: "Desk", type: .qr, rawValue: "FIRST")) == nil)
+        try context.save()
+        #expect(edits.insert(Key(name: "Home", type: .qr, rawValue: "SECOND")) == .unavailable)
+        try context.save()
+        #expect(next.blocked.isEmpty)
+        try #require(refresh(next))
+
+        #expect(next.blocked == next.apps(1))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+    }
+
+    enum StaleEdit: CaseIterable {
+        case addGroupKey, keyAfterDisable, deleteGroup, deleteSchedule, lowerProtection
+    }
+
+    @Test(arguments: StaleEdit.allCases)
+    func aStaleUnblockCannotAuthorizeChangesBeforeRecovery(_ action: StaleEdit) throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let group = h.group([2])
+        let lunch = try h.addSchedule([1, 2], from: (9, 0), minutes: 120, block: false)
+        h.blockGroup(group)
+        let context = container.mainContext
+        context.insert(group)
+        let key = Key(name: "Home", type: .qr, rawValue: "HOME")
+        context.insert(key)
+        if action == .lowerProtection { h.settings.editProtectionMode = .requireKey }
+        if action == .keyAfterDisable || action == .lowerProtection {
+            h.wake(at: h.at(10))
+            try h.update(lunch) { $0.isTimed = false }
+            try h.toggle(lunch)
+        }
+        h.main.selection = TokenFixtures.selection(apps: [2])
+        try persist(lunch)
+        h.wake(at: h.at(10))
+        try #require(h.blocked.isEmpty)
+
+        switch action {
+        case .addGroupKey, .keyAfterDisable:
+            let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) {
+                EditProtectionPolicy.state(mode: .unblockAll, session: .blocked, keys: [key], activeShieldCount: h.screenTime.activeShieldCount())
+            }
+            #expect(edits.insert(Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: group.id)) == .unavailable)
+        case .deleteGroup:
+            #expect(
+                !BlockActions.deleteGroup(
+                    group, from: context, timedUnblockService: h.timedUnblock,
+                    screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty }
+                ))
+        case .lowerProtection:
+            let suite = UUID().uuidString
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let service = EditSessionService(defaults: defaults)
+            service.grantEmergencyAccess()
+            _ = service.requestModeChange(
+                to: .unblockAll, settings: h.settings, keys: [key], screenTime: h.screenTime, timers: h.timedUnblock
+            )
+            #expect(try ModelContext(container).fetch(FetchDescriptor<Settings>()).first?.editProtectionMode == .requireKey)
+        case .deleteSchedule:
+            #expect(throws: ScheduleRegistrationError.storageUnavailable) {
+                try h.scheduleService.remove(lunch, remaining: [], screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty })
+            }
+        }
+        try context.save()
+        #expect(h.blocked.isEmpty)
+        try #require(refresh(h))
+
+        #expect(h.blocked == h.apps(2))
+        let reader = ModelContext(container)
+        #expect(try reader.fetch(FetchDescriptor<Key>()).map(\.name) == ["Home"])
+        #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.id) == [group.id])
+        #expect(try reader.fetch(FetchDescriptor<BlockSchedule>()).map(\.isEnabled) == [false])
+    }
+
     @Test func aRejectedRenameCannotRestoreTheStaleUnblockThatJustTurnedOff() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)

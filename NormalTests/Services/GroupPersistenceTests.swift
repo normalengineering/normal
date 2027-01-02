@@ -12,6 +12,22 @@ struct GroupPersistenceTests {
         case create, edit, delete
     }
 
+    @Test func changingAGroupSavesItsNameAndItemsTogether() throws {
+        let h = BlockingHarness(mainApps: [1, 2])
+        let group = h.group([1])
+        let database = try InMemoryModelContainer.make(storing: group)
+
+        let saved = BlockActions.saveGroupSelection(
+            h.mainConstraint, for: group, name: "Work", timedUnblockService: h.timedUnblock,
+            screenTimeService: h.screenTime, hasEditAccess: { h.blocked.isEmpty })
+
+        try #require(saved)
+        let reader = ModelContext(database)
+        let stored = try #require(reader.fetch(FetchDescriptor<AppGroup>()).first)
+        #expect(stored.name == "Work")
+        #expect(stored.selection.applicationTokens == h.apps(1, 2))
+    }
+
     @Test(arguments: Change.allCases)
     func rejectedChangeLeavesTheGroupKeyAndBreakIntact(_ change: Change) throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -40,13 +56,14 @@ struct GroupPersistenceTests {
         case .edit:
             let items = SelectionConstraint(selection: TokenFixtures.selection(apps: [1, 3]), customDomains: [], customDomainsEnabled: false)
             accepted = BlockActions.saveGroupSelection(
-                items, for: group, timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
+                items, for: group, name: "Work", timedUnblockService: h.timedUnblock, screenTimeService: h.screenTime,
                 hasEditAccess: { h.blocked.isEmpty })
         case .create:
             accepted = h.createGroup("Work", in: database, hasEditAccess: { h.blocked.isEmpty })
         }
         #expect(!accepted)
         #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.id) == [group.id])
+        #expect(group.name == "Social")
         #expect(group.selection == original)
         #expect(try reader.fetchCount(FetchDescriptor<Key>()) == 1)
         h.openApp(at: h.at(9, 10))

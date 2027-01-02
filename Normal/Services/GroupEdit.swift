@@ -178,15 +178,10 @@ extension TimedUnblockService {
         id: UUID, previous: GroupItems?, target: SelectionConstraint?, screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool, commit: () throws -> Void
     ) -> Bool {
-        guard !screenTimeService.isCheckingBlocks else { return false }
         var stopped: String?
         let saved = try? withLock {
-            if let pendingEdits, (try? pendingEdits.hasPendingChanges) != false {
-                screenTimeService.isCheckingBlocks = true
-                return false
-            }
             let now = self.now
-            guard screenTimeService.reconcile(at: now), hasEditAccess() else { return false }
+            guard canEdit(screenTime: screenTimeService, at: now, hasEditAccess: hasEditAccess) else { return false }
             let edit = try GroupEdit(id: id, previous: previous, target: target, in: sharedStore, permanentUnblocks: permanentUnblocks, at: now)
             let pending = edit.changesRestrictions ? pendingEdits?.group : nil
             try pending?.stage(edit)

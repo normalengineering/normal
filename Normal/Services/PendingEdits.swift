@@ -259,7 +259,40 @@ struct PendingEdits {
     }
 }
 
+extension ManualBlockState {
+    fileprivate func hasActions(from schedule: UUID) -> Bool {
+        applications.scheduleEntries[schedule] != nil || webDomains.scheduleEntries[schedule] != nil
+            || categories.scheduleEntries[schedule] != nil || customDomains.scheduleEntries[schedule] != nil
+    }
+}
+
 extension SharedStoreProviding {
+    @MainActor
+    func selectionForEdit(
+        in container: ModelContainer?, pendingEdits: PendingEdits?, screenTime: any ScreenTimeProviding
+    ) throws -> SelectionConstraint? {
+        guard !screenTime.isCheckingBlocks else { throw ScheduleRegistrationError.storageUnavailable }
+        do {
+            guard try pendingEdits?.hasPendingChanges != true else { throw ScheduleRegistrationError.storageUnavailable }
+            guard let container else { return nil }
+            let reader = ModelContext(container)
+            let main = try SelectionConstraint(in: reader)
+            let stale = try reader.fetch(FetchDescriptor<BlockSchedule>()).filter { main.needsSync($0) }
+            let published = loadSchedules().filter { main.needsSync($0) }
+            guard !stale.contains(where: \.isEnabled), !published.contains(where: { $0.isEnabled != false }) else {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
+            if !stale.isEmpty || !published.isEmpty, let manual = loadManualBlockState() {
+                let ids = Set(stale.map(\.id)).union(published.map(\.id))
+                guard !ids.contains(where: { manual.hasActions(from: $0) }) else { throw ScheduleRegistrationError.storageUnavailable }
+            }
+            return main
+        } catch {
+            screenTime.isCheckingBlocks = true
+            throw ScheduleRegistrationError.storageUnavailable
+        }
+    }
+
     func preserving(_ schedule: ScheduleDTO, at date: Date) throws -> ManualBlockState {
         guard var manual = loadManualBlockState() else { throw ScheduleRegistrationError.storageUnavailable }
         ShieldResolver.materializeSchedule(schedule, into: &manual, at: date)

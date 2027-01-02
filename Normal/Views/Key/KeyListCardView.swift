@@ -2,12 +2,12 @@ import SwiftData
 import SwiftUI
 
 struct KeyListCardView: View {
-    @Environment(\.modelContext) private var modelContext
     @EditAccess private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query private var keys: [Key]
 
+    @State private var unblockAlert: UnblockAlert?
     @State private var showDeleteConfirmation = false
     @State private var showLastKeyAlert = false
 
@@ -50,14 +50,11 @@ struct KeyListCardView: View {
             itemName: key.name,
             isPresented: $showDeleteConfirmation,
             onDelete: {
-                guard !editState.isBlocked else {
-                    screenTimeService.notifyUpdate()
-                    return
-                }
                 guard Key.canDelete(key, in: keys) else { return }
-                modelContext.delete(key)
+                unblockAlert = $editState.delete([key]).map(UnblockAlert.deleteFailed)
             }
         )
+        .unblockAlert($unblockAlert)
         .alert("Can't Delete Key", isPresented: $showLastKeyAlert) {
             Button("OK", role: .cancel) {}
         } message: {
