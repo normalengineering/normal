@@ -204,20 +204,52 @@ final class EditProtectionUITests: XCTestCase {
         XCTAssertFalse(app.buttons["key.saveButton"].isEnabled)
     }
 
+    private func selectWebsite(_ app: XCUIApplication) {
+        visible(app.buttons["customDomains.subsetLink"]).tap()
+        visible(app.buttons["customDomains.row.example.com"]).tap()
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+    }
+
     func testNewGroupKeepsItsNameWhenABlockStarts() {
         let request = "org.normalengineering.test.\(UUID().uuidString)"
-        let app = launch(["-uiTestPendingBlock", request], withKey: false)
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestPendingBlock", request], withKey: false)
         app.mainTab("Groups").tap()
         visible(app.buttons["Create Group"]).tap()
         let name = visible(app.textFields["Group Name"])
         name.tap()
         name.typeText("Work")
+        selectWebsite(app)
+        let bar = visible(app.navigationBars["New Group"])
+        XCTAssertTrue(bar.buttons["Save"].isEnabled)
         queueBlock(request)
 
         XCUIDevice.shared.press(.home)
         app.activate()
-        visible(app.navigationBars["Group"])
         visible(app.staticTexts["Work"])
+        XCTAssertFalse(bar.buttons["Save"].isEnabled)
+        bar.buttons["Cancel"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: timeout))
+    }
+
+    func testNewScheduleKeepsCancelAndSaveWhenABlockStarts() {
+        let request = "org.normalengineering.test.\(UUID().uuidString)"
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly", "-uiTestPendingBlock", request], withKey: false)
+        app.mainTab("Schedules").tap()
+        visible(app.buttons["Add Schedule"]).tap()
+        let name = visible(app.textFields["schedule.nameField"])
+        name.tap()
+        name.typeText("Work")
+        selectWebsite(app)
+        let bar = visible(app.navigationBars["New Schedule"])
+        XCTAssertTrue(bar.buttons["Save"].isEnabled)
+        queueBlock(request)
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(name.wait(for: \.isEnabled, toEqual: false, timeout: timeout))
+        XCTAssertFalse(bar.buttons["Save"].isEnabled)
+        bar.buttons["Cancel"].tap()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: timeout))
     }
 
     private func interruptedScheduleRepair() -> XCUIApplication {

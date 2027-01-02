@@ -139,7 +139,7 @@ struct GroupFormSheet: View {
                     }
                 }
             }
-            .navigationTitle(isReadOnly ? "Group" : (isNew ? "New Group" : "Edit Group"))
+            .navigationTitle(isNew ? "New Group" : (isReadOnly ? "Group" : "Edit Group"))
             .navigationBarTitleDisplayMode(.inline)
             .editProtectionBar(editState, unblockAllMessage: BlockedMessage.groups) {
                 if let message = BlockedMessage.managingGroups(isBlocked: editState.isBlocked, hasGlobalKey: hasGlobalKey) {
@@ -147,7 +147,7 @@ struct GroupFormSheet: View {
                 }
             }
             .toolbar {
-                if isReadOnly {
+                if isReadOnly, !isNew {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Done", action: saveDefaults).fontWeight(.semibold)
                     }
