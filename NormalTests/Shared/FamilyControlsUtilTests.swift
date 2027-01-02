@@ -32,6 +32,12 @@ struct FamilyControlsUtilTests {
         #expect(warning.source == .includingDailyLimits)
     }
 
+    @Test func identicalOversizedListsStillWarnAboutDailyLimits() throws {
+        let apps = TokenFixtures.selection(apps: Array(1...51))
+        let warning = try #require(SelectionLimitWarning(selection: apps, dailyLimits: apps))
+        #expect(warning.source == .includingDailyLimits)
+    }
+
     @Test func emptySelectionIsEmpty() {
         #expect(FamilyActivitySelection().isEmpty)
     }

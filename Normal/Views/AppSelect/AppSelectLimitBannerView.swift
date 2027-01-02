@@ -14,7 +14,7 @@ struct SelectionLimitWarning {
         guard !overLimit.isEmpty else { return nil }
 
         counts = overLimit.selectedTokenCounts
-        if overLimit.isSubset(of: selection) {
+        if overLimit.intersection(dailyLimits).isEmpty {
             source = .appSelect
         } else if selection.overLimit.isEmpty && dailyLimits.overLimit.isEmpty {
             source = .combinedOnly
@@ -58,12 +58,14 @@ struct AppSelectLimitBannerView: View {
                     switch warning.source {
                     case .combinedOnly:
                         Text(
-                            "App Select and Max Daily Limits share a limit of \(ScreenTimeLimits.maxBlockedItems) per type. Blocking may still work if some items appear on both lists."
+                            "iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type at once across App Select and Max Daily Limits you’ve reached. Blocking may still work if some items appear on both lists."
                         )
                     case .includingDailyLimits:
-                        Text("iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type at once, including items in Max Daily Limits.")
+                        Text(
+                            "iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type at once, including items in Max Daily Limits you’ve reached."
+                        )
                     case .appSelect:
-                        Text("In App Select, choose up to \(ScreenTimeLimits.maxBlockedItems) of each type so iOS can block them.")
+                        Text("iOS can block up to \(ScreenTimeLimits.maxBlockedItems) of each type from App Select at once. You can still save.")
                     }
                     VStack(spacing: 0) {
                         Divider()
@@ -88,7 +90,7 @@ struct AppSelectLimitBannerView: View {
         VStack(alignment: .leading, spacing: DS.Spacing.md) {
             example(
                 Text("20 apps + 40 websites + 2 categories"),
-                Text("Each type has its own limit of 50."),
+                Text("This fits because each type is under 50."),
                 icon: "checkmark.circle.fill", color: .green)
             if source == .combinedOnly {
                 example(
@@ -98,12 +100,10 @@ struct AppSelectLimitBannerView: View {
             }
             example(
                 Text("51 different apps"),
-                Text("iOS may leave all 51 unblocked."),
+                Text("If you try to block all 51 at once, iOS may leave them all unblocked."),
                 icon: "exclamationmark.triangle.fill", color: .orange)
-            if source != .appSelect {
-                Text("This count includes items in daily limits you haven’t reached yet.")
-                    .font(.footnote)
-            }
+            Text("The count shows what you selected, even if those items are unblocked.")
+                .font(.footnote)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

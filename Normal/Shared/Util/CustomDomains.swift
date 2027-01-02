@@ -31,7 +31,7 @@ enum CustomDomains {
 
     static func limitWarning(count: Int) -> String? {
         guard count > ScreenTimeLimits.maxBlockedItems else { return nil }
-        return String(localized: "iOS can block up to \(ScreenTimeLimits.maxBlockedItems) custom domains. With \(count), blocking may fail.")
+        return String(localized: "iOS can block up to \(ScreenTimeLimits.maxBlockedItems) custom domains at once. Blocking all \(count) may fail.")
     }
 
     static func evaluateAdd(_ raw: String, existing: [String]) -> AddResult {
