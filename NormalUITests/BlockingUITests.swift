@@ -696,6 +696,22 @@ final class BlockingUITests: XCTestCase {
         )
     }
 
+    func testWebsiteOnlyItemsStayEditableWhileWebsitesAreOff() {
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestSeedSchedule", "-uiTestHiddenWebsite", "-uiTestWebsitesOnly"])
+
+        for (tab, card, field) in [("Groups", "Test Group", "Group Name"), ("Schedules", "Test Schedule", "schedule.nameField")] {
+            app.mainTab(tab).tap()
+            require(app.staticTexts[card], "The seeded card should appear")
+            app.staticTexts[card].tap()
+            let name = app.textFields[field]
+            require(name, "The form should open")
+            name.tap()
+            name.typeText(" 2")
+            app.buttons["Update"].tap()
+            require(app.staticTexts["\(card) 2"], "The new name should be saved")
+        }
+    }
+
     func testWebsiteCanBeSelectedByTappingBesideItsName() {
         let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
 

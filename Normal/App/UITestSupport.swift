@@ -77,7 +77,7 @@ enum UITestSupport {
 
     static let usageLimitSelection = selection(apps: [1, 2, 3, 4, 5, 6, 7, 8])
 
-    static let groupSelection = selection(apps: [1])
+    static let groupSelection = selection(apps: websitesOnly && hiddenWebsite ? [] : [1])
 
     static var lockURL: URL {
         guard let request = value(after: "-uiTestRestoreStorage") else {

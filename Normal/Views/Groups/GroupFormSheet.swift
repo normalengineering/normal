@@ -70,13 +70,9 @@ struct GroupFormSheet: View {
         CustomDomains.selectionToSave(customDomains, main: availableDomains, enabled: customDomainsEnabled)
     }
 
-    private var effectiveCustomDomains: [String] {
-        customDomainsEnabled ? storedCustomDomains : []
-    }
-
     private var canSave: Bool {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
-        return selection.count > 0 || !effectiveCustomDomains.isEmpty
+        return selection.count > 0 || !storedCustomDomains.isEmpty
     }
 
     init(existing: AppGroup? = nil) {
