@@ -14,9 +14,10 @@ struct SelectionLimitWarning {
         guard !overLimit.isEmpty else { return nil }
 
         counts = overLimit.selectedTokenCounts
-        if overLimit.intersection(dailyLimits).isEmpty {
+        let dailyLimitsFit = dailyLimits.overLimit.isEmpty
+        if dailyLimitsFit && overLimit.isSubset(of: selection) {
             source = .appSelect
-        } else if selection.overLimit.isEmpty && dailyLimits.overLimit.isEmpty {
+        } else if dailyLimitsFit && selection.overLimit.isEmpty {
             source = .combinedOnly
         } else {
             source = .includingDailyLimits

@@ -13,7 +13,7 @@ struct FamilyControlsUtilTests {
 
     @Test func warningListsOnlyTheTypesOverFifty() throws {
         let main = TokenFixtures.selection(apps: [1], categories: Array(1...51), webDomains: Array(1...52))
-        let limits = TokenFixtures.selection(apps: [2])
+        let limits = TokenFixtures.selection(apps: [2], categories: [1])
         let warning = try #require(SelectionLimitWarning(selection: main, dailyLimits: limits))
         #expect(warning.counts == "52 Websites, 51 Categories")
         #expect(warning.source == .appSelect)
