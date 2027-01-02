@@ -165,6 +165,8 @@ Extensions use the App Group `group.com.normalengineering.block` without opening
 | `FamilyActivityPicker` tokens | Opaque per edit | Warns before edits; marks affected Groups/Schedules `needsSync` |
 | `shields.lock` unavailable | Missing App Group container, `EPERM`/`EACCES` or `open`/`flock` error | Skips reconciliation and keeps current shields unchanged; manual actions fail with an alert without retrying, while the app retries foreground checks, expired timer cleanup and fresh-install resets, and `NormalMonitor` tries again at its next callback |
 
+For iOS bugs, see [Apple bugs](../.github/CONTRIBUTING.md#apple-bugs).
+
 ## Examples
 
 Unless noted otherwise, all examples below use this shared setup:
