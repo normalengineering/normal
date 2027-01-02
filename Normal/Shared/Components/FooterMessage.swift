@@ -27,7 +27,7 @@ enum BlockedMessage {
         switch state {
         case .checkingBlocks: checking
         case .requiresKey: "Unblock editing to change websites."
-        case .requiresUnblockAll: customDomains
+        case .requiresUnblockAll: "Unblock all apps to change websites."
         case .open, .sessionActive: missingKey
         }
     }
