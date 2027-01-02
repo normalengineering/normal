@@ -73,7 +73,7 @@ struct AppSelectLimitBannerView: View {
                         DisclosureGroup {
                             examples(for: warning.source)
                         } label: {
-                            Text("How the limit works")
+                            Text("Learn more")
                                 .frame(minHeight: rowHeight)
                         }
                         .tint(.primary)
@@ -82,6 +82,7 @@ struct AppSelectLimitBannerView: View {
                 .font(.subheadline)
                 .fixedSize(horizontal: false, vertical: true)
                 .messageBackground(.yellow)
+                .padding(DS.Spacing.sm)
                 .standaloneListRow()
             }
         }

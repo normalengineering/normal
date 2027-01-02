@@ -238,7 +238,7 @@ final class NormalUITests: XCTestCase {
 
         let example = app.staticTexts.matching(NSPredicate(format: "label CONTAINS '30 apps on each list'")).firstMatch
         XCTAssertFalse(example.exists)
-        app.staticTexts["How the limit works"].tap()
+        app.staticTexts["Learn more"].tap()
         require(example, "Show how shared apps affect the limit")
     }
 
