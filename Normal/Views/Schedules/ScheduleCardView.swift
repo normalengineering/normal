@@ -112,7 +112,7 @@ struct ScheduleCardView: View {
             )
         }
         .alert(
-            "Schedule Notice",
+            error is EditFailure ? "Couldn't Save" : "Schedule Notice",
             isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } }),
             presenting: error
         ) { _ in

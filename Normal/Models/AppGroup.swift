@@ -47,6 +47,18 @@ final class AppGroup: Identifiable {
         }
     }
 
+    func save(_ edit: (AppGroup) -> Void) throws {
+        let original = (name, selection, customDomains, durationOverride, keyOverride, lastUpdated)
+        edit(self)
+        lastUpdated = .now
+        do {
+            try modelContext?.save()
+        } catch {
+            (name, selection, customDomains, durationOverride, keyOverride, lastUpdated) = original
+            throw error
+        }
+    }
+
     func deleteCascading(from context: ModelContext) throws {
         let groupID = id
         try context.saveInSeparateContext { writer in

@@ -127,7 +127,7 @@ enum BlockActions {
     static func saveGroupSelection(
         _ items: SelectionConstraint,
         for group: AppGroup,
-        name: String? = nil,
+        edit: (AppGroup) -> Void = { _ in },
         timedUnblockService: TimedUnblockService,
         screenTimeService: any ScreenTimeProviding,
         hasEditAccess: () -> Bool
@@ -141,16 +141,10 @@ enum BlockActions {
             screenTimeService: screenTimeService,
             hasEditAccess: hasEditAccess,
             commit: {
-                let original = (group.name, group.selection, group.customDomains, group.lastUpdated)
-                if let name { group.name = name }
-                group.selection = items.selection
-                group.customDomains = items.customDomains
-                group.lastUpdated = .now
-                do {
-                    try group.modelContext?.save()
-                } catch {
-                    (group.name, group.selection, group.customDomains, group.lastUpdated) = original
-                    throw error
+                try group.save {
+                    $0.selection = items.selection
+                    $0.customDomains = items.customDomains
+                    edit($0)
                 }
             }
         )

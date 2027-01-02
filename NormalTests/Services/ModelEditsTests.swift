@@ -26,52 +26,71 @@ struct ModelEditsTests {
         let reader = ModelContext(container)
         #expect(Set(try reader.fetch(FetchDescriptor<Key>()).map(\.name)) == ["Office", "Spare"])
 
-        #expect(edits.rename(group, to: "Friends") == nil)
-        #expect(edits.duplicate(work, among: h.schedules) == nil)
-        try context.save()
+        #expect(edits.save(group) { $0.name = "Friends" } == nil)
         #expect(try reader.fetch(FetchDescriptor<AppGroup>()).map(\.name) == ["Friends"])
+        #expect(edits.duplicate(work, among: h.schedules) == nil)
         #expect(try reader.fetchCount(FetchDescriptor<BlockSchedule>()) == 2)
     }
 
-    enum KeyChange: CaseIterable {
-        case addFirstGlobal, addToGroup, rename, delete
+    enum Change: CaseIterable {
+        case addFirstGlobalKey, addGroupKey, renameKey, deleteKey, editGroup, copySchedule
     }
 
-    @Test(.timeLimit(.minutes(5)), arguments: KeyChange.allCases)
-    func aKeyChangeTheDatabaseRejectsIsReportedAndNotSavedLater(_ change: KeyChange) async throws {
+    @Test(.timeLimit(.minutes(5)), arguments: Change.allCases)
+    func aChangeTheDatabaseRejectsIsReportedAndNotSavedLater(_ change: Change) async throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let database = try RejectingModelContainer(in: directory)
         let context = database.container.mainContext
-        let groupID = UUID()
-        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: groupID)
-        context.insert(desk)
-        try context.save()
         let h = BlockingHarness()
+        let social = AppGroup(name: "Social", selection: TokenFixtures.selection(apps: [1]))
+        let desk = Key(name: "Desk", type: .qr, rawValue: "DESK", groupID: social.id)
+        let work = try h.addSchedule([1], from: (18, 0), minutes: 60, block: true)
+        work.name = "Work"
+        context.insert(social)
+        context.insert(desk)
+        context.insert(work)
+        try context.save()
         let edits = ModelEdits(context: context, screenTime: h.screenTime, timers: h.timedUnblock) { .open }
+        func items(in context: ModelContext) throws -> [String] {
+            try context.fetch(FetchDescriptor<Key>()).map(\.name)
+                + context.fetch(FetchDescriptor<AppGroup>()).flatMap { [$0.name, "\($0.durationOverride)", "\($0.keyOverride)"] }
+                + context.fetch(FetchDescriptor<BlockSchedule>()).map(\.name)
+        }
+        let original = try items(in: context)
 
         let failure: EditFailure?
         switch change {
-        case .addFirstGlobal:
+        case .addFirstGlobalKey:
             try database.reject(.insert, on: "ZKEY")
             failure = edits.insert(Key(name: "Door", type: .qr, rawValue: "DOOR"))
-        case .addToGroup:
+        case .addGroupKey:
             try database.reject(.insert, on: "ZKEY")
-            failure = edits.insert(Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: groupID))
-        case .rename:
+            failure = edits.insert(Key(name: "Door", type: .qr, rawValue: "DOOR", groupID: social.id))
+        case .renameKey:
             try database.reject(.update, on: "ZKEY")
             failure = edits.rename(desk, to: "Office")
-        case .delete:
+        case .deleteKey:
             try database.reject(.delete, on: "ZKEY")
             failure = edits.delete([desk])
+        case .editGroup:
+            try database.reject(.update, on: "ZAPPGROUP")
+            failure = edits.save(social) {
+                $0.name = "Friends"
+                $0.durationOverride = .none
+                $0.keyOverride = .none
+            }
+        case .copySchedule:
+            try database.reject(.insert, on: "ZBLOCKSCHEDULE")
+            failure = edits.duplicate(work, among: [work])
         }
         #expect(failure == .unavailable)
-        #expect(try context.fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+        #expect(try items(in: context) == original)
 
         try database.stopRejecting()
         try context.save()
         try await database.waitForAutosave()
-        #expect(try ModelContext(database.container).fetch(FetchDescriptor<Key>()).map(\.name) == ["Desk"])
+        #expect(try items(in: ModelContext(database.container)) == original)
     }
 
     @Test func deletingAKeyThatIsAlreadyGoneLeavesTheOthers() throws {
@@ -155,7 +174,7 @@ struct ModelEditsTests {
         try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
         h.passTime(to: h.at(9))
 
-        #expect(edits.rename(group, to: "Friends") == .unblockAll)
+        #expect(edits.save(group) { $0.name = "Friends" } == .unblockAll)
         try context.save()
 
         #expect(h.blocked == h.apps(2))

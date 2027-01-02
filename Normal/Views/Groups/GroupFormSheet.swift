@@ -260,8 +260,12 @@ struct GroupFormSheet: View {
 
     private func saveDefaults() {
         if let existing, existing.durationOverride != durationOverride || existing.keyOverride != keyOverride {
-            applyDefaults(to: existing)
-            existing.lastUpdated = .now
+            do {
+                try existing.save(applyDefaults)
+            } catch {
+                unblockAlert = .groupSaveFailed(.unavailable)
+                return
+            }
         }
         dismiss()
     }
@@ -275,34 +279,35 @@ struct GroupFormSheet: View {
             create(named: trimmed)
             return
         }
+        let edit: (AppGroup) -> Void = {
+            $0.name = trimmed
+            applyDefaults(to: $0)
+        }
+        let failure: EditFailure?
         if existing.selection != selection || existing.customDomains != storedCustomDomains {
             let items = SelectionConstraint(
                 selection: selection, customDomains: storedCustomDomains, customDomainsEnabled: customDomainsEnabled
             )
-            let failure = $editState.checkedEdit { hasAccess in
+            failure = $editState.checkedEdit { hasAccess in
                 BlockActions.saveGroupSelection(
                     items,
                     for: existing,
-                    name: trimmed,
+                    edit: edit,
                     timedUnblockService: timedUnblockService,
                     screenTimeService: screenTimeService,
                     hasEditAccess: { hasAccess() && hasGlobalKey }
                 )
             }
-            if let failure {
-                unblockAlert = .groupSaveFailed(failure)
-                return
-            }
         } else if existing.name != trimmed {
-            if let failure = $editState.rename(existing, to: trimmed) {
-                unblockAlert = .groupSaveFailed(failure)
-                return
-            }
+            failure = $editState.save(existing, edit)
         } else {
-            guard canManage else { return }
-            existing.lastUpdated = .now
+            saveDefaults()
+            return
         }
-        applyDefaults(to: existing)
+        if let failure {
+            unblockAlert = .groupSaveFailed(failure)
+            return
+        }
         dismiss()
     }
 
