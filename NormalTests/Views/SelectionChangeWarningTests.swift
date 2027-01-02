@@ -18,4 +18,12 @@ struct SelectionChangeWarningTests {
     @Test func warnsAboutGroupsAndSchedules() {
         #expect(SelectionChangeWarning(hasGroups: true, hasSchedules: true) == .groupsAndSchedules)
     }
+
+    @Test(arguments: [false, true])
+    func verifiedWarningMentionsGroupsAndOnlySavedSchedules(hasSchedules: Bool) {
+        let warning = SelectionChangeWarning.unblockOnSave(hasGroups: true, hasSchedules: hasSchedules, hasLimits: false)
+        let message = warning.message.lowercased()
+        #expect(message.contains("groups"))
+        #expect(message.contains("schedules") == hasSchedules)
+    }
 }

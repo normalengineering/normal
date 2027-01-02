@@ -15,24 +15,15 @@ struct GroupPersistenceTests {
     @Test(arguments: Change.allCases)
     func rejectedChangeLeavesTheGroupKeyAndBreakIntact(_ change: Change) throws {
         let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "normal.store")
-        func open(allowsSave: Bool) throws -> ModelContainer {
-            let schema = Schema(NormalApp.models)
-            return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave))
-        }
         let original = TokenFixtures.selection(apps: [1, 2])
-        do {
-            let writer = try ModelContext(open(allowsSave: true))
+        let database = try ReadOnlyModelContainer.make(in: directory) { writer in
             let group = AppGroup(name: "Social", selection: original)
             writer.insert(group)
             writer.insert(Key(name: "Desk", type: .qr, rawValue: "CODE", groupID: group.id))
             writer.insert(SelectedApps(selection: TokenFixtures.selection(apps: [1, 2, 3])))
             writer.insert(Settings())
-            try writer.save()
         }
-        let database = try open(allowsSave: false)
         let reader = ModelContext(database)
         let group = try #require(reader.fetch(FetchDescriptor<AppGroup>()).first)
         let h = BlockingHarness(pendingEdits: PendingEdits(container: database, directory: directory.appending(path: "edits")))

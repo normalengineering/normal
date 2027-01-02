@@ -2,7 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct KeysView: View {
-    @EditAccess(addingGlobalKey: true) private var editState
+    @EditAccess(purpose: .addingGlobalKey) private var editState
     @Environment(ScreenTimeService.self) private var screenTimeService
 
     @Query(filter: #Predicate<Key> { $0.groupID == nil }, sort: [SortDescriptor(\Key.sortIndex)])

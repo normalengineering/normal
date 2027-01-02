@@ -64,9 +64,12 @@ struct PendingEdits {
         if current == edit.target {
             let now = timers.now
             let schedules = try reader.fetch(FetchDescriptor<BlockSchedule>())
+            if edit.release != nil, timers.sharedStore.loadManualBlockState() == nil, !screenTime.reconcile(at: now) {
+                throw ScheduleRegistrationError.storageUnavailable
+            }
             try scheduleService.saveSelection(
                 current, schedules: schedules, in: reader,
-                screenTimeService: screenTime, at: now
+                screenTimeService: screenTime, at: now, correcting: edit.release?.activations ?? [:]
             )
             guard edit.finish(screenTime: screenTime, timers: timers, stopped: &stopped, at: now, through: edit.date) else {
                 throw ScheduleRegistrationError.storageUnavailable

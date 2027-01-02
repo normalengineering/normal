@@ -59,6 +59,10 @@ extension FamilyActivitySelection {
         }
     }
 
+    func hasSameTokens(as other: FamilyActivitySelection) -> Bool {
+        applicationTokens == other.applicationTokens && webDomainTokens == other.webDomainTokens && categoryTokens == other.categoryTokens
+    }
+
     func isSubset(of other: FamilyActivitySelection) -> Bool {
         applicationTokens.isSubset(of: other.applicationTokens)
             && webDomainTokens.isSubset(of: other.webDomainTokens)

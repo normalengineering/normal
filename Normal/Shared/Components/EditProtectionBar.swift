@@ -8,19 +8,19 @@ struct EditAccess: DynamicProperty {
     @Query private var allSettings: [Settings]
     @Query private var keys: [Key]
 
-    private let addingGlobalKey: Bool
+    private let purpose: EditAccessPurpose
 
-    init(addingGlobalKey: Bool = false) {
-        self.addingGlobalKey = addingGlobalKey
+    init(purpose: EditAccessPurpose = .standard) {
+        self.purpose = purpose
     }
 
     var wrappedValue: EditProtectionState {
-        if screenTimeService.isCheckingBlocks, !addingGlobalKey || Key.hasUsableGlobalKey(in: keys) { return .checkingBlocks }
+        if screenTimeService.isCheckingBlocks, purpose != .addingGlobalKey || Key.hasUsableGlobalKey(in: keys) { return .checkingBlocks }
         return editSessionService.access(
             mode: allSettings.unwrapped.editProtectionMode,
             keys: keys,
             activeShieldCount: screenTimeService.activeShieldCount(),
-            addingGlobalKey: addingGlobalKey
+            purpose: purpose
         )
     }
 }

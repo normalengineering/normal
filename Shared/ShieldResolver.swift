@@ -140,6 +140,20 @@ nonisolated struct ManualLayer<Token: Hashable & Codable>: Codable, Equatable {
         set(tokens, blocked: true, at: baseline.date)
     }
 
+    mutating func unblockAll(at date: Date, matching original: Self, rebuilt: Set<Token>?) {
+        if rebuilt != nil || baseline == original.baseline {
+            baseline = ManualEntry(isBlocked: false, date: date, inferredFromLegacyUnblock: false)
+            entries = entries.filter { token, entry in
+                if let rebuilt { return !entry.isBlocked || !rebuilt.contains(token) }
+                let saved = original.entries[token]
+                return saved?.date != entry.date || saved?.isBlocked != entry.isBlocked
+            }
+        }
+        discardScheduleEntries { token, entry in
+            original.scheduleEntries[entry.scheduleID]?[token] == entry
+        }
+    }
+
     mutating func retain(_ tokens: Set<Token>, through date: Date, keepManualBlocks: Bool = true) {
         entries = entries.filter { token, entry in
             entry.date > date || (tokens.contains(token) && (keepManualBlocks || !entry.isBlocked))
@@ -242,6 +256,15 @@ nonisolated struct ManualBlockState: Codable, Equatable {
 
     mutating func unblockAll(at date: Date) {
         blockAll(FamilyActivitySelection(), customDomains: [], at: date)
+    }
+
+    mutating func unblockAll(at date: Date, matching original: Self, rebuilt: GroupItems?) {
+        groupBlocks = groupBlocks?.filter { original.groupBlocks?[$0.key] != $0.value }
+        if groupBlocks?.isEmpty == true { groupBlocks = nil }
+        applications.unblockAll(at: date, matching: original.applications, rebuilt: rebuilt?.selection.applicationTokens)
+        webDomains.unblockAll(at: date, matching: original.webDomains, rebuilt: rebuilt?.selection.webDomainTokens)
+        categories.unblockAll(at: date, matching: original.categories, rebuilt: rebuilt?.selection.categoryTokens)
+        customDomains.unblockAll(at: date, matching: original.customDomains, rebuilt: rebuilt?.domains)
     }
 
     mutating func block(_ selection: FamilyActivitySelection, customDomains domains: [String], at date: Date) {
@@ -454,9 +477,7 @@ nonisolated enum ShieldResolver {
             }
             restoreBlock(overlap, normalizedDomains: domains, at: observed)
         }
-        let mainUnblockLiftsAppDeletion = timedUnblocks.contains {
-            !$0.isGroupUnblock && $0.blockAllPreventsAppDelete == true
-        }
+        let mainUnblockLiftsAppDeletion = timedUnblocks.contains(where: \.liftsAppDeletion)
         if let deny = current.denyAppRemoval {
             state.setAppDeletionBlocked(deny || mainUnblockLiftsAppDeletion, at: deny ? date : .distantPast)
         } else if mainUnblockLiftsAppDeletion {
@@ -475,7 +496,7 @@ nonisolated enum ShieldResolver {
         at date: Date
     ) -> Bool? {
         let liftingUnblock = timedUnblocks.first {
-            !$0.isGroupUnblock && $0.endDate > date && $0.blockAllPreventsAppDelete == true
+            $0.liftsAppDeletion && $0.endDate > date
         }
         guard let liftingUnblock else { return manual.appDeletionBlocked?.isBlocked }
         guard let entry = manual.appDeletionBlocked else { return false }
@@ -509,7 +530,7 @@ nonisolated enum ShieldResolver {
             : schedule.latestStart(atOrBefore: date, calendar: calendar)
         guard let start else { return nil }
         if let startsAfter = schedule.startsAfter, start <= startsAfter { return nil }
-        let activation = schedule.activatedAt ?? (schedule.isTimed ? nil : migratedAt) ?? .distantPast
+        let activation = schedule.effectiveActivation(migratedAt: migratedAt)
         guard
             schedule.isTimed
                 || (activation <= date
@@ -568,5 +589,11 @@ nonisolated enum ShieldResolver {
             }
             return winner.isBlocked
         }
+    }
+}
+
+nonisolated extension ScheduleDTO {
+    func effectiveActivation(migratedAt: Date?) -> Date {
+        activatedAt ?? (isTimed ? nil : migratedAt) ?? .distantPast
     }
 }

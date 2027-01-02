@@ -34,6 +34,10 @@ nonisolated struct TimedUnblockDTO: Codable, Equatable, Sendable, Identifiable {
 
     var startDate: Date?
 
+    var liftsAppDeletion: Bool {
+        !isGroupUnblock && blockAllPreventsAppDelete == true
+    }
+
     private static let maxDuration: TimeInterval = 24 * 60 * 60
 
     var effectiveStartDate: Date {

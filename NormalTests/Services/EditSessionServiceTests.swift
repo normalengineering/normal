@@ -175,6 +175,8 @@ struct EditSessionServiceTests {
         clock.now = clock.now.addingTimeInterval(.days(7))
         let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
         #expect(restored.state == .permanent)
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        #expect(restored.access(mode: .requireKey, keys: keys, activeShieldCount: 1, purpose: .appPicker) == .sessionActive(endDate: nil))
 
         restored.block()
         #expect(restored.state == .blocked)
@@ -190,10 +192,28 @@ struct EditSessionServiceTests {
         let (service, suite, defaults, clock, _, _) = try makeService()
         defer { defaults.removePersistentDomain(forName: suite) }
 
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
         service.grantEmergencyAccess()
 
-        #expect(service.state == .permanent)
-        #expect(EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter()).state == .permanent)
+        #expect(service.state == .recovery)
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .sessionActive(endDate: nil))
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0, purpose: .appPicker) == .open)
+        #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 1, purpose: .appPicker) == .requiresKey)
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+        #expect(restored.state == .recovery)
+    }
+
+    @Test func aLegacyPermanentSessionCannotAuthorizeUnblockingFromThePicker() throws {
+        let (_, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("permanent", forKey: "editSession.mode")
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+
+        let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
+
+        #expect(restored.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .sessionActive(endDate: nil))
+        #expect(restored.access(mode: .requireKey, keys: keys, activeShieldCount: 0, purpose: .appPicker) == .open)
+        #expect(restored.access(mode: .requireKey, keys: keys, activeShieldCount: 1, purpose: .appPicker) == .requiresKey)
     }
 
     @Test func enablingKeyProtectionPersistsWhileBlocked() throws {
@@ -218,22 +238,14 @@ struct EditSessionServiceTests {
         let (service, suite, defaults, _, _, _) = try makeService()
         defer { defaults.removePersistentDomain(forName: suite) }
         let h = BlockingHarness()
-        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "settings.store")
-        func openStore(allowsSave: Bool) throws -> ModelContainer {
-            let schema = Schema(NormalApp.models)
-            return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url, allowsSave: allowsSave))
-        }
-        do {
-            let writer = try ModelContext(openStore(allowsSave: true))
+        let database = try ReadOnlyModelContainer.make(in: directory) { writer in
             let initial = Settings()
             initial.editProtectionMode = from
             writer.insert(initial)
-            try writer.save()
         }
-        let reader = try ModelContext(openStore(allowsSave: false))
+        let reader = ModelContext(database)
         let settings = try #require(reader.fetch(FetchDescriptor<Settings>()).first)
         let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
         service.unblock(for: .permanent, grant: try globalGrant())
@@ -360,6 +372,23 @@ struct EditSessionServiceTests {
         #expect(service.access(mode: .requireKey, keys: keys, activeShieldCount: 0) == .requiresKey)
         let restored = EditSessionService(defaults: defaults, clock: { clock.now }, notificationCenter: NotificationCenter())
         #expect(restored.state == .blocked)
+    }
+
+    @Test func aBlockedAppPickerRequiresVerificationAgainAtTheSessionDeadline() throws {
+        let (service, suite, defaults, clock, _, _) = try makeService()
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keys = [Key(name: "Desk", type: .qr, rawValue: "GLOBAL")]
+        func pickerAccess() -> EditProtectionState {
+            service.access(mode: .requireKey, keys: keys, activeShieldCount: 1, purpose: .appPicker)
+        }
+
+        #expect(pickerAccess() == .requiresKey)
+        service.unblock(for: .timed(.fifteenMinutes), grant: try globalGrant())
+        let deadline = clock.now.addingTimeInterval(.minutes(15))
+        #expect(pickerAccess() == .sessionActive(endDate: deadline))
+
+        clock.now = deadline
+        #expect(pickerAccess() == .requiresKey)
     }
 
     @Test func checkingModeChangeAtExpiryEndsEditingEvenIfTheClockMovesBack() throws {

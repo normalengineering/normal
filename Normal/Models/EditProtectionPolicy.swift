@@ -4,6 +4,7 @@ nonisolated enum EditSessionState: Equatable, Sendable {
     case blocked
     case timed(endDate: Date)
     case permanent
+    case recovery
 }
 
 nonisolated enum EditProtectionState: Equatable, Sendable {
@@ -21,24 +22,36 @@ nonisolated enum EditProtectionState: Equatable, Sendable {
     }
 }
 
+enum EditAccessPurpose {
+    case standard
+    case addingGlobalKey
+    case appPicker
+}
+
 enum EditProtectionPolicy {
     static func state(
         mode: EditProtectionMode,
         session: EditSessionState,
         keys: [Key],
         activeShieldCount: @autoclosure () -> Int,
-        addingGlobalKey: Bool = false,
+        purpose: EditAccessPurpose = .standard,
         now: Date = .now,
         availableKeyTypes: [KeyType]? = nil
     ) -> EditProtectionState {
         let hasKey =
-            (mode == .requireKey || addingGlobalKey)
+            (mode == .requireKey || purpose == .addingGlobalKey)
             && Key.hasUsableGlobalKey(in: keys, availableKeyTypes: availableKeyTypes)
-        if addingGlobalKey, !hasKey { return .open }
-        guard activeShieldCount() == 0 else { return .requiresUnblockAll }
-        guard mode == .requireKey else { return .open }
+        if purpose == .addingGlobalKey, !hasKey { return .open }
+        let isClear = activeShieldCount() == 0
+        if purpose == .appPicker {
+            guard mode == .requireKey, hasKey else { return isClear ? .open : .requiresUnblockAll }
+            if session == .recovery { return isClear ? .open : .requiresKey }
+        } else {
+            guard isClear else { return .requiresUnblockAll }
+            guard mode == .requireKey else { return .open }
+        }
         switch session {
-        case .permanent:
+        case .permanent, .recovery:
             return .sessionActive(endDate: nil)
         case .timed(let endDate) where endDate > now:
             return .sessionActive(endDate: endDate)

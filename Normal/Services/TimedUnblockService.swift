@@ -163,6 +163,14 @@ final class TimedUnblockService {
         return activityNames
     }
 
+    func clearStoredTimers(matching originals: [TimedUnblockDTO]) -> [String] {
+        let stored = sharedStore.loadStoredTimedUnblocks()
+        return originals.compactMap { original in
+            if let current = stored.first(where: { $0.id == original.id }), !current.isSameBreak(as: original) { return nil }
+            return clearStoredTimer(id: original.id, activityName: original.activityName) ?? original.activityName
+        }
+    }
+
     func clearStoredMainTimer() -> String? {
         clearStoredTimer(id: Self.mainID, activityName: SharedConstants.mainTimedUnblockActivityName)
     }
@@ -557,6 +565,16 @@ enum UnblockTiming: Equatable {
 }
 
 extension TimedUnblockDTO {
+    func isSameBreak(as other: Self) -> Bool {
+        var copy = self
+        copy.startDate = other.startDate
+        return copy == other
+    }
+
+    var items: GroupItems {
+        GroupItems((try? FamilyActivitySelection.fromData(selectionData)) ?? FamilyActivitySelection(), customDomains: customDomains)
+    }
+
     func narrowed(to selection: FamilyActivitySelection?, domains: [String], keepDeadline: Bool) throws -> Self? {
         guard let current = try? FamilyActivitySelection.fromData(selectionData) else { return nil }
         let kept = selection.map { current.intersection($0) } ?? current
