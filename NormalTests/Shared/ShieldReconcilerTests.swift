@@ -39,6 +39,10 @@ struct ShieldReconcilerTests {
             }
         }
 
+        func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
+            lock.withLock { plan.hiddenApplications = tokens }
+        }
+
         var current: ShieldPlan {
             lock.withLock { plan }
         }

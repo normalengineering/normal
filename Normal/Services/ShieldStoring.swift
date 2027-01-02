@@ -58,6 +58,10 @@ final class ManagedSettingsShieldStore: ShieldStoring {
         store.apply(plan)
     }
 
+    func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
+        store.replaceHiddenApplications(tokens)
+    }
+
     func clearAllSettings() {
         store.clearAllSettings()
     }
@@ -80,6 +84,10 @@ final class InMemoryShieldStore: ShieldStoring {
         let denyAppRemoval = plan.denyAppRemoval ?? self.plan.denyAppRemoval
         self.plan = plan
         self.plan.denyAppRemoval = denyAppRemoval
+    }
+
+    func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
+        plan.hiddenApplications = tokens
     }
 
     func clearAllSettings() {

@@ -1,5 +1,6 @@
 import FamilyControls
 import Foundation
+import ManagedSettings
 import SwiftData
 import Testing
 
@@ -27,6 +28,7 @@ final class WidgetBackgroundSyncTests {
         final class UnchangedShields: ShieldApplying {
             func currentShields() -> ShieldPlan { ShieldPlan() }
             func apply(_ plan: ShieldPlan) {}
+            func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {}
         }
 
         let id = UUID()

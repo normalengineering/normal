@@ -6,6 +6,7 @@ import notify
 nonisolated protocol ShieldApplying: AnyObject {
     func currentShields() -> ShieldPlan
     func apply(_ plan: ShieldPlan)
+    func replaceHiddenApplications(_ tokens: Set<ApplicationToken>)
 }
 
 nonisolated enum ShieldReconciler {
@@ -18,6 +19,7 @@ nonisolated enum ShieldReconciler {
         shields: some ShieldApplying,
         monitoredActivities: Set<String>,
         startingActivity: String? = nil,
+        refreshHiding: Bool = false,
         at now: @autoclosure () -> Date = .now,
         update: (inout ManualBlockState) -> Void = { _ in }
     ) -> ShieldPlan? {
@@ -93,14 +95,11 @@ nonisolated enum ShieldReconciler {
                 hideBlockedAppsEnabled: sharedStore.isHideBlockedAppsEnabled(),
                 at: date
             )
-            let needsUpdate = plan.differs(from: current)
-            if needsUpdate {
-                shields.apply(plan)
-            }
+            let applied = apply(plan, to: shields, current: current, refreshHiding: refreshHiding)
             updateWidgetBlockStatuses(
                 in: sharedStore,
                 for: timedUnblocks,
-                appliedShields: needsUpdate ? shields.currentShields() : current,
+                appliedShields: applied ?? shields.currentShields(),
                 customDomainsEnabled: customDomainsEnabled
             )
             let expired = timedUnblocks.filter { $0.endDate <= date }
@@ -111,6 +110,33 @@ nonisolated enum ShieldReconciler {
         }
         if notifyApp, result != nil { notify_post(monitorDidReconcile) }
         return result
+    }
+
+    private static func apply(
+        _ plan: ShieldPlan, to shields: some ShieldApplying, current: ShieldPlan, refreshHiding: Bool
+    ) -> ShieldPlan? {
+        let requested = plan.hiddenApplications
+        let changed = plan.differs(from: current)
+        if changed {
+            shields.apply(plan)
+            guard !requested.isEmpty || !current.hiddenApplications.isEmpty else { return nil }
+        } else if refreshHiding && !requested.isEmpty {
+            shields.replaceHiddenApplications(requested)
+        } else {
+            return current
+        }
+
+        var applied = shields.currentShields()
+        let retry = applied.hiddenApplications != requested && requested.isSubset(of: applied.applications)
+        if retry {
+            shields.replaceHiddenApplications(requested)
+            applied = shields.currentShields()
+        }
+        CallbackLog.record(
+            "app hiding: refresh \(!changed), requested \(requested.count), shielded \(applied.applications.count), "
+                + "stored \(applied.hiddenApplications.count), retried \(retry)"
+        )
+        return applied
     }
 
     private static func updateWidgetBlockStatuses(
@@ -154,6 +180,10 @@ nonisolated extension ShieldPlan {
 }
 
 extension ManagedSettingsStore: ShieldApplying {
+    func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
+        application.blockedApplications = tokens.isEmpty ? nil : Set(tokens.map { Application(token: $0) })
+    }
+
     func currentShields() -> ShieldPlan {
         var plan = ShieldPlan()
         plan.applications = shield.applications ?? []
@@ -169,10 +199,7 @@ extension ManagedSettingsStore: ShieldApplying {
     func apply(_ plan: ShieldPlan) {
         replaceShields(with: plan.selection)
         replaceFilter(domains: Array(plan.customDomains), blockingAdultContent: plan.blocksAdultContent)
-        application.blockedApplications =
-            plan.hiddenApplications.isEmpty
-            ? nil
-            : Set(plan.hiddenApplications.map { Application(token: $0) })
+        replaceHiddenApplications(plan.hiddenApplications)
         if let deny = plan.denyAppRemoval {
             application.denyAppRemoval = deny
         }

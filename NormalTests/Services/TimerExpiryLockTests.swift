@@ -1,6 +1,7 @@
 import DeviceActivity
 import FamilyControls
 import Foundation
+import ManagedSettings
 import Testing
 
 @testable import Normal
@@ -19,6 +20,10 @@ struct TimerExpiryLockTests {
 
         func currentShields() -> ShieldPlan {
             plan
+        }
+
+        func replaceHiddenApplications(_ tokens: Set<ApplicationToken>) {
+            plan.hiddenApplications = tokens
         }
 
         func apply(_ plan: ShieldPlan) {
