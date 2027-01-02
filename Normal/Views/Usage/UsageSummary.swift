@@ -1,4 +1,4 @@
-import Foundation
+import SwiftUI
 
 struct UsageSummary: Equatable {
     enum Status: Equatable {
@@ -25,6 +25,30 @@ struct UsageSummary: Equatable {
             status = .warning
         } else {
             status = .available
+        }
+    }
+
+    var label: Text {
+        switch status {
+        case .off: Text("Off")
+        case .paused: Text("Paused")
+        case .warning: Text(UsageLimitState.warning.label)
+        case .reached(let count): reachedLabel(count)
+        case .available: reachedLabel(0)
+        }
+    }
+
+    private func reachedLabel(_ count: Int) -> Text {
+        Text("\(count) of \(limitCount) Reached")
+    }
+
+    var tint: Color {
+        switch status {
+        case .off: .red
+        case .paused: .orange
+        case .reached: UsageLimitState.reached.color
+        case .warning: UsageLimitState.warning.color
+        case .available: UsageLimitState.under.color
         }
     }
 }

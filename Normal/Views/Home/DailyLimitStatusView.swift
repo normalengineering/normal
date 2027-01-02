@@ -12,9 +12,9 @@ struct DailyLimitStatusView: View {
         } label: {
             SummaryRow(
                 systemImage: icon(for: summary),
-                tint: tint(for: summary),
+                tint: summary.tint,
                 title: Text("Max Daily Limits"),
-                subtitle: subtitle(for: summary)
+                subtitle: summary.label
             )
         }
         .accessibilityIdentifier("home.maxDailyLimitsLink")
@@ -27,26 +27,6 @@ struct DailyLimitStatusView: View {
         case .reached: UsageLimitState.reached.icon
         case .warning: UsageLimitState.warning.icon
         case .available: UsageLimitState.under.icon
-        }
-    }
-
-    private func tint(for summary: UsageSummary) -> Color {
-        switch summary.status {
-        case .off: .red
-        case .paused: .orange
-        case .reached: UsageLimitState.reached.color
-        case .warning: UsageLimitState.warning.color
-        case .available: UsageLimitState.under.color
-        }
-    }
-
-    private func subtitle(for summary: UsageSummary) -> Text {
-        switch summary.status {
-        case .off: Text("Off")
-        case .paused: Text("Paused")
-        case .reached(let reachedCount): Text("\(reachedCount) of \(summary.limitCount) Reached")
-        case .warning: Text(UsageLimitState.warning.label)
-        case .available: Text("0 of \(summary.limitCount) Reached")
         }
     }
 }

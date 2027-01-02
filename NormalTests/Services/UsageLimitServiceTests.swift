@@ -554,17 +554,18 @@ struct UsageLimitServiceTests {
         #expect(h.center.monitoredActivityNames.contains(usageActivity.rawValue))
     }
 
-    @Test func theSummarySaysOffWhileLimitsAreNotTracked() {
+    @Test func aMonitoringFailureTakesPriorityOverAPause() {
         let h = makeService()
         let limit = UsageLimit(selection: TokenFixtures.selection(apps: [1]), minutesPerDay: 60)
         h.center.startError = DeviceActivityCenter.MonitoringError.excessiveActivities
 
         h.service.registerAll([limit], config: config, on: day)
-        #expect(h.service.summary(for: [limit]).status == .off)
+        h.store.overrideUsageDay(on: day)
+        #expect(h.service.summary(for: [limit], on: day).status == .off)
 
         h.center.startError = nil
         h.service.registerAll([limit], config: config, on: day)
-        #expect(h.service.summary(for: [limit]).status == .available)
+        #expect(h.service.summary(for: [limit], on: day).status == .paused)
     }
 
     @Test func aLimitAddedWhenSchedulesFillEverySlotIsReportedUntilOneIsFreed() {
@@ -806,6 +807,22 @@ struct UsageLimitServiceTests {
         }
 
         #expect(h.service.states(for: [limit], on: day) == [limit.id: .reached])
+    }
+
+    @Test(.timeLimit(.minutes(5)))
+    func anOpenSummaryRefreshesWhenTheMonitorResetsTheDay() async throws {
+        let h = makeService()
+        let limit = UsageLimit(minutesPerDay: 30)
+        let reset = h.service.nextReset(after: day)
+        h.store.recordUsageState(.reached, for: limit.id, on: day)
+
+        try await waitForMonitorUpdate(h) {
+            #expect(h.service.summary(for: [limit], on: day).status == .reached(1))
+        } change: {
+            h.store.resetUsageDayIfStale(on: reset)
+        }
+
+        #expect(h.service.summary(for: [limit], on: reset).status == .available)
     }
 
     @Test(.timeLimit(.minutes(5)))
