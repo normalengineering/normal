@@ -588,7 +588,9 @@ final class BlockingUITests: XCTestCase {
 
         app.mainTab("Schedules").tap()
         require(app.staticTexts["Test Schedule"], "Seeded schedule card should render")
-        XCTAssertTrue(app.switches["schedule.enabledToggle"].exists, "Schedule enable toggle should exist")
+        XCTAssertEqual(
+            app.switches["schedule.enabledToggle"].label, "Test Schedule", "VoiceOver should say which schedule the switch controls"
+        )
     }
 
     func testReenablingWebsitesChecksSitesKeptDuringAppRepairsAndScheduleEdits() {
@@ -627,6 +629,28 @@ final class BlockingUITests: XCTestCase {
         require(toggle, "Settings should show the Custom Websites toggle")
         XCTAssertEqual(toggle.value as? String, "1", "Starts on")
         XCTAssertFalse(toggle.isEnabled, "Turning off should be unavailable while apps are blocked")
+    }
+
+    func testDeletingAWebsiteAsksFirstWhileAScheduleUsesIt() {
+        let app = launch(["-uiTestSeedSchedule", "-uiTestCustomDomains", "-uiTestCrowdedSelections"])
+        app.mainTab("App Select").tap()
+        app.buttons["appSelect.customDomainsLink"].tap()
+
+        let website = app.buttons["customDomains.delete.apple.com"]
+        require(website, "The seeded website should be listed")
+        app.cells.containing(.button, identifier: website.identifier).firstMatch.swipeLeft()
+        app.buttons["Delete"].tap()
+        require(app.alerts["Delete Website?"], "Normal should ask, because the schedule turns off")
+        app.alerts.buttons["Cancel"].tap()
+
+        website.tap()
+        require(app.alerts["Delete Website?"], "Cancel should keep the website")
+        app.alerts.buttons["Delete"].tap()
+        XCTAssertTrue(website.waitForNonExistence(timeout: timeout), "Delete should remove the website")
+
+        let other = app.buttons["customDomains.delete.bbc.com"]
+        other.tap()
+        XCTAssertTrue(other.waitForNonExistence(timeout: timeout), "The schedule is off now, so Normal should not ask")
     }
 
     func testBlockLinkOpensTheStaleGroupWithoutOfferingABlock() throws {
@@ -669,6 +693,58 @@ final class BlockingUITests: XCTestCase {
         require(
             app.descendants(matching: .any)["selectionIcons.row"].firstMatch,
             "The card should show the saved website"
+        )
+    }
+
+    func testWebsiteCanBeSelectedByTappingBesideItsName() {
+        let app = launch(["-uiTestCustomDomains", "-uiTestWebsitesOnly"])
+
+        app.mainTab("Schedules").tap()
+        let add = app.buttons["Add Schedule"]
+        require(add, "Schedules should offer to add one")
+        add.tap()
+        let websitesLink = app.buttons["customDomains.subsetLink"]
+        require(websitesLink, "Custom Domains picker should appear")
+        websitesLink.tap()
+
+        let domainRow = app.buttons["customDomains.row.example.com"]
+        require(domainRow, "Seeded custom domain should be selectable")
+        domainRow.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+
+        app.navigationBars["Custom Domains"].buttons.element(boundBy: 0).tap()
+        require(websitesLink, "The form should return")
+        XCTAssertEqual(websitesLink.label, "Custom Domains, 1", "Tapping the empty part of the row should select the website")
+    }
+
+    func testAppRowsTellVoiceOverWhetherTheyAreSelected() {
+        let app = launch(["-uiTestSeedGroupKey"])
+
+        app.mainTab("Groups").tap()
+        let card = app.staticTexts["Test Group"]
+        require(card, "Seeded group card should render")
+        card.tap()
+        let selectApps = app.buttons["Select Apps, 1"]
+        require(selectApps, "The group form should show its app count")
+        selectApps.tap()
+
+        let rows = app.buttons.matching(identifier: "selectApps.row")
+        let selected = rows.matching(NSPredicate(format: "isSelected == true"))
+        let other = rows.matching(NSPredicate(format: "isSelected == false")).firstMatch
+        require(other, "The app list should show an app that is not selected")
+        XCTAssertEqual(selected.count, 1, "VoiceOver should say which app is selected")
+        XCTAssertFalse(other.label.contains("Circle"), "VoiceOver should not read the empty circle")
+        other.tap()
+        XCTAssertEqual(selected.count, 2, "VoiceOver should say that the tapped app is selected too")
+    }
+
+    func testWebsiteIconsOnCardsTellVoiceOverTheWebsite() {
+        let app = launch(["-uiTestSeedGroupKey", "-uiTestCrowdedSelections", "-uiTestCustomDomains"])
+
+        app.mainTab("Groups").tap()
+        let icons = app.descendants(matching: .any)["selectionIcons.row"].firstMatch
+        require(icons, "The group card should show its icons")
+        XCTAssertTrue(
+            icons.descendants(matching: .any)["apple.com"].exists, "VoiceOver should read the website, not its first letter"
         )
     }
 

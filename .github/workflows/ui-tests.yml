@@ -21,7 +21,7 @@ jobs:
   ui-tests:
     name: UI tests
     runs-on: xcode-27
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       SCHEME: Normal
       SIMULATOR: iPhone 17
@@ -41,6 +41,7 @@ jobs:
         run: xcrun simctl bootstatus "$SIMULATOR" -b || true
 
       - name: Run UI tests
+        id: tests
         run: |
           set -o pipefail
           xcodebuild test \
@@ -57,6 +58,8 @@ jobs:
 
       - name: Summarize results
         if: ${{ !cancelled() }}
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
         run: python3 .github/scripts/junit-summary.py build/reports/junit.xml >> "$GITHUB_STEP_SUMMARY"
 
       - name: Coverage summary

@@ -81,7 +81,7 @@ struct NormalApp: App {
                         startMinute: 0,
                         durationMinutes: 60,
                         weekdays: [2, 3, 4, 5, 6],
-                        shouldBlock: !UITestSupport.hiddenWebsite,
+                        shouldBlock: !UITestSupport.hiddenWebsite && !UITestSupport.crowdedSelections,
                         isTimed: false,
                         isEnabled: true,
                         customDomains: UITestSupport.savedDomains

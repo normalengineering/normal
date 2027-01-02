@@ -208,7 +208,9 @@ struct GroupListCardView: View {
     private func timedUnblockRow(endDate: Date) -> some View {
         AdaptiveStack(spacing: DS.Spacing.sm) {
             HStack(spacing: DS.Spacing.sm) {
-                Image(systemName: "timer").foregroundStyle(.orange)
+                Image(systemName: "timer")
+                    .foregroundStyle(.orange)
+                    .accessibilityHidden(true)
                 Text(timerInterval: .now...endDate, countsDown: true)
                     .font(.subheadline.monospacedDigit())
                     .foregroundStyle(.secondary)

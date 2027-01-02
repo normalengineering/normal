@@ -27,6 +27,7 @@ struct AppSelectLimitBannerView: View {
                             .font(.title2)
                             .symbolRenderingMode(.hierarchical)
                             .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: DS.Spacing.xs - 2) {
                             Text("Too many items selected.").font(.headline)
                             Text("\(itemCount) items selected")

@@ -26,7 +26,7 @@ Keep the layered mental model consistent across onboarding, empty states, settin
 ## Vocabulary and copy
 
 - **Always `block` / `unblock`, never `lock` / `unlock`** across all UI, widgets, Shortcuts, onboarding, and FAQ (`normal://unlock` URL scheme is frozen for backwards compatibility).
-- **Short, direct English:** Warn that iOS can change app identifiers and affected schedules turn off. For an ordinary edit, explain that apps can block again. For a verified With a Key edit, always explain before opening the picker that saving a new list unblocks apps and websites, ends breaks and may require re-selection. Use explicit Cancel and Save actions. Explain how to repair an affected schedule and enable it explicitly.
+- **App Select warnings** use short, direct English. For ordinary edits, explain that iOS can change app identifiers, affected schedules turn off and apps can block again. For a verified With a Key edit, explain before opening the picker that saving changes unblocks apps and websites and ends all breaks. Mention groups and schedules only if the user has them. Mention Max Daily Limits if the user has saved a limit, even before they reach it. Use explicit Cancel and Save actions in the picker. Explain how to repair an affected schedule and enable it explicitly.
 - **Never fail silently:** Surface errors and degraded timing (such as 30-minute heartbeat fallback or daily-limit registration failure) via alerts or inline `MessageView`. If a link replaces a key request, show the new request in the same sheet. Wait for that sheet to close before showing an error or timing warning.
 - **Strings:** English-only in `Normal/Resources/Localizable.xcstrings`; sync via `xcodebuild -exportLocalizations` (see `AGENTS.md`), never edit by hand.
 

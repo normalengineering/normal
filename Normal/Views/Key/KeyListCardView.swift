@@ -35,6 +35,7 @@ struct KeyListCardView: View {
                 Image(systemName: "chevron.right")
                     .font(.caption2.bold())
                     .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
             }
         }
         .accessibilityIdentifier("key.card")

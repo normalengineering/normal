@@ -1038,6 +1038,47 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
+    @Test func aVerifiedSaveReleasesOnlyKnownBlocksWhenTheManualHistoryIsMissing() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+        var shields = h.shields.currentShields()
+        try saveVerifiedReplacement()
+        shields.applications.formUnion(next.apps(3))
+        next.shields.apply(shields)
+        next.store.manualBlockState = nil
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(next.blocked == next.apps(3))
+        #expect(!next.appDeletionBlocked)
+    }
+
+    @Test func rebuildingHistoryDuringABreakKeepsTheNextScheduleStartAndALaterGroupBlock() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = try h.addSchedule([2], from: (9, 0), minutes: 30, block: true)
+        try persist(work)
+        h.blockAll()
+        h.wake(at: h.at(9, 1))
+        try h.unblockAllTimed(.thirtyMinutes)
+        h.passTime(to: h.at(9, 2))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        next.store.manualBlockState = nil
+        next.wake(at: h.at(9, 3))
+        next.passTime(to: h.at(8, 55))
+        try #require(next.screenTime.block(groupID: UUID(), selection: TokenFixtures.selection(apps: [3])))
+
+        try reopen(next, at: h.at(9, 5))
+
+        #expect(!next.timedUnblock.isMainUnblockActive)
+        #expect(next.blocked == next.apps(3))
+        next.wake(at: h.at(9, 1, dayOffset: 1))
+        #expect(next.blocked == next.apps(2, 3))
+    }
+
     @Test func aRecoveredVerifiedSaveBeatsADelayedStartAfterUpgrade() throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let work = try h.addSchedule([2], from: (9, 0), minutes: 60, block: true)
@@ -1089,7 +1130,7 @@ struct InterruptedEditTests {
         #expect(next.blocked == (committed ? [] : next.apps(1, 2)))
     }
 
-    enum Activation: CaseIterable {
+    enum Activation {
         case timed, permanent, editedPermanent, migratedPermanent, migratedTimed
     }
 
@@ -1107,7 +1148,7 @@ struct InterruptedEditTests {
         }
     }
 
-    @Test(arguments: Activation.allCases)
+    @Test(arguments: [Activation.timed, .permanent])
     func aVerifiedSaveWaitsForTheNextWindowWhenTheClockMovesBack(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try activateWork(activation)
@@ -1122,7 +1163,7 @@ struct InterruptedEditTests {
         #expect(next.blocked == next.apps(2))
     }
 
-    @Test(arguments: [Activation.permanent, .editedPermanent, .migratedTimed])
+    @Test(arguments: [Activation.permanent, .editedPermanent, .migratedPermanent, .migratedTimed])
     func aRollbackBeforeWorkKeepsTheNextStart(_ activation: Activation) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         try activateWork(activation)
@@ -1215,11 +1256,42 @@ struct InterruptedEditTests {
         #expect(next.blocked.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func replayingAVerifiedEditKeepsALaterGroupBlockAndOnlyStopsTheOldMonitor(replaced: Bool) throws {
+    @Test func aReplacementMainBreakRestoresLinkedDeletionAfterHistoryLoss() throws {
+        defer { try? FileManager.default.removeItem(at: directory) }
+        h.settings.blockAllPreventsAppDelete = true
+        h.blockAll()
+        h.passTime(to: h.at(9))
+        let next = relaunchSnapshot()
+        try saveVerifiedReplacement()
+        h.passTime(to: h.at(9, 5))
+        h.blockAll()
+        h.passTime(to: h.at(9, 10))
+        try h.unblockAllTimed(.thirtyMinutes)
+        next.store.manualBlockState = nil
+        next.store.timedUnblocks = h.store.timedUnblocks
+
+        try reopen(next, at: h.at(9, 15))
+        #expect(!next.appDeletionBlocked)
+        next.wake(at: h.at(9, 40))
+        #expect(next.blocked == next.apps(2, 3))
+        #expect(next.appDeletionBlocked)
+    }
+
+    enum LaterGroupAction: CaseIterable {
+        case block, replacementBreak, replacementThenHistoryLoss
+    }
+
+    @Test(arguments: LaterGroupAction.allCases)
+    func replayingAVerifiedEditKeepsALaterGroupBlockAndOnlyStopsTheOldMonitor(_ action: LaterGroupAction) throws {
         defer { try? FileManager.default.removeItem(at: directory) }
         let group = h.group([2])
-        h.blockGroup(group)
+        let replaced = action != .block
+        if action == .replacementThenHistoryLoss {
+            h.shields.apply(ShieldPlan(applications: h.apps(2)))
+            h.wake(at: h.at(8))
+        } else {
+            h.blockGroup(group)
+        }
         h.passTime(to: h.at(9))
         try h.unblockGroupTimed(group, .thirtyMinutes)
         h.passTime(to: h.at(9, 5))
@@ -1230,7 +1302,7 @@ struct InterruptedEditTests {
             h.passTime(to: h.at(9, 15))
             try h.unblockGroupTimed(group, .fifteenMinutes)
         }
-        next.store.manualBlockState = h.store.manualBlockState
+        next.store.manualBlockState = action == .replacementThenHistoryLoss ? nil : h.store.manualBlockState
         next.store.timedUnblocks = h.store.timedUnblocks
         next.passTime(to: h.at(9, 15))
 

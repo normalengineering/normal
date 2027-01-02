@@ -21,12 +21,12 @@ struct LocationPickerMapView: View {
                 pinOverlay
                 UserAnnotation()
             }
-            .locationMapChrome(kind: kind, scope: mapScope)
-            .overlay(alignment: .top) { tapHint }
             .onTapGesture { point in
                 guard let coordinate = proxy.convert(point, from: .local) else { return }
                 handleTap(at: coordinate)
             }
+            .locationMapChrome(kind: kind, scope: mapScope)
+            .overlay(alignment: .top) { tapHint }
         }
         .mapScope(mapScope)
         .accessibilityIdentifier("locationPicker.map")
@@ -85,6 +85,7 @@ struct LocationPickerMapView: View {
             .foregroundStyle(kind.zoneColor)
             .background(Circle().fill(.white).padding(4))
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private func handleTap(at coordinate: CLLocationCoordinate2D) {

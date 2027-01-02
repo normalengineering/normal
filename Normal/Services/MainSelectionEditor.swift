@@ -166,6 +166,34 @@ struct SelectionEdit: Codable {
         let timers: [TimedUnblockDTO]
         let clearLinkedDeletion: Bool
         let activations: [UUID: ScheduleActivationCorrection]
+
+        func prepareRebuiltHistory(in state: inout ManualBlockState, original: SelectionConstraint, store: any SharedStoreProviding) -> GroupItems? {
+            let baseline = state.applications.baseline
+            guard let migration = state.migratedAt, migration != manual.migratedAt,
+                baseline.date == .distantPast || baseline.inferredFromLegacyUnblock == true
+            else { return nil }
+
+            var known = GroupItems(original.selection, customDomains: original.effectiveCustomDomains)
+            known.selection.applicationTokens.formUnion(manual.applications.blockedTokens)
+            known.selection.webDomainTokens.formUnion(manual.webDomains.blockedTokens)
+            known.selection.categoryTokens.formUnion(manual.categories.blockedTokens)
+            known.domains.formUnion(manual.customDomains.blockedTokens)
+            for timer in timers { known.formUnion(timer.items) }
+            var releaseDeletion = clearLinkedDeletion
+            for timer in store.loadStoredTimedUnblocks() where !timers.contains(where: { timer.isSameBreak(as: $0) }) {
+                known.subtract(timer.items)
+                if timer.liftsAppDeletion { releaseDeletion = false }
+            }
+
+            if releaseDeletion, let deletion = state.appDeletionBlocked, deletion.isBlocked,
+                deletion.date == migration || deletion.date == .distantPast
+            {
+                state.appDeletionBlocked = manual.appDeletionBlocked
+                state.appDeletionOwnedByBlockAll = manual.appDeletionOwnedByBlockAll
+            }
+            state.migratedAt = manual.migratedAt
+            return known
+        }
     }
 
     let original: SelectionConstraint
@@ -181,7 +209,8 @@ struct SelectionEdit: Codable {
     ) -> Bool {
         if let release {
             guard var manual = timers.sharedStore.loadManualBlockState() else { return false }
-            manual.unblockAll(at: date, matching: release.manual)
+            let rebuilt = release.prepareRebuiltHistory(in: &manual, original: original, store: timers.sharedStore)
+            manual.unblockAll(at: date, matching: release.manual, rebuilt: rebuilt)
             if release.clearLinkedDeletion, manual.appDeletionBlocked == release.manual.appDeletionBlocked {
                 manual.clearBlockAllOwnedAppDeletion(at: date)
             }

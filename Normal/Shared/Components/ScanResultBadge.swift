@@ -10,6 +10,7 @@ struct ScanResultBadge: View {
             Image(systemName: systemImage)
                 .font(.system(size: 60))
                 .foregroundStyle(tint)
+                .accessibilityHidden(true)
             Text(text)
                 .font(.headline)
                 .foregroundStyle(.white)

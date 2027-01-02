@@ -353,6 +353,20 @@ final class RecoveryUITests: XCTestCase {
         )
     }
 
+    func testTappingBesideTheKeyTypeExplainsWhyItCannotChange() {
+        let app = launch([])
+
+        app.mainTab("Keys").tap()
+        let card = app.staticTexts["Test Key"].firstMatch
+        require(card, "Seeded key card should be visible")
+        card.tap()
+        let keyType = app.buttons["QR Code / Barcode"]
+        require(keyType, "The key form should show the key's type")
+        keyType.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: 0.5)).tap()
+
+        require(app.alerts["Can't Change Key Type"], "Tapping the empty part of the row should show the explanation")
+    }
+
     func testCannotDeleteLastKey() {
         let app = launch([])
 
