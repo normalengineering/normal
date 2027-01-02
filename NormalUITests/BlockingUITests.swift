@@ -699,7 +699,10 @@ final class BlockingUITests: XCTestCase {
     func testWebsiteOnlyItemsStayEditableWhileWebsitesAreOff() {
         let app = launch(["-uiTestSeedGroupKey", "-uiTestSeedSchedule", "-uiTestHiddenWebsite", "-uiTestWebsitesOnly"])
 
-        for (tab, card, field) in [("Groups", "Test Group", "Group Name"), ("Schedules", "Test Schedule", "schedule.nameField")] {
+        for (tab, card, hint, field) in [
+            ("Groups", "Test Group", "Turn on Custom Websites in Settings to block this group.", "Group Name"),
+            ("Schedules", "Test Schedule", "Turn on Custom Websites in Settings to use this schedule.", "schedule.nameField"),
+        ] {
             app.mainTab(tab).tap()
             require(app.staticTexts[card], "The seeded card should appear")
             app.staticTexts[card].tap()
@@ -709,6 +712,7 @@ final class BlockingUITests: XCTestCase {
             name.typeText(" 2")
             app.buttons["Update"].tap()
             require(app.staticTexts["\(card) 2"], "The new name should be saved")
+            require(app.staticTexts[hint], "The card should still have its website and say how to use it")
         }
     }
 
